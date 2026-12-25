@@ -17,7 +17,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -105,7 +104,7 @@ def native_source(env: dict = os.environ) -> str:
         require(bool(path), "Missing GitHub workflow event")
         event = json.loads(Path(path).read_text(encoding="utf-8"))
         incoming = event.get("workflow_run", {})
-        expected = {"A13 Signed Build": ("a13-full-ci.yml", "push"),
+        expected = {"A13 Signed Build": ("a13-ci.yml", "push"),
                     "A13 Stable Release": ("a13-signed-build.yml", "workflow_run")}
         require(env.get("GITHUB_WORKFLOW") in expected, "Untrusted auto-release workflow")
         workflow_file, origin = expected[env["GITHUB_WORKFLOW"]]
@@ -178,36 +177,23 @@ def successful_jobs(record: dict, expected: dict[str, set[str]], *, allow_unsign
     return signed
 
 
-def main_ci(sha: str, *, wait_for_fast: bool = False) -> dict:
-    receipts = {}
-    for filename, job, required_steps in (
-        ("a13-fast-ci.yml", "fast", {"Full local verifier", "Python tool tests", "Static governance checks", "Release graph without signing or APK assembly"}),
-        ("a13-full-ci.yml", "full", {"Full verifier", "R8 without APK assembly or signing", "Upload CI artifacts", "Static governance checks", "Python tool tests", "Release graph without signing or APK assembly"}),
-    ):
-        workflow = api(f"repos/{REPO}/actions/workflows/{filename}")
-        require(workflow["path"] == f".github/workflows/{filename}" and workflow.get("state") == "active", "Wrong CI workflow")
-        endpoint = f"repos/{REPO}/actions/workflows/{filename}/runs?head_sha={sha}&branch=main&per_page=100"
-        deadline = time.monotonic() + 420 if wait_for_fast and job == "fast" else 0
-        while True:
-            records = api(endpoint)["workflow_runs"]
-            if (time.monotonic() >= deadline or any(record.get("conclusion") == "success" for record in records)
-                    or (records and all(record.get("status") == "completed" for record in records))):
-                break
-            time.sleep(15)
-        found = None
-        for record in records:
-            try:
-                # Re-read instead of trusting a workflow_run event or list entry.
-                fresh = api(f"repos/{REPO}/actions/runs/{record['id']}")
-                check_run(fresh, workflow, sha, {"push", "workflow_dispatch"})
-                successful_jobs(fresh, {job: required_steps})
-            except ValueError:
-                continue
-            found = fresh
-            break
-        require(found is not None, f"No fully successful {filename} on the exact main SHA")
-        receipts[filename] = {"run_id": found["id"], "run_attempt": found["run_attempt"]}
-    return receipts
+def main_ci(sha: str) -> dict:
+    filename = "a13-ci.yml"
+    workflow = api(f"repos/{REPO}/actions/workflows/{filename}")
+    require(workflow["path"] == f".github/workflows/{filename}" and workflow.get("state") == "active", "Wrong CI workflow")
+    expected = {"fast": {"Full verifier", "Python tool tests", "Static governance checks", "CI portability",
+                         "Release graph without signing or APK assembly", "Develop build and fatal lint",
+                         "Require optimized inspection files", "Upload CI artifacts"}}
+    records = api(f"repos/{REPO}/actions/workflows/{filename}/runs?head_sha={sha}&branch=main&per_page=100")
+    for record in records["workflow_runs"]:
+        try:
+            fresh = api(f"repos/{REPO}/actions/runs/{record['id']}")
+            check_run(fresh, workflow, sha, {"push", "workflow_dispatch"})
+            successful_jobs(fresh, expected)
+        except ValueError:
+            continue
+        return {filename: {"run_id": fresh["id"], "run_attempt": fresh["run_attempt"]}}
+    raise ValueError(f"No fully successful {filename} on the exact main SHA")
 
 
 def check_version_advance(name: str, code: int) -> None:
@@ -219,7 +205,7 @@ def check_version_advance(name: str, code: int) -> None:
     require(name == expected, f"Expected {expected} for the current UTC release month")
 
 
-def preflight(*, wait_for_fast: bool = False) -> str | None:
+def preflight() -> str | None:
     sha = native_source()
     automatic = os.environ["GITHUB_EVENT_NAME"] == "workflow_run"
     if not automatic:
@@ -227,7 +213,7 @@ def preflight(*, wait_for_fast: bool = False) -> str | None:
         require(event.get("inputs", {}).get("source_sha") == sha, "Confirmed source SHA differs from native main SHA")
     current_main(sha)
     environment_policy("release-signing")
-    main_ci(sha, wait_for_fast=wait_for_fast and automatic)
+    main_ci(sha)
     name, code = source_version((ROOT / "app/build.gradle.kts").read_text(encoding="utf-8"))
     require(code > POLICY["baseline_version_code"] and name != POLICY["baseline_version"], "Bump version before signing a new candidate")
     existing = find_release(REPO, name, {"version_name": name, "version_code": code}, dict(os.environ))
@@ -690,7 +676,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "preflight":
-            preflight(wait_for_fast=True)
+            preflight()
         elif args.command == "build":
             build()
         elif args.command == "cleanup":

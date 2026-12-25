@@ -28,9 +28,15 @@
 			android:persistent="false"
 			android:title="@string/about_releases" />
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="about_donate"
+			android:persistent="false"
+			android:title="@string/about_donate_title"
+			android:summary="@string/about_donate_summary" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="about_support"
 			android:persistent="false"
-			android:title="@string/about_support" />
+			android:title="@string/about_paypal_title"
+			android:summary="@string/about_paypal_summary" />
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Tests for the APK size attribution tool."""
-import shutil
 import sys
 import tempfile
 import unittest
@@ -15,7 +14,7 @@ from apk_size_report import ApkSizeReport, compare, report
 class ApkSizeReportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="a13_apk_test_"))
+        cls.tmp = Path(cls.enterClassContext(tempfile.TemporaryDirectory(prefix="a13_apk_test_")))
         cls.apk1 = cls.tmp / "app1.apk"
         with zipfile.ZipFile(cls.apk1, "w") as zf:
             zf.writestr("classes.dex", b"X" * 2000)
@@ -28,10 +27,6 @@ class ApkSizeReportTest(unittest.TestCase):
             zf.writestr("classes2.dex", b"Y" * 2000)
             zf.writestr("res/values/strings.xml", b"<xml/>")
             zf.writestr("res/drawable/new.png", b"PNG" * 100)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_total_and_entry_count(self):
         r = report(self.apk1)

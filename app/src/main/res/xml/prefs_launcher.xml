@@ -332,6 +332,78 @@
 			android:summary="@string/launcher_unlockhotseat_summ"
 			android:defaultValue="false" />
 
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_launcher_dock_background"
+			android:title="@string/launcher_dock_background_title"
+			android:summary="@string/launcher_dock_background_summ"
+			android:defaultValue="false"
+			miuizer:searchKeywords="@string/settings_keywords_dock" />
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_launcher_dock_background_full_width"
+			android:title="@string/launcher_dock_background_full_width_title"
+			android:summary="@string/launcher_dock_background_full_width_summ"
+			android:defaultValue="false"
+			android:dependency="pref_key_launcher_dock_background"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
+			android:key="pref_key_launcher_dock_background_material"
+			android:title="@string/launcher_dock_background_material_title"
+			android:summary="@string/launcher_dock_background_material_summ"
+			android:dependency="pref_key_launcher_dock_background"
+			android:entries="@array/launcher_dock_background_material"
+			android:entryValues="@array/launcher_dock_background_material_values"
+			android:defaultValue="0"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
+			android:key="pref_key_launcher_dock_background_opacity"
+			android:title="@string/launcher_dock_background_opacity_title"
+			android:dependency="pref_key_launcher_dock_background"
+			android:defaultValue="90"
+			miuizer:minValue="0"
+			miuizer:maxValue="100"
+			miuizer:format="%d%%"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
+			android:key="pref_key_launcher_dock_background_shrink"
+			android:title="@string/launcher_dock_background_shrink_title"
+			android:summary="@string/launcher_dock_background_shrink_summ"
+			android:dependency="pref_key_launcher_dock_background"
+			android:defaultValue="17"
+			miuizer:minValue="0"
+			miuizer:maxValue="34"
+			miuizer:negativeShift="17"
+			miuizer:showplus="true"
+			miuizer:format="%d dp"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
+			android:key="pref_key_launcher_dock_background_radius"
+			android:title="@string/launcher_dock_background_radius_title"
+			android:summary="@string/launcher_dock_background_radius_summ"
+			android:dependency="pref_key_launcher_dock_background"
+			android:defaultValue="0"
+			miuizer:minValue="0"
+			miuizer:maxValue="80"
+			miuizer:format="%d dp"
+			miuizer:offtext="@string/launcher_dock_background_auto"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
+			android:key="pref_key_launcher_dock_background_inset"
+			android:title="@string/launcher_dock_background_inset_title"
+			android:summary="@string/launcher_dock_background_inset_summ"
+			android:dependency="pref_key_launcher_dock_background"
+			android:defaultValue="0"
+			miuizer:minValue="0"
+			miuizer:maxValue="40"
+			miuizer:format="%d dp"
+			miuizer:offtext="@string/launcher_dock_background_auto"
+			miuizer:indentLevel="1" />
+
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_launcher_dock_height"
 			miuizer:searchKeywords="@string/settings_keywords_dock"

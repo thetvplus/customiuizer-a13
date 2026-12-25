@@ -137,6 +137,20 @@
 			miuizer:indentLevel="1" />
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_volume_ios"
+			android:title="@string/system_volume_ios_title"
+			android:summary="@string/system_volume_ios_summ"
+			android:defaultValue="false" />
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_volume_ios_compact"
+			android:title="@string/system_volume_ios_compact_title"
+			android:summary="@string/system_volume_ios_compact_summ"
+			android:dependency="pref_key_system_volume_ios"
+			android:defaultValue="false"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_cc_volume_showpct"
 			android:title="@string/system_cc_volume_showpct_title"
 			android:defaultValue="false" />
@@ -898,6 +912,34 @@
 		android:key="pref_key_system_cat_recents"
 		miuizer:searchKeywords="@string/settings_keywords_recents"
 		android:title="@string/system_mods_recents">
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_recents_ios18_deck"
+			android:title="@string/system_recents_ios18_deck_title"
+			android:summary="@string/system_recents_ios18_deck_summ"
+			android:defaultValue="false"
+			miuizer:searchKeywords="@string/settings_keywords_deck" />
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_recents_ios18_deck_size_auto"
+			android:title="@string/system_deck_size_auto_title"
+			android:summary="@string/system_deck_size_auto_summ"
+			android:defaultValue="true"
+			android:disableDependentsState="true"
+			android:dependency="pref_key_system_recents_ios18_deck"
+			miuizer:indentLevel="1" />
+
+		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
+			android:key="pref_key_system_recents_ios18_deck_size"
+			android:title="@string/system_deck_size_title"
+			android:summary="@string/system_deck_size_summ"
+			android:defaultValue="75"
+			miuizer:minValue="55"
+			miuizer:maxValue="85"
+			miuizer:stepValue="1"
+			miuizer:format="%d%%"
+			android:dependency="pref_key_system_recents_ios18_deck_size_auto"
+			miuizer:indentLevel="1" />
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_recents_disable_wallpaperscale"

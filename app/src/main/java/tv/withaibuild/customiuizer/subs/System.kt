@@ -41,6 +41,7 @@ class System : SubFragment() {
             "pref_key_system_cat_recents" -> {
                 activeMenus = "launcher"
             }
+            "pref_key_system_statusbar_batterystyle_cat",
             "pref_key_system_cat_statusbar",
             "pref_key_system_cat_lockscreen",
             "pref_key_system_cat_qs",
@@ -54,6 +55,19 @@ class System : SubFragment() {
     override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         when (sub) {
+            "pref_key_system_statusbar_batterystyle_cat" -> {
+                val duo = requireNotNull(findPreference<CheckBoxPreferenceEx>("pref_key_system_statusbar_duo"))
+                val options = requireNotNull(findPreference<Preference>("pref_key_system_statusbar_battery_options_duo"))
+                val custom = requireNotNull(findPreference<Preference>("pref_key_system_statusbar_batterystyle"))
+                // Duo takes precedence without overwriting the previous custom style.
+                custom.isEnabled = !duo.isChecked
+                options.isVisible = duo.isChecked || arguments?.getString("mod")?.startsWith("pref_key_system_statusbar_duo_") == true
+                duo.setOnPreferenceChangeListener { _, enabled ->
+                    custom.isEnabled = enabled != true
+                    options.isVisible = enabled == true
+                    true
+                }
+            }
             "pref_key_system_cat_screen" -> {
                 findPreference<Preference>("pref_key_system_orientationlock")?.setOnPreferenceChangeListener { _, newValue ->
                     val act = activity ?: return@setOnPreferenceChangeListener true

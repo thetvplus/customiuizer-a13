@@ -51,7 +51,7 @@ class SourceAndCITest(unittest.TestCase):
             release.native_source(env)
 
     def test_native_workflow_run_requires_matching_head_and_attempt(self):
-        path = ".github/workflows/a13-full-ci.yml"
+        path = ".github/workflows/a13-ci.yml"
         workflow = {"id": 9, "path": path, "state": "active"}
         run = BUILD_RUN | {"name": "Dynamic Full CI run title", "event": "push", "path": path}
         with tempfile.TemporaryDirectory() as td:
@@ -130,7 +130,7 @@ class SourceAndCITest(unittest.TestCase):
                 release.check_version_advance("r2612.1", 145)
 
     def test_missing_and_failed_ci_cannot_pass(self):
-        workflow = {"id": 9, "path": ".github/workflows/a13-fast-ci.yml", "state": "active"}
+        workflow = {"id": 9, "path": ".github/workflows/a13-ci.yml", "state": "active"}
         with patch.object(release, "api", side_effect=[workflow, {"workflow_runs": []}]), self.assertRaisesRegex(ValueError, "No fully successful"):
             release.main_ci(SOURCE)
 

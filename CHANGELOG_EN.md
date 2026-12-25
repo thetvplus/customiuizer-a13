@@ -6,6 +6,9 @@
 
 - Migrated settings to Compose while keeping the four main categories and existing preferences. Search combines words from titles and section names and opens the matching setting directly.
 - Added system and third-party filters, package search and dual-app labels. Improved slider input, color editing, reordering and page transitions.
+- Added optional Duo, iOS Dock, iOS Deck and iOS volume styles. Duo keeps the previous custom battery settings intact.
+- Added Arabic, right-to-left navigation, localized numeric input and a WeChat donation code in About.
+- Fixed stale data when overwriting backups, separated brightness and volume indicators and reduced redraws for stationary spectrum bars.
 
 ## r13.14.3 — 2026-11-18
 

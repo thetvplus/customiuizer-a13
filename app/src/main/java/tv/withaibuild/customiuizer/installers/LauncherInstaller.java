@@ -9,6 +9,8 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam;
 import tv.withaibuild.customiuizer.MainModule;
 import tv.withaibuild.customiuizer.mods.Controls;
 import tv.withaibuild.customiuizer.mods.LauncherAnimationHooks;
+import tv.withaibuild.customiuizer.mods.LauncherDockBackground;
+import tv.withaibuild.customiuizer.mods.recents.IosDeck;
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback;
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook;
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper;
@@ -75,6 +77,10 @@ public final class LauncherInstaller {
         if (MainModule.mPrefs.getBoolean("launcher_unlockhotseat")) LauncherLayoutHooks.MaxHotseatIconsCountHook(lpparam);
         if (MainModule.mPrefs.getStringAsInt("launcher_closefolders", 1) > 1) { LauncherFolderHooks.CloseFolderOnLaunchHook(lpparam); closeOnLaunch = true; }
         if ("com.miui.home".equals(lpparam.getPackageName())) {
+            if (MainModule.mPrefs.getBoolean("launcher_dock_background")) {
+                ModuleHelper.guarded("Dock", () -> LauncherDockBackground.install(lpparam));
+            }
+            if (MainModule.mPrefs.getBoolean("system_recents_ios18_deck")) IosDeck.install(lpparam.getClassLoader());
             if (MainModule.mPrefs.getInt("system_recents_blur", 100) < 100) LauncherAnimationHooks.RecentsBlurRatioHook(lpparam);
             if (MainModule.mPrefs.getInt("controls_fsg_coverage", 60) != 60) Controls.BackGestureAreaHeightHook(lpparam);
             if (MainModule.mPrefs.getInt("controls_fsg_width", 100) > 100) Controls.BackGestureAreaWidthHook(lpparam);
@@ -139,6 +145,7 @@ public final class LauncherInstaller {
         if (prefs.getInt("launcher_topmargin", 0) > 0) return true;
         if (prefs.getInt("launcher_dock_topmargin", 0) > 0) return true;
         if (prefs.getInt("launcher_dock_bottommargin", 0) > 0) return true;
+        if (prefs.getBoolean("launcher_dock_background")) return true;
         if (prefs.getInt("launcher_dock_height", 60) > 60) return true;
         return false;
     }
@@ -173,6 +180,7 @@ public final class LauncherInstaller {
         if (prefs.getBoolean("system_removecleaner")) return true;
         if (prefs.getBoolean("system_recents_disable_wallpaperscale") || prefs.getBoolean("launcher_disable_wallpaperscale")) return true;
         if (prefs.getBoolean("system_fw_sticky")) return true;
+        if (prefs.getBoolean("system_recents_ios18_deck")) return true;
         if (prefs.getBoolean("system_recents_hide_statusbar")) return true;
         if (prefs.getBoolean("system_fw_splitscreen")) return true;
         if (prefs.getBoolean("launcher_fixanim")) return true;

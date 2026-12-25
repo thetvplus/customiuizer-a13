@@ -13,6 +13,8 @@ androidx-appcompat = "1.8.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 
+androidx-core = "1.20.0"
+androidx-lifecycle = "2.11.1"
 androidx-fragment = "1.9.2"
 compose-bom = "2026.12.00"
 activity-compose = "1.13.1"
@@ -27,6 +29,8 @@ host-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "host-
 host-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "host-bouncycastle" }
 host-bcutil = { module = "org.bouncycastle:bcutil-jdk18on", version.ref = "host-bouncycastle" }
 host-httpclient = { module = "org.apache.httpcomponents:httpclient", version.ref = "host-httpclient" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 androidx-preference = { module = "androidx.preference:preference", version.ref = "androidx-preference" }
 androidx-palette = { module = "androidx.palette:palette", version.ref = "androidx-palette" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }

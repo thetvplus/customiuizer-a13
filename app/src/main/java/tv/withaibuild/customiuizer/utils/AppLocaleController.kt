@@ -36,7 +36,8 @@ object AppLocaleController {
         "cs-CZ",
         "pt-BR",
         "tr-TR",
-        "es-ES"
+        "es-ES",
+        "ar"
     )
 
     @JvmField

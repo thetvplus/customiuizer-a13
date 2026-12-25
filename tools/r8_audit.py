@@ -77,26 +77,34 @@ def _parse_proguard(path: Path) -> list[str]:
 
 
 def _parse_build_types(text: str) -> dict[str, dict[str, object]]:
-    types: dict[str, dict[str, object]] = {}
-    for m in re.finditer(r'getByName\("(.*?)"\)\s*\{|create\("(.*?)"\)\s*\{', text):
-        name = m.group(1) or m.group(2)
-        start = m.end()
-        brace = 1
-        i = start
-        while brace > 0 and i < len(text):
-            if text[i] == "{":
-                brace += 1
-            elif text[i] == "}":
-                brace -= 1
-            i += 1
-        block = text[start:i]
-        types[name] = {
-            "minify": "isMinifyEnabled = true" in block,
-            "shrink": "isShrinkResources = true" in block,
-            "debuggable": "isDebuggable = true" in block,
-            "crunchPngs": "isCrunchPngs = true" in block,
-        }
-    return types
+    # Only inspect the buildTypes DSL. Signing configs and named tasks also use create/getByName.
+    def block(start: int) -> str:
+        depth = 1
+        for end in range(start, len(text)):
+            depth += (text[end] == "{") - (text[end] == "}")
+            if depth == 0:
+                return text[start:end]
+        raise ValueError("Unclosed Gradle block")
+
+    section = re.search(r"\bbuildTypes\s*\{", text)
+    if not section:
+        return {}
+    text = block(section.end())
+    properties = {"minify": "isMinifyEnabled", "shrink": "isShrinkResources",
+                  "debuggable": "isDebuggable", "crunchPngs": "isCrunchPngs"}
+    variants = {}
+    aliases = {}
+    for decl in re.finditer(r'(?m)^[ \t]*(?:(?:val|var)\s+(\w+)\s*=\s*)?(?:getByName|create)\("([^"]+)"\)(\s*\{)?', text):
+        alias, name, body = decl.groups()
+        aliases[alias or name] = name
+        variants[name] = block(decl.end()) if body else ""
+    for shared in re.finditer(r"for\s*\(\s*(\w+)\s+in\s+listOf\(([^)]+)\)\s*\)\s*\{", text):
+        body = block(shared.end())
+        for alias in shared[2].split(","):
+            name = aliases[alias.strip()]
+            variants[name] += "\n" + body
+    return {name: {key: bool(re.search(rf"\b{prop}\s*=\s*true\b", body))
+                   for key, prop in properties.items()} for name, body in variants.items()}
 
 
 def _parse_dependencies(text: str) -> list[str]:

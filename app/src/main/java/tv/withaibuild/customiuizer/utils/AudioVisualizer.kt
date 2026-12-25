@@ -129,7 +129,6 @@ class AudioVisualizer @JvmOverloads constructor(
         }
     }
 
-    private val mBandsNum = 31
     private val maxDp = 280
 
     private val mBands = floatArrayOf(
@@ -138,6 +137,7 @@ class AudioVisualizer @JvmOverloads constructor(
         7700f, 9500f, 10500f, 12000f, 16000f
     )
 
+    private val mBandsNum = mBands.size
     private var mHeight = 0
     private var mWidth = 0
     private var maxDb = 50f
@@ -150,7 +150,7 @@ class AudioVisualizer @JvmOverloads constructor(
     private var mVisualizerColorAnimator: ObjectAnimator? = null
     private var mVisualizerGlowColorAnimator: ObjectAnimator? = null
 
-    private val mFFTPoints: FloatArray
+    private val mFFTPoints = FloatArray(mBandsNum * 4)
     private var mFftSize = 0
     private val mBandBinLimits = IntArray(mBandsNum) { Int.MAX_VALUE }
     private val mBandStarts = FloatArray(mBandsNum) { Float.MAX_VALUE }
@@ -250,17 +250,18 @@ class AudioVisualizer @JvmOverloads constructor(
         val duration = animDur.coerceAtLeast(1)
         val elapsedMs = (frameTimeNanos - mFrameStartTime) / 1_000_000f
         val fraction = (elapsedMs / duration).coerceIn(0f, 1f)
+        val finished = fraction >= 1f
+        val rising = decel.getInterpolation(fraction)
+        val falling = accel.getInterpolation(fraction)
         var changed = false
+        var moving = false
         for (band in 0 until mBandsNum) {
             val start = mBandStarts[band]
             val target = mBandTargets[band]
-            if (start == Float.MAX_VALUE || target == Float.MAX_VALUE) continue
-            val interpolated = if (target < start) {
-                decel.getInterpolation(fraction)
-            } else {
-                accel.getInterpolation(fraction)
-            }
-            val value = start + (target - start) * interpolated
+            if (start == target || start == Float.MAX_VALUE || target == Float.MAX_VALUE) continue
+            val interpolation = if (target < start) rising else falling
+            val value = if (finished) target else start + (target - start) * interpolation
+            if (value != target) moving = true
             val point = band * 4 + 3
             if (mFFTPoints[point] != value) {
                 mFFTPoints[point] = value
@@ -269,8 +270,9 @@ class AudioVisualizer @JvmOverloads constructor(
         }
         if (changed) postInvalidateOnAnimation()
 
+        // Publish idle before checking the capture thread's pending flag to avoid losing the last update.
         mFrameCallbackScheduled = false
-        if (mNewDataPending || fraction < 1f) startFrameScheduler()
+        if (moving || mNewDataPending) startFrameScheduler()
     }
 
     private fun applyNewData(frameTimeNanos: Long) {
@@ -320,16 +322,19 @@ class AudioVisualizer @JvmOverloads constructor(
                     updateRainbowColors()
                 }
                 "pref_key_system_visualizer_color" -> {
-                    colorMode = ColorMode.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)]
+                    val mode = ColorMode.entries.getOrNull(MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)) ?: return@PreferenceObserver
+                    if (mode == colorMode) return@PreferenceObserver
+                    colorMode = mode
+                    scheduleRandomColor()
                     updateBarStyle()
                     updateColorMode()
                 }
                 "pref_key_system_visualizer_style" -> {
-                    barStyle = BarStyle.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)]
+                    barStyle = BarStyle.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)) { BarStyle.entries[1] }
                     updateBarStyle()
                 }
                 "pref_key_system_visualizer_render" -> {
-                    renderType = RenderType.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)]
+                    renderType = RenderType.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)) { RenderType.entries[0] }
                     updateBarStyle()
                 }
                 "pref_key_system_visualizer_glowlevel" -> {
@@ -338,12 +343,13 @@ class AudioVisualizer @JvmOverloads constructor(
                 }
                 "pref_key_system_visualizer_colorval" -> {
                     customColor = MainModule.mPrefs.getInt("system_visualizer_colorval", Color.WHITE)
-                    setColor(customColor)
+                    if (colorMode == ColorMode.STATIC) setColor(customColor)
                 }
                 "pref_key_system_visualizer_dyntime" -> {
-                    randomizeInterval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10) * 1000
-                    mHandler.removeCallbacks(randomizeColor)
-                    mHandler.post(randomizeColor)
+                    val interval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10).coerceIn(3, 60) * 1000
+                    if (interval == randomizeInterval) return@PreferenceObserver
+                    randomizeInterval = interval
+                    if (colorMode == ColorMode.DYNAMIC) scheduleRandomColor()
                 }
                 "pref_key_system_visualizer_drawer" -> {
                     showInDrawer = MainModule.mPrefs.getBoolean("system_visualizer_drawer", false)
@@ -378,7 +384,6 @@ class AudioVisualizer @JvmOverloads constructor(
         }
 
         animDur = MainModule.mPrefs.getInt("system_visualizer_animdur", 65)
-        mFFTPoints = FloatArray(128)
         mRainbow = IntArray(mBandsNum)
         mRainbowVertical = IntArray(mBandsNum)
         mPositions = FloatArray(mBandsNum)
@@ -391,12 +396,12 @@ class AudioVisualizer @JvmOverloads constructor(
 
         showOnCustom = MainModule.mPrefs.getBoolean("system_visualizer_custom")
         transparency = Math.round(255f - 255f * MainModule.mPrefs.getInt("system_visualizer_transp", 40) / 100f)
-        colorMode = ColorMode.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)]
-        barStyle = BarStyle.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)]
-        renderType = RenderType.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)]
+        colorMode = ColorMode.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)) { ColorMode.entries[1] }
+        barStyle = BarStyle.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)) { BarStyle.entries[1] }
+        renderType = RenderType.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)) { RenderType.entries[0] }
         glowLevel = MainModule.mPrefs.getInt("system_visualizer_glowlevel", 50)
         customColor = MainModule.mPrefs.getInt("system_visualizer_colorval", Color.WHITE)
-        randomizeInterval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10) * 1000
+        randomizeInterval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10).coerceIn(3, 60) * 1000
         showInDrawer = MainModule.mPrefs.getBoolean("system_visualizer_drawer")
         showWithControllerOnly = MainModule.mPrefs.getBoolean("system_visualizer_controller")
 
@@ -459,7 +464,6 @@ class AudioVisualizer @JvmOverloads constructor(
             ModuleHelper.guarded("AudioVisualizer.randomizeColor") {
                 if (colorMode == ColorMode.DYNAMIC && !detached && mDisplaying) {
                     setColor(getRandomColor())
-                    mHandler.removeCallbacks(this@AudioVisualizer.randomizeColor)
                     mHandler.postDelayed(
                         this@AudioVisualizer.randomizeColor,
                         randomizeInterval.toLong()
@@ -812,6 +816,13 @@ class AudioVisualizer @JvmOverloads constructor(
         }
     }
 
+    private fun scheduleRandomColor() {
+        mHandler.removeCallbacks(randomizeColor)
+        if (mDisplaying && !detached && colorMode == ColorMode.DYNAMIC) {
+            mHandler.postDelayed(randomizeColor, randomizeInterval.toLong())
+        }
+    }
+
     private fun updateColorMode() {
         if (colorMode != ColorMode.MATCH) cancelPaletteWork()
         if (!isMusicPlaying) return
@@ -909,8 +920,7 @@ class AudioVisualizer @JvmOverloads constructor(
             if (!mDisplaying) {
                 mDisplaying = true
                 scheduleVisualizerLink()
-                mHandler.removeCallbacks(randomizeColor)
-                mHandler.postDelayed(randomizeColor, randomizeInterval.toLong())
+                scheduleRandomColor()
                 animate().alpha(1.0f).withEndAction(null).setDuration(Math.round(800 * animDur / 65f).toLong())
             }
         } else {

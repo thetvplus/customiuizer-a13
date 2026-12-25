@@ -9,7 +9,7 @@
 | Quick | 文档检查链接、锚点、编码和消费者。叶子工具运行相关 Python 测试。局部 Android 变更用 `fast --changed` 编译，显式选受影响的 JVM 行为测试。 |
 | Standard | 跨模块、持久化、配置、生成或验证入口变化，检查相关调用、旧输入、失败路径及下游消费者。定向证据难以界定影响时扩大到全量 JVM 或 Python。 |
 | Deep | Hook 基础设施、ClassLoader、共享状态、ROM ABI、R8、资源打包和重要安全边界，检查实际受影响的时序、回退和释放。公共 Android 边界用 `full`。涉及优化器用既有 R8 门禁，涉及资源保留检查实际资源表。ROM 和设备结论依照 [证据等级](../COMPATIBILITY.md#证据等级)。 |
-| Release | 遵循 [A13_RELEASE](A13_RELEASE.md) 的精确 main Fast / Full、签名、来源与晋升门禁。 |
+| Release | 遵循 [A13_RELEASE](A13_RELEASE.md) 的精确 main CI、签名、来源与晋升门禁。 |
 
 ```powershell
 python tools/verify.py fast --changed --base origin/main
@@ -47,7 +47,7 @@ git diff --check
 
 复用已核实的同输入、环境和范围结果。通过记录至少能定位输入、命令和结果。提交本身不改变输入。新增差异、失败修复、相关环境变化和已知缺口才补验；正式 CI 仍按精确 main SHA。完整审阅 diff、检查受影响合同和 `git diff --check` 后收口，记录各证据的范围及待验。
 
-- [Fast CI](../.github/workflows/a13-fast-ci.yml) 对 main 和任务分支的 PR 检查实际合并树，以 PR base SHA 选择影响。纯文档 PR 保留 Python 和静态门禁，跳过 Android 环境、Gradle 及正式构建图。其他 PR、main push 和手动 Fast 运行 Full 本地验证器与独立正式构建图。
-- [Full CI](../.github/workflows/a13-full-ci.yml) 在 main 非纯 Markdown 推送、发行 tag 或手动触发时独立验证，补正式元数据和 R8。签名预检要求独立的 Fast、Full 和成功步骤回执。
+- [A13 CI](../.github/workflows/a13-ci.yml) 使用 `fast` 作为主线必需检查。PR 测试实际合并树，按 base SHA 判断影响。纯文档 PR 仅运行 Python 与静态检查。代码 PR、main 推送及手动运行同时验证正式任务图、JVM、Lint、无签名 develop 构建和优化映射。发行标签另核对版本。
+- 宿主变更先在 API 33 验证设置、绘制或状态归属。MIUI 14 实机再检查 Duo 双卡与断连、音量收起和展开、Dock 拖动与编辑、横向 Deck 的点击、划除、旋转与小窗。关闭后验证原生行为及原设置恢复。
 
-主线仅修改 Markdown 时跳过两条推送 CI，PR 仍按变更范围执行。相同事件和引用上的后续主线推送或 PR 会替换过时任务。手动和发行 tag 检查独立完成。失败时收集已生成的测试及 lint 报告。
+主线仅修改 Markdown 时跳过推送 CI，PR 仍按变更范围执行。相同事件和引用上的后续主线推送或 PR 会替换过时任务。手动和发行 tag 检查独立完成。失败时收集已生成的测试及 lint 报告。

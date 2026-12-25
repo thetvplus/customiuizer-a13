@@ -5,7 +5,11 @@
     <string name="about_project">Project</string>
     <string name="about_repository">Source code</string>
     <string name="about_releases">Official releases</string>
-    <string name="about_support">Support on PayPal</string>
+    <string name="about_donate_title">WeChat donation code</string>
+    <string name="about_donate_summary">Scan to support development</string>
+    <string name="about_paypal_title">PayPal donation</string>
+    <string name="about_paypal_summary">Support development with PayPal</string>
+    <string name="about_donation_unavailable">Unable to load donation code</string>
     <string name="about_link_unavailable">No app is available to open this link.</string>
     <string name="about_notes">Notes</string>
     <string name="about_compatibility">Compatibility</string>
@@ -1093,4 +1097,62 @@
     <string name="settings_keywords_dock">Dock bottom bar</string>
     <string name="settings_keywords_indicator">Home Indicator gesture bar</string>
     <string name="settings_keywords_keyboard">IME Gboard keyboard padding</string>
+
+    <string name="launcher_dock_background_auto">Automatic</string>
+    <string name="launcher_dock_background_inset_summ">Auto fits the icons; manual values set side spacing.</string>
+    <string name="launcher_dock_background_inset_title">Horizontal inset</string>
+    <string name="launcher_dock_background_opacity_title">Opacity</string>
+    <string name="launcher_dock_background_radius_summ">Automatic panel corners, with manual adjustment.</string>
+    <string name="launcher_dock_background_radius_title">Corner radius</string>
+    <string name="launcher_dock_background_shrink_summ">Positive expands, negative shrinks. Icons stay in place.</string>
+    <string name="launcher_dock_background_shrink_title">Background size adjustment</string>
+    <string name="launcher_dock_background_summ">Blends into the native Dock. Restart the launcher after changes.</string>
+    <string name="launcher_dock_background_title" translatable="false">iOS Dock</string>
+    <string name="settings_keywords_deck">stacked cards</string>
+    <string name="settings_keywords_duo">3 in 1 battery signal</string>
+    <string name="system_deck_size_auto_summ">Fit cards to the screen and available space.</string>
+    <string name="system_deck_size_auto_title">Automatic card size</string>
+    <string name="system_deck_size_summ">Adjust the overall card size. Restart the launcher to apply.</string>
+    <string name="system_deck_size_title">Card size</string>
+    <string name="system_recents_ios18_deck_summ">Stack cards in horizontal Recents. Restart MIUI Home to apply.</string>
+    <string name="system_recents_ios18_deck_title" translatable="false">iOS Deck</string>
+    <string name="system_statusbar_duo_audio_summ">Show new headphone connections for 3 seconds, then restore network artwork. Network warnings take priority.</string>
+    <string name="system_statusbar_duo_audio_title">Show headphone connections</string>
+    <string name="system_statusbar_duo_autosize_summ">Fit the system icon and status bar height; turn off to use manual size.</string>
+    <string name="system_statusbar_duo_autosize_title">Automatic icon size</string>
+    <string name="system_statusbar_duo_bold_summ">Thicker battery ring, Wi-Fi and headphone lines.</string>
+    <string name="system_statusbar_duo_bold_title">Bolder icon strokes</string>
+    <string name="system_statusbar_duo_btbattery_summ" formatted="false">One headset with a valid battery report: red at ≤20%, amber at ≤50%; otherwise use the system color. The ring shows phone battery.</string>
+    <string name="system_statusbar_duo_btbattery_title">Bluetooth battery colors</string>
+    <string name="system_statusbar_duo_cellular_graphic">Graphic</string>
+    <string name="system_statusbar_duo_cellular_text">Text</string>
+    <string name="system_statusbar_duo_cellularstyle_title">Cellular center style</string>
+    <string name="system_statusbar_duo_chargingbolt_summ">Replace the percentage with a bolt while charging. Turn off to follow the percentage setting; the ring stays green.</string>
+    <string name="system_statusbar_duo_chargingbolt_title">Show charging bolt</string>
+    <string name="system_statusbar_duo_headphone_auto">Automatic</string>
+    <string name="system_statusbar_duo_headphone_earbuds">Earbuds</string>
+    <string name="system_statusbar_duo_headphone_overear">Over-ear headphones</string>
+    <string name="system_statusbar_duo_headphonescale_title">Headphone icon size</string>
+    <string name="system_statusbar_duo_headphonestyle_title">Headphone icon style</string>
+    <string name="system_statusbar_duo_horizontalpadding_summ">Adjust space on both sides by 0.5 dp without resizing the icon.</string>
+    <string name="system_statusbar_duo_horizontalpadding_title">Horizontal spacing</string>
+    <string name="system_statusbar_duo_networkfallback_summ">Without Wi-Fi, show cellular artwork or network type; unknown types use artwork.</string>
+    <string name="system_statusbar_duo_networkfallback_title">Replace disconnected Wi-Fi</string>
+    <string name="system_statusbar_duo_percent_title">Show battery percentage</string>
+    <string name="system_statusbar_duo_size_summ">Used with automatic size off; limited by the current row height.</string>
+    <string name="system_statusbar_duo_size_title">Manual icon size</string>
+    <string name="system_statusbar_duo_summ">Combine battery, Wi-Fi and mobile signal in one icon. Restart System UI to apply.</string>
+    <string name="system_statusbar_duo_title" translatable="false">Duo</string>
+    <string name="system_statusbar_duo_verticaloffset_summ">Move within the current row in 0.5 dp steps; automatically avoid clipping.</string>
+    <string name="system_statusbar_duo_verticaloffset_title">Vertical adjustment</string>
+    <string name="system_volume_ios_compact_summ">Show the thin bar immediately, expanding it while dragging. Applies in portrait and landscape. Restart SystemUI after changing.</string>
+    <string name="system_volume_ios_compact_title">Start with thin bar</string>
+    <string name="system_volume_ios_summ">Style the collapsed volume bar in portrait and landscape. Keep native dragging, routes and expanded controls. Restart SystemUI after changing.</string>
+    <string name="system_volume_ios_title">iOS volume</string>
+    <string name="launcher_dock_background_material_title">Material</string>
+    <string name="launcher_dock_background_auto_glass">Solid panel</string>
+    <string name="launcher_dock_background_gaussian">Frosted glass</string>
+    <string name="launcher_dock_background_material_summ">Frosted glass uses launcher blur; falls back to a translucent panel when unavailable. Restart the launcher after changes.</string>
+    <string name="launcher_dock_background_full_width_title">Full-width Dock</string>
+    <string name="launcher_dock_background_full_width_summ">Extend the background across the screen to the bottom edge without moving icons. Restart Launcher.</string>
 </resources>

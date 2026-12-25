@@ -52,28 +52,14 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("Log.e(TAG, operation, throwable)", self.sd_text)
         self.assertNotIn("PreferenceFragmentBase", self.sd_text)
 
-    def test_all_operations_present_and_unique(self):
-        operations = [
+    def test_operations_are_unique_and_rethrow_fatal_failures(self):
+        operations = (
             "PreferenceFragmentBase.backup.write",
-            "PreferenceFragmentBase.backup.close",
             "PreferenceFragmentBase.restore.read",
             "PreferenceFragmentBase.restore.close",
-        ]
-        for op in operations:
-            with self.subTest(operation=op):
-                self.assertIn(f'SettingsDiagnostics.failure("{op}",', self.pf_text)
-
+        )
         found = re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', self.pf_text)
         self.assertCountEqual(operations, found)
-        self.assertEqual(len(found), len(set(found)), "operation names must be unique")
-
-    def test_fatal_guards_preserved_per_operation(self):
-        operations = [
-            "PreferenceFragmentBase.backup.write",
-            "PreferenceFragmentBase.backup.close",
-            "PreferenceFragmentBase.restore.read",
-            "PreferenceFragmentBase.restore.close",
-        ]
         for op in operations:
             with self.subTest(operation=op):
                 body = self._extract_catch_body_after_call(op)
@@ -91,15 +77,6 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("e.message", body)
         self.assertIn("R.string.warning", body)
         self.assertIn("AlertDialog.Builder", body)
-
-    def test_backup_close_finally_preserves_flush_and_close(self):
-        # The finally block surrounding the backup.close call must still flush/close output.
-        finally_block = self._extract_finally_block_after(
-            'SettingsDiagnostics.failure("PreferenceFragmentBase.backup.close"'
-        )
-        self.assertIsNotNone(finally_block)
-        self.assertIn("output?.flush()", finally_block)
-        self.assertIn("output?.close()", finally_block)
 
     def test_restore_read_catch_preserves_ui(self):
         op = "PreferenceFragmentBase.restore.read"

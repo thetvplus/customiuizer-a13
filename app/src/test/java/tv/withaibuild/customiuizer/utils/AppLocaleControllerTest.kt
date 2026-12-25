@@ -188,7 +188,8 @@ class AppLocaleControllerTest {
                 "cs-CZ",
                 "pt-BR",
                 "tr-TR",
-                "es-ES"
+                "es-ES",
+                "ar"
             ),
             values
         )

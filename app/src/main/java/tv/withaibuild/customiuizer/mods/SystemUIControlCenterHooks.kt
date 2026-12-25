@@ -59,11 +59,6 @@ import java.util.ArrayList
 import java.util.Locale
 
 @Suppress("UNUSED_PARAMETER")
-// mPct (below) is created by initPct() and torn down by removePct(), which
-// removes it from its parent ViewGroup and clears the field; Lint reports the
-// static-Context/View rule against the containing object as well as the
-// field itself, so the suppression has to live here too.
-@SuppressLint("StaticFieldLeak")
 object SystemUIControlCenterHooks {
 
     private const val STATUS_BAR_CLS = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
@@ -122,6 +117,9 @@ object SystemUIControlCenterHooks {
             }
             if (MainModule.mPrefs.getInt("system_volumeblur_collapsed", 0) > 0 || MainModule.mPrefs.getInt("system_volumeblur_expanded", 0) > 0) {
                 BlurVolumeDialogBackgroundHook(loader)
+            }
+            if (MainModule.mPrefs.getBoolean("system_volume_ios")) {
+                ModuleHelper.guarded("iOS volume") { IosVolumeStyle.install(loader) }
             }
             if (MainModule.mPrefs.getBoolean("system_volumebar_blur_mtk")) {
                 BlurMTKVolumeBarHook(loader)
@@ -718,129 +716,134 @@ object SystemUIControlCenterHooks {
         }
     }
 
-    @SuppressLint("StaticFieldLeak")
-    private var mPct: TextView? = null
+    /** The window owns its label. A late stop from an old mirror cannot remove a newer one. */
+    private class Percentage {
+        private var label: java.lang.ref.WeakReference<TextView>? = null
+        private var last = -1
+        val visible: Boolean get() = label?.get()?.parent != null
 
-    private fun initPct(container: ViewGroup, source: Int, context: Context) {
-        val res = context.resources
-        if (mPct == null) {
-            mPct = TextView(container.context)
-            mPct!!.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
-            mPct!!.gravity = Gravity.CENTER
-            val density = res.displayMetrics.density
+        fun attach(container: ViewGroup, owner: Any?) {
+            val previous = label?.get()
+            if (previous?.parent === container && previous.tag === owner) return
+            if (previous != null) (previous.parent as? ViewGroup)?.removeView(previous)
+            val context = container.context
+            val density = context.resources.displayMetrics.density
+            val text = TextView(context)
+            text.tag = owner
+            text.visibility = View.GONE
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
+            text.gravity = Gravity.CENTER
             val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             lp.topMargin = Math.round(MainModule.mPrefs.getInt("system_showpct_top", 28) * density)
             lp.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-            mPct!!.setPadding(Math.round(20 * density), Math.round(10 * density), Math.round(18 * density), Math.round(12 * density))
-            mPct!!.layoutParams = lp
-            try {
-                val modRes = ModuleHelper.getModuleRes(context)
-                mPct!!.setTextColor(modRes.getColor(R.color.color_on_surface_variant, context.theme))
-                mPct!!.background = ResourcesCompat.getDrawable(modRes, R.drawable.input_background, context.theme)
-            } catch (err: Throwable) {
-                if (err is OutOfMemoryError || err is ThreadDeath || err is VirtualMachineError) throw err
-                XposedHelpers.log(err)
+            text.setPadding(Math.round(20 * density), Math.round(10 * density), Math.round(18 * density), Math.round(12 * density))
+            ModuleHelper.guarded {
+                val res = ModuleHelper.getModuleRes(context)
+                text.setTextColor(res.getColor(R.color.color_on_surface_variant, context.theme))
+                text.background = ResourcesCompat.getDrawable(res, R.drawable.input_background, context.theme)
             }
-            container.addView(mPct)
+            container.addView(text, lp)
+            last = -1
+            label = java.lang.ref.WeakReference(text)
         }
-        mPct!!.tag = source
-        mPct!!.visibility = View.GONE
-    }
 
-    private fun removePct(mPctText: TextView?) {
-        if (mPctText != null) {
-            mPctText.visibility = View.GONE
-            val p = mPctText.parent as? ViewGroup
-            p?.removeView(mPctText)
-            mPct = null
+        fun remove(owner: Any?) {
+            val text = label?.get() ?: return
+            if (text.tag !== owner) return
+            label = null
+            (text.parent as? ViewGroup)?.removeView(text)
+        }
+
+        @SuppressLint("SetTextI18n")
+        fun update(value: Int, max: Int) {
+            val text = label?.get() ?: return
+            if (max <= 0) return
+            val percent = (value.coerceIn(0, max).toLong() * 100 / max).toInt()
+            if (percent == last) return
+            last = percent
+            text.text = "$percent%"
+            text.visibility = View.VISIBLE
         }
     }
 
     @JvmStatic
     fun BrightnessPctHook(lpparam: PackageReadyParam) {
+        val brightness = XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.policy.BrightnessUtils", lpparam.classLoader) ?: return
+        val gamma = XposedHelpers.findFieldIfExists(brightness, "GAMMA_SPACE_MAX") ?: return
+        val percentage = Percentage()
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "showMirror", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val mStatusBarWindow = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBarWindow") as? ViewGroup ?: run {
                     XposedHelpers.log("BrightnessPctHook", "mStatusBarWindow is null")
                     return
                 }
-                initPct(mStatusBarWindow, 1, mStatusBarWindow.context)
-                mPct?.visibility = View.VISIBLE
+                percentage.attach(mStatusBarWindow, param.getThisObject())
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "hideMirror", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                removePct(mPct)
+                percentage.remove(param.getThisObject())
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStart", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
                 val mMirror = XposedHelpers.getObjectField(param.getThisObject(), "mControl")
                 val controlCenterWindowViewController = XposedHelpers.getObjectField(mMirror, "controlCenterWindowViewController")
                 var resolvedController = controlCenterWindowViewController
-                val ClsName = resolvedController?.javaClass?.name ?: ""
-                if (ClsName != "ControlCenterWindowViewController") {
+                if (resolvedController?.javaClass?.simpleName != "ControlCenterWindowViewController") {
                     resolvedController = XposedHelpers.callMethod(resolvedController, "get")
                 }
                 val windowView = XposedHelpers.callMethod(resolvedController, "getView") as? ViewGroup ?: run {
                     XposedHelpers.log("BrightnessPctHook", "mControlPanelContentView is null")
                     return
                 }
-                initPct(windowView, 2, mContext)
-                mPct?.visibility = View.VISIBLE
+                percentage.attach(windowView, param.getThisObject())
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStop", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                removePct(mPct)
+                percentage.remove(param.getThisObject())
             }
         })
 
-        val BrightnessUtils = XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.policy.BrightnessUtils", lpparam.classLoader)
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onChanged", object : MethodHook() {
-            @SuppressLint("SetTextI18n")
+            private var maximum = 0
+
             override fun after(param: AfterHookCallback) {
-                val pctTag = if (mPct?.tag != null) mPct!!.tag as? Int ?: 0 else 0
-                if (pctTag == 0 || mPct == null) return
-                val currentLevel = param.getArg(3) as? Int ?: return
-                if (BrightnessUtils != null) {
-                    val maxLevel = XposedHelpers.getStaticObjectField(BrightnessUtils, "GAMMA_SPACE_MAX") as? Int ?: 1
-                    mPct!!.text = ((currentLevel * 100) / maxLevel).toString() + "%"
-                }
+                if (param.getThrowable() != null || !percentage.visible) return
+                val current = param.getArg(3) as? Int ?: return
+                // Reading static state during package binding initializes SystemUI before its Application.
+                if (maximum <= 0) maximum = gamma.getInt(null)
+                percentage.update(current, maximum)
             }
         })
     }
 
     @JvmStatic
     fun ShowVolumePctHook(pluginLoader: ClassLoader) {
+        val percentage = Percentage()
         val MiuiVolumeDialogImpl = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", pluginLoader) ?: return
         ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "showVolumeDialogH", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val mDialogView = XposedHelpers.getObjectField(param.getThisObject(), "mDialogView") as? View ?: return
                 val windowView = mDialogView.parent as? FrameLayout ?: return
-                initPct(windowView, 3, windowView.context)
+                percentage.attach(windowView, param.getThisObject())
             }
         })
 
         ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "dismissH", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                removePct(mPct)
+                percentage.remove(param.getThisObject())
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl\$VolumeSeekBarChangeListener", pluginLoader, "onProgressChanged", object : MethodHook() {
-            private var nowLevel = -233
-
-            @SuppressLint("SetTextI18n")
             override fun after(param: AfterHookCallback) {
+                if (param.getThrowable() != null || !percentage.visible) return
                 val argLevel = param.getArg(1) as? Int ?: return
-                if (nowLevel == argLevel) return
-                val pctTag = if (mPct?.tag != null) mPct!!.tag as? Int ?: 0 else 0
-                if (pctTag != 3 || mPct == null) return
                 val mColumn = XposedHelpers.getObjectField(param.getThisObject(), "mColumn")
                 val ss = XposedHelpers.getObjectField(mColumn, "ss")
                 if (ss == null) return
@@ -855,8 +858,6 @@ object SystemUIControlCenterHooks {
                     if (anim == null || !anim.isRunning) return
                     currentLevel = XposedHelpers.getIntField(mColumn, "animTargetProgress")
                 }
-                nowLevel = currentLevel
-                mPct!!.visibility = View.VISIBLE
                 val levelMin = XposedHelpers.getIntField(ss, "levelMin")
                 if (levelMin > 0 && currentLevel < levelMin * 1000) {
                     currentLevel = levelMin * 1000
@@ -864,11 +865,12 @@ object SystemUIControlCenterHooks {
                 val seekBar = param.getArg(0) as? SeekBar ?: return
                 val max = seekBar.max
                 val maxLevel = max / 1000
+                if (maxLevel <= 0) return
                 if (currentLevel != 0) {
                     val i3 = maxLevel - 1
                     currentLevel = if (currentLevel == max) maxLevel else (currentLevel * i3 / max) + 1
                 }
-                mPct!!.text = ((currentLevel * 100) / maxLevel).toString() + "%"
+                percentage.update(currentLevel, maxLevel)
             }
         })
     }

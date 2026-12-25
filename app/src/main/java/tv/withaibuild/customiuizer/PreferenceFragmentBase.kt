@@ -22,7 +22,6 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentTransaction
 import androidx.preference.PreferenceManager
 import java.io.InputStream
-import java.io.OutputStream
 import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.AppLocaleController
@@ -308,13 +307,10 @@ open class PreferenceFragmentBase : Fragment() {
             }
         } else if (requestCode == SAVE_BACKFILE && resultCode == Activity.RESULT_OK) {
             val uri = data?.data ?: return
-            var output: OutputStream? = null
+            val prefs = AppHelper.appPrefs ?: return
+            val resolver = getValidContext().contentResolver
             try {
-                output = getValidContext().contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Backup output stream unavailable")
-                val prefs = AppHelper.appPrefs ?: return
-                BackupRestore.performBackup(prefs, output)
-
+                BackupRestore.performBackup(prefs) { mode -> resolver.openOutputStream(uri, mode) }
                 AlertDialog.Builder(getValidContext())
                     .setTitle(R.string.do_backup)
                     .setMessage(R.string.backup_ok)
@@ -328,14 +324,6 @@ open class PreferenceFragmentBase : Fragment() {
                     .setMessage(getString(R.string.storage_cannot_backup) + "\n" + e.message)
                     .setPositiveButton(android.R.string.ok) { _, _ -> }
                     .show()
-            } finally {
-                try {
-                    output?.flush()
-                    output?.close()
-                } catch (ex: Throwable) {
-                    if (ex is OutOfMemoryError || ex is ThreadDeath || ex is VirtualMachineError) throw ex
-                    SettingsDiagnostics.failure("PreferenceFragmentBase.backup.close", ex)
-                }
             }
         }
     }

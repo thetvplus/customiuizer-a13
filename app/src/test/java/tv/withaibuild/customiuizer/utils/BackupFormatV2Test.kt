@@ -15,6 +15,25 @@ import tv.withaibuild.customiuizer.BuildConfig
 
 class BackupFormatV2Test {
 
+    @Test fun backupDoesNotTruncateOnEncodingFailureOrSwallowCloseFailure() {
+        val source = FakeSharedPreferences()
+        source.put("unsupported", Any())
+        try {
+            BackupRestore.performBackup(source) { fail("Document opened before encoding"); null }
+            fail("Invalid data accepted")
+        } catch (_: BackupFormatV2.BackupFormatException) { }
+        try {
+            BackupRestore.performBackup(FakeSharedPreferences()) {
+                object : ByteArrayOutputStream() {
+                    override fun close() { throw java.io.IOException("provider close failed") }
+                }
+            }
+            fail("Close failure ignored")
+        } catch (e: java.io.IOException) {
+            assertEquals("provider close failed", e.message)
+        }
+    }
+
     @Test fun retiredAmplitudeAndMovedLauncherValuesSurviveExportAndRestore() {
         val values = linkedMapOf<String, Any>(
             "pref_key_system_vibration_amp" to true,
@@ -26,7 +45,10 @@ class BackupFormatV2Test {
         val source = FakeSharedPreferences()
         values.forEach { (key, value) -> source.put(key, value) }
         val output = ByteArrayOutputStream()
-        assertTrue(BackupRestore.performBackup(source, output))
+        BackupRestore.performBackup(source) { mode ->
+            assertEquals("wt", mode)
+            output
+        }
         val decoded = BackupRestore.decodeBackup(output.toByteArray())
         values.forEach { (key, value) -> assertEquals(value, decoded[key]) }
         val target = FakeSharedPreferences()
@@ -142,7 +164,7 @@ class BackupRestoreTest {
         source.put("pref_key_system_usb_default_function", "mtp")
         source.put("pref_key_system_netspeed_boldfont", true)
         val encoded = ByteArrayOutputStream()
-        BackupRestore.performBackup(source, encoded)
+        BackupRestore.performBackup(source) { encoded }
 
         val dest = FakeSharedPreferences()
         dest.put("pref_key_keep", "old")
@@ -164,7 +186,7 @@ class BackupRestoreTest {
         source.put("pref_key_system_usb_default_function", "charging")
         source.put("pref_key_demo_apps", HashSet(listOf("com.installed", "com.missing")))
         val encoded = ByteArrayOutputStream()
-        BackupRestore.performBackup(source, encoded)
+        BackupRestore.performBackup(source) { encoded }
 
         val dest = FakeSharedPreferences()
         dest.put("pref_key_keep", "gone")

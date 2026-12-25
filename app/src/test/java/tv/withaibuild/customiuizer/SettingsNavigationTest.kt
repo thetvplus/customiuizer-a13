@@ -28,6 +28,42 @@ import tv.withaibuild.customiuizer.utils.searchTerms
 class SettingsNavigationTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test @Config(qualifiers = "ar-ldrtl-w411dp-h891dp")
+    fun arabicSearchOpensDuoWithoutOverwritingTheCustomBatteryStyle() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            assertEquals(android.view.View.LAYOUT_DIRECTION_RTL, activity.resources.configuration.layoutDirection)
+            val key = "pref_key_system_statusbar_duo"
+            val custom = "pref_key_system_statusbar_batterystyle"
+            val prefs = AppHelper.getSharedPrefs(activity, false)
+            prefs.edit().putBoolean(custom, true).putBoolean(key, false).apply()
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("ثلاثة في واحد")
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Duo").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Duo").performClick()
+            compose.onNodeWithTag(custom).assertIsOn()
+            compose.onNodeWithTag(key).performClick()
+            compose.onNodeWithTag("${key}_percent").assertIsOn()
+            compose.onNodeWithTag(key).performClick()
+            compose.onNodeWithTag(custom).assertIsEnabled().assertIsOn()
+            assertTrue(prefs.getBoolean(custom, false))
+        }
+    }
+
+    @Test fun donationCodeOpensLocallyAndCanBeDismissed() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            compose.onNodeWithTag("menu.expand").performClick()
+            compose.onNodeWithText(activity.getString(R.string.app_about)).performClick()
+            compose.onNodeWithTag("about_donate").performScrollTo().performClick()
+            val label = activity.getString(R.string.about_donate_title)
+            compose.onNodeWithContentDescription(label).assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.onNodeWithContentDescription(label).assertDoesNotExist()
+            compose.onNodeWithTag("about_support").assertExists()
+        }
+    }
+
     @Test fun searchOpensTheExactRowAndReturnsToTheDirectory() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
