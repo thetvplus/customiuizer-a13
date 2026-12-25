@@ -875,6 +875,9 @@
     <string name="restart_securitycenter">Reiniciar centro de segurança</string>
     <string name="backup_restore">Gerenciar configurações</string>
     <string name="reset_settings">Redefinir configurações</string>
+    <string name="permission_wifi">Permita a localização precisa nas configurações do app para listar as redes Wi-Fi.</string>
+    <string name="permission_bluetooth">Permita o acesso a dispositivos próximos nas configurações do app para listar os dispositivos Bluetooth.</string>
+    <string name="reset_settings_failed">Não foi possível salvar as configurações após a redefinição.</string>
     <string name="reset_settings_done">Redefinição concluída. Por favor, reinicie</string>
     <string name="backup_restore_choose">Os backups são armazenados em /sdcard/Documents/CustoMIUIzer/</string>
     <string name="do_backup">Cópia de segurança</string>
@@ -907,8 +910,6 @@
     <string name="credentials_unlock">Desbloquear credenciais</string>
     <string name="credentials_success">Credenciais desbloqueadas!</string>
     <string name="module_not_active">O módulo CustoMIUIzer não está ativo!\n Abra o LSPosed, ative o módulo e reinicie.</string>
-    <string name="permission_scan">Deseja obter uma lista de redes/dispositivos ou não?</string>
-    <string name="permission_permanent">Agora você precisará habilitar manualmente a permissão para esta opção. Bom trabalho!</string>
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%ds</string>
     <string name="format_d_m">%d m</string>

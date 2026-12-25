@@ -30,14 +30,6 @@ class B2_4_MigrationInteropTest {
         assertNotNull(clazz.getDeclaredMethod("onCreate", Bundle::class.java))
         assertNotNull(inheritedMethod(clazz, "onDestroy"))
         assertNotNull(clazz.getDeclaredMethod("onKeyDown", Int::class.javaPrimitiveType, KeyEvent::class.java))
-        assertNotNull(
-            clazz.getDeclaredMethod(
-                "onRequestPermissionsResult",
-                Int::class.javaPrimitiveType,
-                Array<String>::class.java,
-                IntArray::class.java
-            )
-        )
     }
 
     private fun inheritedMethod(type: Class<*>, name: String, vararg parameters: Class<*>): java.lang.reflect.Method? {

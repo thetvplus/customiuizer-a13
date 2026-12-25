@@ -23,6 +23,12 @@ internal class ModData(
 
 internal fun List<ModData>.matching(terms: List<String>): List<ModData> {
     if (terms.isEmpty()) return emptyList()
-    if (terms.singleOrNull() == Helpers.NEW_MODS_SEARCH_QUERY) return filter { it.key in Helpers.newMods }
+    if (terms.singleOrNull() == Helpers.NEW_MODS_SEARCH_QUERY) return filter {
+        when (it.key) {
+            "pref_key_system_statusbar_duo", "pref_key_system_volume_ios",
+            "pref_key_system_recents_ios18_deck", "pref_key_launcher_dock_background" -> true
+            else -> false
+        }
+    }
     return filter { mod -> terms.all { it in mod.searchText } }
 }

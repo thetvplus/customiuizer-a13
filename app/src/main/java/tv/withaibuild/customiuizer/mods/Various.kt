@@ -793,57 +793,45 @@ object Various {
 
     @JvmStatic
     fun ShowTempInBatteryHook(lpparam: PackageReadyParam) {
-        val interceptBaseFragmentClass = XposedHelpers.findClassIfExists(
-            "com.miui.powercenter.BatteryFragment",
-            lpparam.classLoader
-        )
-        if (interceptBaseFragmentClass == null) {
-            XposedHelpers.log("ShowTempInBatteryHook", "Cannot find BatteryFragment class!")
-            return
-        }
-        val innerClasses = interceptBaseFragmentClass.declaredClasses
-        var handlerClass: Class<*>? = null
-        for (innerClass in innerClasses) {
-            if (Handler::class.java.isAssignableFrom(innerClass)) {
-                handlerClass = innerClass
-                break
-            }
-        }
-        if (handlerClass == null) return
-        val fields = handlerClass.declaredFields
-        var fieldName: String? = null
-        for (field in fields) {
-            if (WeakReference::class.java.isAssignableFrom(field.type)) {
-                fieldName = field.name
-                break
-            }
-        }
-        if (fieldName == null) return
-        val ownerField = XposedHelpers.findField(handlerClass, fieldName)
-        ModuleHelper.findAndHookMethod(handlerClass, "handleMessage", Message::class.java, object : MethodHook() {
+        val fragment = XposedHelpers.findClassIfExists("com.miui.powercenter.BatteryFragment", lpparam.classLoader) ?: return
+        // Obfuscated names vary. Only hook a locally declared handler with one weak owner.
+        val (message, owner) = fragment.declaredClasses.mapNotNull { type ->
+            if (!Handler::class.java.isAssignableFrom(type)) return@mapNotNull null
+            val method = XposedHelpers.findMethodExactIfExists(type, "handleMessage", Message::class.java)
+                ?: return@mapNotNull null
+            if (method.declaringClass !== type || method.returnType != Void.TYPE) return@mapNotNull null
+            val field = type.declaredFields.singleOrNull {
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) && WeakReference::class.java.isAssignableFrom(it.type)
+            } ?: return@mapNotNull null
+            method to field
+        }.singleOrNull() ?: return
+        owner.isAccessible = true
+        ModuleHelper.hookMethod(message, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
-                val msg = param.args[0] as? Message ?: return
-                if (msg.what != 1) return
-                val frag = (ownerField.get(param.thisObject) as? WeakReference<*>)?.get() ?: return
-                val batteryView = XposedHelpers.callMethod(frag, "getActivity") as? Activity ?: return
-                val battery = batteryView.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+                if (param.throwable != null || (param.getArg(0) as? Message)?.what != 1) return
+                val frag = (owner.get(param.thisObject) as? WeakReference<*>)?.get() ?: return
+                if (!fragment.isInstance(frag)) return
+                val activity = XposedHelpers.callMethod(frag, "getActivity") as? Activity ?: return
+                val battery = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
                     ?: return
                 if (!battery.hasExtra("temperature")) return
                 val temp = battery.getIntExtra("temperature", 0) / 10
-                val symbolResId = batteryView.resources.getIdentifier("temp_symbol", "id", lpparam.packageName)
-                val stateResId = batteryView.resources.getIdentifier("current_temperature_state", "id", lpparam.packageName)
-                val stateTv = batteryView.findViewById<TextView>(stateResId)
-                if (symbolResId > 0) {
-                    stateTv?.visibility = View.GONE
-                    val symbolTv = batteryView.findViewById<TextView>(symbolResId)
-                    symbolTv?.visibility = View.VISIBLE
-                    val digitResId = batteryView.resources.getIdentifier("current_temperature_value", "id", lpparam.packageName)
-                    val digitTv = batteryView.findViewById<TextView>(digitResId)
-                    digitTv?.text = temp.toString()
-                    digitTv?.visibility = View.VISIBLE
+                val resources = activity.resources
+                val locale = resources.configuration.locales[0]
+                fun label(name: String): TextView? {
+                    val id = resources.getIdentifier(name, "id", activity.packageName)
+                    return if (id == 0) null else activity.findViewById<View>(id) as? TextView
+                }
+                val state = label("current_temperature_state")
+                val symbol = label("temp_symbol")
+                val digits = if (symbol == null) null else label("current_temperature_value")
+                if (symbol != null && digits != null) {
+                    digits.text = String.format(locale, "%d", temp)
+                    digits.visibility = View.VISIBLE
+                    symbol.visibility = View.VISIBLE
+                    state?.visibility = View.GONE
                 } else {
-                    stateTv?.text = "${temp}℃"
+                    state?.text = String.format(locale, "%d℃", temp)
                 }
             }
         })
@@ -932,7 +920,7 @@ object Various {
                 val mContext = XposedHelpers.callMethod(param.thisObject, "getContext") as? Context ?: return
                 val pkgName = mContext.packageManager.getNameForUid(Binder.getCallingUid())
                 val mNextAlarmTime = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mNextAlarmTime")
-                if (mNextAlarmTime != null && MainModule.mPrefs.getStringSet("various_alarmcompat_apps")?.contains(pkgName) == true) {
+                if (mNextAlarmTime != null && pkgName != null && pkgName in MainModule.mPrefs.getStringSet("various_alarmcompat_apps")) {
                     val time = mNextAlarmTime as? Long ?: 0L
                     param.setResult(if (time == 0L) null else AlarmManager.AlarmClockInfo(time, null))
                 }

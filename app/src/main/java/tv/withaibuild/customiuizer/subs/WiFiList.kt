@@ -77,10 +77,10 @@ class WiFiList : SubFragment() {
         return SystemClock.elapsedRealtime() - newest / 1000 in 0L..30_000L
     }
 
-    @SuppressLint("MissingPermission") // A14 results require precise location, checked above.
+    @SuppressLint("MissingPermission") // canScan checks precise location before reading results.
     private fun readResults() {
         wifiList = if (canScan()) {
-            try { wifiManager.scanResults } catch (_: SecurityException) { emptyList() }
+            try { wifiManager.scanResults.orEmpty() } catch (_: SecurityException) { emptyList() }
         } else emptyList()
         refreshRows()
     }
@@ -105,7 +105,7 @@ class WiFiList : SubFragment() {
         // Count attempts, including rejected scans. The process-wide timestamp survives
         // navigation/recreation; the 12s UI wait never schedules another request.
         lastScanAttempt = now
-        // A14 has no public replacement for an on-demand scan; other updates are passive.
+        // Request a scan only when needed. Broadcasts supply subsequent updates.
         @Suppress("DEPRECATION")
         val accepted = try { wifiManager.startScan() } catch (_: SecurityException) { false }
         loading = accepted

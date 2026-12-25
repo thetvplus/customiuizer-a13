@@ -1,6 +1,5 @@
 package tv.withaibuild.customiuizer
 
-
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,15 +20,12 @@ class PreferenceGroupChromeTest {
         )
         assertEquals(5, chrome.size)
         assertEquals(PreferenceGroupChrome.Kind.SECTION_HEADER, chrome[0].kind)
-        assertFalse(chrome[0].inCard)
-        assertTrue(chrome[1].inCard && chrome[1].cardStart)
-        assertTrue(chrome[2].inCard && chrome[2].cardEnd)
+        assertTrue(chrome[1].cardStart)
+        assertTrue(chrome[2].cardEnd)
         assertTrue(chrome[1].dividerBelow)
         assertFalse(chrome[2].dividerBelow)
-        assertEquals(chrome[1].groupId, chrome[2].groupId)
-        assertTrue(chrome[0].groupId != chrome[3].groupId)
         assertEquals(PreferenceGroupChrome.Kind.SECTION_HEADER, chrome[3].kind)
-        assertTrue(chrome[4].inCard && chrome[4].cardStart && chrome[4].cardEnd)
+        assertTrue(chrome[4].cardStart && chrome[4].cardEnd)
     }
 
     @Test
@@ -43,9 +39,6 @@ class PreferenceGroupChromeTest {
             )
         )
         assertEquals(PreferenceGroupChrome.Kind.INNER_HEADER, chrome[2].kind)
-        assertTrue(chrome[2].inCard)
-        assertEquals(chrome[1].groupId, chrome[2].groupId)
-        assertEquals(chrome[2].groupId, chrome[3].groupId)
         assertTrue(chrome[1].cardStart)
         assertTrue(chrome[3].cardEnd)
         assertFalse("Inner headings have breathing room, without rules on either side", chrome[1].dividerBelow)
@@ -62,19 +55,16 @@ class PreferenceGroupChromeTest {
             )
         )
         assertEquals(PreferenceGroupChrome.Kind.HIDDEN_HEADER, chrome[0].kind)
-        assertFalse(chrome[0].inCard)
         assertTrue(chrome[1].cardStart)
         assertTrue(chrome[2].cardEnd)
-        assertEquals(chrome[0].groupId, chrome[1].groupId)
     }
 
     @Test
     fun emptyVisibleGroupDoesNotLeaveAnOrphanHeading() {
         val chrome = PreferenceGroupChrome.layout(listOf(header(), header(), item()))
         assertEquals(PreferenceGroupChrome.Kind.HIDDEN_HEADER, chrome[0].kind)
-        assertFalse(chrome[0].inCard)
         assertEquals(PreferenceGroupChrome.Kind.SECTION_HEADER, chrome[1].kind)
-        assertTrue(chrome[2].inCard && chrome[2].cardStart && chrome[2].cardEnd)
+        assertTrue(chrome[2].cardStart && chrome[2].cardEnd)
     }
 
     @Test
@@ -87,10 +77,9 @@ class PreferenceGroupChromeTest {
                 item(),
             )
         )
-        assertTrue(chrome[0].inCard && chrome[0].cardStart)
-        assertTrue(chrome[1].inCard && chrome[1].cardEnd)
+        assertTrue(chrome[0].cardStart)
+        assertTrue(chrome[1].cardEnd)
         assertEquals(PreferenceGroupChrome.Kind.SECTION_HEADER, chrome[2].kind)
-        assertTrue(chrome[0].groupId != chrome[2].groupId)
     }
 
     @Test
@@ -99,12 +88,24 @@ class PreferenceGroupChromeTest {
         val chrome = PreferenceGroupChrome.layout(listOf(header(), item(), standalone, standalone))
         assertTrue(chrome[1].cardStart && chrome[1].cardEnd)
         assertTrue(chrome[2].cardStart && chrome[3].cardEnd)
-        assertTrue(chrome[1].groupId != chrome[2].groupId)
     }
 
     @Test
     fun emptyInputIsEmpty() {
         assertTrue(PreferenceGroupChrome.layout(emptyList()).isEmpty())
+    }
+
+    @Test fun flatHeadingLabelsOnlyTheFollowingSiblings() {
+        val flat = header().copy(flatHeading = true)
+        val sibling = item().copy(isTopLevel = true)
+        val rows = listOf(flat, sibling, sibling, flat, header(), item(), sibling)
+        val chrome = PreferenceGroupChrome.layout(rows)
+        assertEquals(PreferenceGroupChrome.Kind.SECTION_HEADER, chrome[0].kind)
+        assertTrue(chrome[1].cardStart && chrome[1].dividerBelow)
+        assertTrue(chrome[2].cardEnd)
+        assertEquals(PreferenceGroupChrome.Kind.HIDDEN_HEADER, chrome[3].kind)
+        assertTrue(chrome[5].cardStart && chrome[5].cardEnd)
+        assertTrue(chrome[6].cardStart && chrome[6].cardEnd)
     }
 
     private fun header() = PreferenceGroupChrome.InputRow(
@@ -121,7 +122,6 @@ class PreferenceGroupChromeTest {
         assertFalse(chrome[3].dividerBelow)
         assertTrue("The rule follows the whole feature, including its explanation", chrome[4].dividerBelow)
         assertFalse(chrome[5].dividerBelow)
-        assertTrue(chrome.drop(1).all { it.groupId == chrome[1].groupId })
     }
 
     private fun hiddenHeader() = PreferenceGroupChrome.InputRow(

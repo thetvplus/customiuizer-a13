@@ -13,8 +13,11 @@
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 		android:key="pref_key_system_statusbar_battery_options_duo"
-		android:title="@string/settings"
+		miuizer:searchKeywords="@string/system_statusbar_duo_title"
 		android:dependency="pref_key_system_statusbar_duo">
+
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/system_statusbar_dualsimin2rows_style_title" />
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_statusbar_duo_percent"
@@ -26,18 +29,6 @@
 			android:title="@string/system_statusbar_duo_chargingbolt_title"
 			android:summary="@string/system_statusbar_duo_chargingbolt_summ"
 			android:defaultValue="true" />
-
-		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
-			android:key="pref_key_system_statusbar_duo_audio"
-			android:title="@string/system_statusbar_duo_audio_title"
-			android:summary="@string/system_statusbar_duo_audio_summ"
-			android:defaultValue="true" />
-
-		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
-			android:key="pref_key_system_statusbar_duo_bold"
-			android:title="@string/system_statusbar_duo_bold_title"
-			android:summary="@string/system_statusbar_duo_bold_summ"
-			android:defaultValue="false" />
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_statusbar_duo_networkfallback"
@@ -53,6 +44,21 @@
 			android:dependency="pref_key_system_statusbar_duo_networkfallback"
 			miuizer:valueAsSummary="true"
 			android:defaultValue="1" />
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_statusbar_duo_bold"
+			android:title="@string/system_statusbar_duo_bold_title"
+			android:summary="@string/system_statusbar_duo_bold_summ"
+			android:defaultValue="false" />
+
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/system_statusbaricons_headset_title" />
+
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_statusbar_duo_audio"
+			android:title="@string/system_statusbar_duo_audio_title"
+			android:summary="@string/system_statusbar_duo_audio_summ"
+			android:defaultValue="true" />
 
 		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 			android:key="pref_key_system_statusbar_duo_headphonestyle"
@@ -79,6 +85,9 @@
 			android:summary="@string/system_statusbar_duo_btbattery_summ"
 			android:dependency="pref_key_system_statusbar_duo_audio"
 			android:defaultValue="true" />
+
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/settings_launcher_layout" />
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_statusbar_duo_autosize"
@@ -126,11 +135,6 @@
 		android:key="pref_key_system_statusbar_batterystyle"
 		android:title="@string/system_statusbar_batterystyle_title"
 		android:defaultValue="false" />
-
-	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
-		android:title="@string/settings"
-		android:dependency="pref_key_system_statusbar_batterystyle"
-		/>
 
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbaricons_swap_batteryicon_percentage"

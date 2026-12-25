@@ -879,8 +879,6 @@ ss - iki basamaklı saniye(09)</string>
     <string name="credentials_success">Kimlik bilgilerinin kilidi açıldı!</string>
     <string name="module_not_active">CustoMIUIzer modülü etkin değil!
 LSPosed uygulamasını açın, modülü etkinleştirin ve yeniden başlatın. Bunuda yapmadıysan öl.</string>
-    <string name="permission_scan">Ağların/cihazların bir listesini almak istiyor musunuz, istemiyor musunuz?</string>
-    <string name="permission_permanent">Bu seçenek için izni şimdi manuel olarak etkinleştirmeniz gerekecek. Aferin Aşkım!</string>
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>
     <string name="format_d_m">%d m</string>
@@ -1050,6 +1048,9 @@ LSPosed uygulamasını açın, modülü etkinleştirin ve yeniden başlatın. Bu
     <string name="array_mobiletypeicon_show_disconnected">Bağlı olmadığında göster</string>
     <string name="system_statusbar_mobiletype_show_wificonnected_title">Wi-Fi bağlıyken göster</string>
     <string name="reset_settings">Ayarları sıfırla</string>
+    <string name="permission_wifi">Wi-Fi ağlarını listelemek için uygulama ayarlarında tam konuma izin verin.</string>
+    <string name="permission_bluetooth">Bluetooth cihazlarını listelemek için uygulama ayarlarında yakındaki cihazlara erişime izin verin.</string>
+    <string name="reset_settings_failed">Sıfırlanan ayarlar kaydedilemedi.</string>
     <string name="reset_settings_done">Sıfırlandı. Lütfen yeniden başlatın</string>
     <string name="system_statusbar_batterytempandcurrent_temp_decimal_title">Sıcaklık her zaman ondalık olarak gösterilir</string>
     <string name="system_statusbar_clock_spread2rows_title">Saati iki satıra yay</string>

@@ -1,7 +1,5 @@
 package tv.withaibuild.customiuizer
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Toast
@@ -9,7 +7,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.FragmentContainerView
 import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.Helpers
 
 class MainActivity : AppCompatActivity() {
 
@@ -31,7 +28,11 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.reset_settings)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                AppHelper.appPrefs?.edit()?.clear()?.commit()
+                // The confirmation can close the process. Check the disk write before reporting success.
+                if (AppHelper.appPrefs?.edit()?.clear()?.commit() != true) {
+                    Toast.makeText(this, R.string.reset_settings_failed, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 AlertDialog.Builder(this)
                     .setTitle(R.string.reset_settings_done)
                     .setCancelable(true)
@@ -50,35 +51,6 @@ class MainActivity : AppCompatActivity() {
             true
         } else {
             super.onKeyDown(keyCode, event)
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        if (grantResults.isEmpty()) {
-            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-            return
-        }
-
-        when (requestCode) {
-            Helpers.REQUEST_PERMISSIONS_WIFI -> {
-                if (grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-                    if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                        Toast.makeText(this, R.string.permission_scan, Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(this, R.string.permission_permanent, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-            Helpers.REQUEST_PERMISSIONS_BLUETOOTH -> {
-                if (grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-                    if (shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) {
-                        Toast.makeText(this, R.string.permission_scan, Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(this, R.string.permission_permanent, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-            else -> super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         }
     }
 }

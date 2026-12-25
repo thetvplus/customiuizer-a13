@@ -2,13 +2,23 @@
 
 [简体中文](CHANGELOG.md) | English
 
-## Unreleased
+## r2612.1 — 2026-12-25
 
-- Migrated settings to Compose while keeping the four main categories and existing preferences. Search combines words from titles and section names and opens the matching setting directly.
-- Added system and third-party filters, package search and dual-app labels. Improved slider input, color editing, reordering and page transitions.
-- Added optional Duo, iOS Dock, iOS Deck and iOS volume styles. Duo keeps the previous custom battery settings intact.
-- Added Arabic, right-to-left navigation, localized numeric input and a WeChat donation code in About.
-- Fixed stale data when overwriting backups, separated brightness and volume indicators and reduced redraws for stationary spectrum bars.
+`versionCode 145`. You can upgrade directly from `r13.14.3 / 144`. Monthly releases continue to target MIUI 14 on Android 13. HyperOS 1 support remains experimental.
+
+### Settings and appearance
+
+- Migrated settings to Compose, keeping the four main categories, saved preferences and backups. Search combines titles, sections and aliases and opens the matching setting directly.
+- The app picker distinguishes system, third-party, disabled and cloned apps and supports package name search. Improved slider input, color editing, reordering and page transitions.
+- Added optional Duo, iOS Dock, horizontal iOS Deck and iOS volume styles. Find Duo under System → Status bar → Style the battery icon. Turning it off preserves your previous custom style.
+- Added Arabic, right-to-left layouts, localized number input and a WeChat donation code in About.
+
+### Fixes and compatibility
+
+- Status bar brightness gestures save on release and clear the preview on cancellation. Volume styling now follows Control Center plugin reloads.
+- The trusted Wi-Fi and Bluetooth lists open after permission is granted. Improved battery temperature display and fallback in Security Center.
+- Fixed screenshot overrides remaining active after being turned off and stale data when overwriting backups. The screenshot save location and the folder Gallery reads can be set separately.
+- The spectrum follows the actual sample rate and stops refreshing when stationary. Selecting the same color interval keeps the running timer.
 
 ## r13.14.3 — 2026-11-18
 

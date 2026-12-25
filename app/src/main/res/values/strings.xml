@@ -932,6 +932,9 @@
     <string name="restart_securitycenter">Restart security center</string>
     <string name="backup_restore">Settings management</string>
     <string name="reset_settings">Reset settings</string>
+    <string name="permission_wifi">Allow precise location in app settings to list Wi-Fi networks.</string>
+    <string name="permission_bluetooth">Allow nearby devices in app settings to list Bluetooth devices.</string>
+    <string name="reset_settings_failed">Could not save the reset settings.</string>
     <string name="reset_settings_done">Reset done. Please reboot</string>
     <string name="backup_restore_choose">Backups are stored in /sdcard/Documents/CustoMIUIzer/</string>
     <string name="do_backup">Backup</string>
@@ -966,8 +969,6 @@
 
     <string name="module_not_active">CustoMIUIzer module is not active!\nOpen LSPosed app, activate module and reboot.</string>
 
-    <string name="permission_scan">Do you want to get a list of networks/devices or not?</string>
-    <string name="permission_permanent">You\'ll have to manually enable permission for this option now. Good job!</string>
 
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>

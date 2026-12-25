@@ -875,6 +875,9 @@
     <string name="restart_securitycenter">Khởi động lại trung tâm bảo mật</string>
     <string name="backup_restore">Quản lý cài đặt</string>
     <string name="reset_settings">Đặt lại cài đặt</string>
+    <string name="permission_wifi">Cho phép truy cập vị trí chính xác trong cài đặt ứng dụng để xem các mạng Wi-Fi.</string>
+    <string name="permission_bluetooth">Cho phép truy cập thiết bị ở gần trong cài đặt ứng dụng để xem các thiết bị Bluetooth.</string>
+    <string name="reset_settings_failed">Không thể lưu cài đặt sau khi đặt lại.</string>
     <string name="reset_settings_done">Đặt lại thành công. Vui lòng khởi động lại</string>
     <string name="backup_restore_choose">Vui lòng chọn hành động mong muốn</string>
     <string name="do_backup">Sao lưu</string>
@@ -907,8 +910,6 @@
     <string name="credentials_unlock">Mở khóa chứng chỉ</string>
     <string name="credentials_success">Chứng chỉ đã được mở khóa!</string>
     <string name="module_not_active">Module CustoMIUIzer chưa được kích hoạt!\nVui lòng mở ứng dụng LSPosed, kích hoạt module và khởi động lại.</string>
-    <string name="permission_scan">Bạn có muốn nhận danh sách mạng/thiết bị không?</string>
-    <string name="permission_permanent">Bây giờ bạn phải bật quyền cho tùy chọn này theo cách thủ công. Tốt lắm!</string>
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>
     <string name="format_d_m">%d m</string>

@@ -463,21 +463,20 @@ object SystemAudioAndVisualAndMoreHooks {
     fun InactiveBrightnessSliderHook(lpparam: PackageReadyParam) {
         val hook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val opt = MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)
-                if (opt == 2) {
-                    val mSlider = XposedHelpers.getObjectField(param.thisObject, "mSlider") as? SeekBar ?: return
-                    mSlider.setOnTouchListener { _, _ -> ModuleHelper.guarded(true) { true } }
-                } else if (opt == 3) {
-                    try {
-                        val sliderView = param.thisObject as? View ?: return
-                        val lp = sliderView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                if (param.throwable != null) return
+                when (MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)) {
+                    2 -> {
+                        // ToggleSeekBar re-enables itself on touch. Consume touches without invoking a click.
+                        val slider = XposedHelpers.getObjectField(param.thisObject, "mSlider") as? SeekBar ?: return
+                        slider.setOnTouchListener { _, _ -> true }
+                    }
+                    3 -> {
+                        val view = param.thisObject as? View ?: return
+                        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
                         lp.height = 0
-                        lp.topMargin = Math.round(2 * sliderView.resources.displayMetrics.density)
+                        lp.topMargin = Math.round(2 * view.resources.displayMetrics.density)
                         lp.bottomMargin = 0
-                        sliderView.layoutParams = lp
-                    } catch (t: Throwable) {
-                        if (t is OutOfMemoryError) throw t
-                        XposedHelpers.log(t)
+                        view.layoutParams = lp
                     }
                 }
             }

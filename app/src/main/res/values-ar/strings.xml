@@ -886,6 +886,9 @@
     <string name="restart_securitycenter">إعادة تشغيل مركز الأمان</string>
     <string name="backup_restore">إدارة الإعدادات</string>
     <string name="reset_settings">إعادة ضبط الإعدادات</string>
+    <string name="permission_wifi">اسمح بالموقع الدقيق في إعدادات التطبيق لعرض شبكات Wi-Fi.</string>
+    <string name="permission_bluetooth">اسمح بالوصول إلى الأجهزة المجاورة في إعدادات التطبيق لعرض أجهزة البلوتوث.</string>
+    <string name="reset_settings_failed">تعذّر حفظ الإعدادات بعد إعادة ضبطها</string>
     <string name="reset_settings_done">تمت إعادة ضبط الإعدادات. أعد تشغيل الجهاز.</string>
     <string name="backup_restore_choose">تُحفظ النسخ الاحتياطية في ‎/sdcard/Documents/CustoMIUIzer/‎</string>
     <string name="do_backup">إنشاء نسخة احتياطية</string>
@@ -918,8 +921,6 @@
     <string name="credentials_unlock">فتح قفل بيانات الاعتماد</string>
     <string name="credentials_success">تم فتح قفل بيانات الاعتماد</string>
     <string name="module_not_active">وحدة CustoMIUIzer غير نشطة!\nافتح LSPosed وفعّل الوحدة ثم أعد التشغيل.</string>
-    <string name="permission_scan">هل تريد الحصول على قائمة بالشبكات والأجهزة؟</string>
-    <string name="permission_permanent">فعّل إذن هذا الخيار يدويًا من إعدادات النظام.</string>
     <string name="format_d_ms">%d مللي ثانية</string>
     <string name="format_d_s">%d ث</string>
     <string name="format_d_m">%d د</string>

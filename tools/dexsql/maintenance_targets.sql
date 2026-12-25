@@ -21,12 +21,18 @@ SELECT file_id, descriptor FROM methods WHERE method_kind IS NOT NULL AND (
   (class_descriptor = 'Lcom/miui/home/launcher/Launcher;' AND name = 'getHotSeats')
 ) ORDER BY file_id, descriptor;
 
--- SecurityCenter APK: the handler is a Handler subclass, not a WeakReference subclass.
-SELECT c.file_id, c.descriptor, c.superclass_descriptor, f.field_name, f.field_descriptor
-FROM classes c JOIN class_fields f ON c.file_id = f.file_id AND c.class_idx = f.class_idx
+-- SecurityCenter: bind the weak field and the handler's own message method in the same DEX.
+SELECT DISTINCT c.file_id, c.descriptor, f.field_descriptor, m.method_descriptor
+FROM classes c
+JOIN class_fields f ON f.file_id = c.file_id AND f.class_idx = c.class_idx
+JOIN class_methods m ON m.file_id = c.file_id AND m.class_descriptor = c.descriptor
+JOIN method_field_accesses a ON a.file_id = c.file_id AND a.method = m.method_descriptor
+                            AND a.field = f.field_descriptor AND a.using_type = 'get'
 WHERE c.descriptor LIKE 'Lcom/miui/powercenter/BatteryFragment$%'
   AND c.superclass_descriptor = 'Landroid/os/Handler;'
-ORDER BY c.file_id, c.descriptor, f.field_name;
+  AND f.field_descriptor LIKE '%:Ljava/lang/ref/WeakReference;'
+  AND m.method_descriptor = c.descriptor || '->handleMessage(Landroid/os/Message;)V'
+ORDER BY c.file_id, c.descriptor, f.field_descriptor;
 
 -- SystemUI APK: exact menu overload; never use incomplete veux SystemUI as absence evidence.
 SELECT file_id, descriptor FROM methods
@@ -110,6 +116,14 @@ WHERE f.field_descriptor IN (
     'Lcom/android/systemui/statusbar/AlertingNotificationManager$AlertEntry;->mEntry:Lcom/android/systemui/statusbar/notification/collection/NotificationEntry;',
     'Lcom/android/systemui/statusbar/notification/collection/NotificationEntry;->row:Lcom/android/systemui/statusbar/notification/row/ExpandableNotificationRow;'
 ) ORDER BY f.field_descriptor;
+
+-- The original brightness slider can re-enable itself in onTouchEvent.
+SELECT DISTINCT d.entry_name, method, callee
+FROM method_calls JOIN dex_files d USING (file_id)
+WHERE method = 'Lcom/android/systemui/settings/brightness/ToggleSeekBar;->onTouchEvent(Landroid/view/MotionEvent;)Z'
+  AND callee IN ('Landroid/widget/SeekBar;->isEnabled()Z', 'Landroid/widget/SeekBar;->setEnabled(Z)V',
+                 'Landroid/widget/SeekBar;->onTouchEvent(Landroid/view/MotionEvent;)Z')
+ORDER BY callee;
 
 -- MIUI gestures: status bar and control center share the display controller, not touch state.
 SELECT d.entry_name, m.method_descriptor

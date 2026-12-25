@@ -186,7 +186,7 @@ def check_guard_deferred_callbacks(path: Path, text: str) -> list[Finding]:
     and setOnXxxListener { ... } slip through — including bodies posted to handlers
     inside system_server where an uncaught throw reboots the device.
 
-    Anything deferred from mods/ must be wrapped in ModuleHelper.guarded or a try.
+    Deferred work in mods/ needs a guard. Empty callbacks and literal boolean results cannot throw.
     """
     if "customiuizer/mods/" not in path.as_posix():
         return []
@@ -200,8 +200,8 @@ def check_guard_deferred_callbacks(path: Path, text: str) -> list[Finding]:
                 continue
             if has_outer_exception_boundary(body) or "runCatching" in body:
                 continue
-            # An empty lambda cannot throw; it is a deliberate no-op replacement.
-            if not body.strip("{} \n\t"):
+            # Only ignored parameters and a literal result. Calls or property reads still require a guard.
+            if re.fullmatch(r"\s*(?:_(?:\s*,\s*_)*\s*->\s*)?(?:true|false)?\s*", body[1:-1]):
                 continue
             findings.append(
                 Finding(

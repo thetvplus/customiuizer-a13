@@ -1,6 +1,9 @@
 package tv.withaibuild.customiuizer
 
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.Application
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.preference.Preference
@@ -13,12 +16,15 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tv.withaibuild.customiuizer.settings.searchIndex
 import tv.withaibuild.customiuizer.subs.CategorySelector
 import tv.withaibuild.customiuizer.subs.System_AutoBrightness
 import tv.withaibuild.customiuizer.subs.System_ScreenshotConfig
+import tv.withaibuild.customiuizer.subs.System_NoScreenLock
+import tv.withaibuild.customiuizer.subs.WiFiList
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.matching
@@ -151,6 +157,34 @@ class SettingsNavigationTest {
         }
     }
 
+    @Test fun trustedWifiOpensAfterLocationPermissionIsGranted() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity, false)
+            val key = "pref_key_system_noscreenlock"
+            prefs.edit().putBoolean("${key}_act", true).putString(key, "3").apply()
+            val application = shadowOf(activity.application)
+            application.denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            compose.runOnIdle {
+                val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+                home.openSubFragment(System_NoScreenLock(), null, Helpers.SettingsType.Preference,
+                    Helpers.ActionBarType.HomeUp, "Trust", R.xml.prefs_system_noscreenlock)
+            }
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("${key}_wifi"))
+            compose.onNodeWithTag("${key}_wifi").assertIsEnabled().performClick()
+            compose.runOnIdle {
+                val request = requireNotNull(shadowOf(activity).lastRequestedPermission)
+                assertEquals(setOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION), request.requestedPermissions.toSet())
+                application.grantPermissions(*request.requestedPermissions)
+                activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions,
+                    intArrayOf(PERMISSION_GRANTED, PERMISSION_GRANTED))
+            }
+            compose.runOnIdle {
+                assertTrue(activity.supportFragmentManager.findFragmentById(R.id.fragment_container) is WiFiList)
+            }
+        }
+    }
+
     @Test fun launcherGesturesOfferOnlyTheLauncherRestart() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
@@ -191,6 +225,9 @@ class SettingsNavigationTest {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             val index = searchIndex(activity::getString)
+            assertEquals(4, index.matching(searchTerms(Helpers.NEW_MODS_SEARCH_QUERY)).size)
+            val duo = index.matching(searchTerms("Duo headset Bluetooth"))
+            assertEquals(listOf("pref_key_system_statusbar_duo_btbattery"), duo.map { it.key })
             val keyboards = index.matching(searchTerms("Gboard")).map { it.key }
             assertTrue("pref_key_controls_hide_ime_dismiss_button" in keyboards)
             assertFalse("pref_key_controls_nonavbar" in keyboards)

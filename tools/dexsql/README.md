@@ -37,7 +37,7 @@ python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/Sys
 | `native_hook_ids.sql` | 最终 R8 DEX 的两个 A13 基础设施 ID；结合相同产物 mapping 归属安装器，不证明设备回读结果。 |
 | `telephony_contract.sql` / `telephony_callers.sql` | 同一 ROM 的 services.jar；API 33 监听记录、分发器及直接调用链。 |
 | `notification_channel_contract.sql` | 同一 ROM 的 SystemUI、Settings、boot framework；渠道设置 ABI 与公开入口，配合 Manifest 与 decode。 |
-| `maintenance_targets.sql` | services、Home、SecurityCenter 和 SystemUI 的定向定义、成员与调用核对。见 [样本结果](../../docs/rom-intelligence/A13_SAMPLES.md)。 |
+| `maintenance_targets.sql` | 核对 services、Home、安全中心和 SystemUI 的声明与实际调用，包括电池处理方法读取的弱引用、亮度滑杆的触摸和提交。见 [样本结果](../../docs/rom-intelligence/A13_SAMPLES.md)。 |
 
 1. 先查 [A13 样本](../../docs/rom-intelligence/A13_SAMPLES.md) 与 Hook 调用者。输入、范围和结果已确认则直接复用。来源更换或缺失的 DEX 影响结论时，核对 SHA-256、ZIP 条目 CRC 和有关 DEX 的头摘要。输出成功仍可能来自损坏条目。
 2. 先找定义，记录宿主、split 和 `dex_files.entry_name`；已知描述符直接筛选。发现候选可搜名称或具体调用者，再按完整成员描述符及 ClassLoader 绑定。依赖关系按 `file_id` 连接。比较不同 ROM 只用完整描述符与输入身份。

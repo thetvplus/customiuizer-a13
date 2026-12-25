@@ -60,8 +60,8 @@ val hasReleaseSigning = if (officialRelease && keystorePropertiesFile != null &&
     false
 }
 
-val lastVersion = 144
-val lastVersionName = "r13.14.3"
+val lastVersion = 145
+val lastVersionName = "r2612.1"
 val releaseSourceSha = providers.gradleProperty("releaseSourceSha").orElse("")
 if (officialRelease) {
     check(hasReleaseSigning) { "Official A13 build requires complete external signing properties" }

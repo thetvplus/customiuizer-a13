@@ -881,8 +881,6 @@
     <string name="credentials_unlock">解鎖證書</string>
     <string name="credentials_success">證書已解鎖！</string>
     <string name="module_not_active">CustoMIUIzer模組未被啟用！\n請開啟LSPosed應用，啟用模組並重啟。</string>
-    <string name="permission_scan">您是否要獲取網路/設備列表?</string>
-    <string name="permission_permanent">現在您必須手動啟用此選項的權限。很好！</string>
     <string name="speedunits">KMGTPE</string>
     <string name="white_color">白色</string>
     <string name="black_color">黑色</string>
@@ -1037,6 +1035,9 @@
     <string name="array_dualsimin2rows_style_theme">跟隨主題</string>
     <string name="qs_toggle_fps">更新頻率</string>
     <string name="reset_settings">重設設定</string>
+    <string name="permission_wifi">請在應用程式權限中允許精確位置，以顯示 Wi-Fi 網路。</string>
+    <string name="permission_bluetooth">請在應用程式權限中允許附近的裝置，以顯示藍牙裝置。</string>
+    <string name="reset_settings_failed">無法儲存重設後的設定</string>
     <string name="reset_settings_done">重設完成，請重新啟動</string>
     <string name="format_d_ms">%d 毫秒</string>
     <string name="format_d_s">%d 秒</string>

@@ -123,6 +123,7 @@ internal fun SettingsPreferencePage(model: SettingsPreferenceList, scrollTarget:
 ) {
     val state = rememberLazyListState()
     val rows = model.rows
+    val chrome = model.chrome
     LaunchedEffect(scrollTarget, rows) {
         if (scrollTarget != null) {
             val index = rows.indexOfFirst { it.preference.key == scrollTarget }
@@ -135,8 +136,7 @@ internal fun SettingsPreferencePage(model: SettingsPreferenceList, scrollTarget:
             if (header != null) item(key = "header") { header() }
             items(rows.size, key = { rows[it].id }) { index ->
                 val row = rows[index]
-                val chrome = model.chrome[index]
-                PreferenceRow(row.preference, row.revision.intValue, chrome, onDialog)
+                PreferenceRow(row.preference, row.revision.intValue, chrome[index], onDialog)
             }
         }
     }

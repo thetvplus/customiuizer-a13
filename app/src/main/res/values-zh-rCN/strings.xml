@@ -869,6 +869,9 @@
     <string name="restart_launcher">重启桌面</string>
     <string name="backup_restore">备份与恢复</string>
     <string name="reset_settings">重置模块设置</string>
+    <string name="permission_wifi">请在应用权限中允许精确位置，以显示 Wi-Fi 网络。</string>
+    <string name="permission_bluetooth">请在应用权限中允许附近的设备，以显示蓝牙设备。</string>
+    <string name="reset_settings_failed">未能保存重置后的设置</string>
     <string name="reset_settings_done">重置成功，请重启设备</string>
     <string name="backup_restore_choose">请选择所需操作</string>
     <string name="do_backup">备份</string>
@@ -901,8 +904,6 @@
     <string name="credentials_unlock">解锁证书</string>
     <string name="credentials_success">证书已解锁！</string>
     <string name="module_not_active">米客模块未被激活！\n请打开LSPosed应用，激活模块并重启。</string>
-    <string name="permission_scan">您是否要获取网络/设备列表?</string>
-    <string name="permission_permanent">现在您必须手动启用此选项的权限。很好！</string>
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>
     <string name="format_d_m">%d m</string>

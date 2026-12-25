@@ -875,6 +875,9 @@
     <string name="restart_securitycenter">セキュリティセンターを再起動</string>
     <string name="backup_restore">設定の管理</string>
     <string name="reset_settings">設定をリセット</string>
+    <string name="permission_wifi">Wi-Fi ネットワークを表示するには、アプリの設定で正確な位置情報を許可してください。</string>
+    <string name="permission_bluetooth">Bluetooth デバイスを表示するには、アプリの設定で付近のデバイスへのアクセスを許可してください。</string>
+    <string name="reset_settings_failed">リセット後の設定を保存できませんでした</string>
     <string name="reset_settings_done">リセットが完了しました。再起動をしてください</string>
     <string name="backup_restore_choose">バックアップは「/sdcard/Documents/CustoMIUIzer/」に保存されます</string>
     <string name="do_backup">バックアップ</string>
@@ -907,8 +910,6 @@
     <string name="credentials_unlock">認証情報の解除</string>
     <string name="credentials_success">認証情報を解除しました!</string>
     <string name="module_not_active">CustoMIUIzerモジュールが有効化されていません!\nLSPosedアプリを開き、モジュールを有効化後に再起動をしてください。</string>
-    <string name="permission_scan">ネットワークまたはデバイスのリストを取得しますか?</string>
-    <string name="permission_permanent">このオプションは手動で許可する必要があります。グッジョブ!!</string>
     <string name="format_d_ms">%d 秒</string>
     <string name="format_d_s">%d 秒</string>
     <string name="format_d_m">%d 分</string>

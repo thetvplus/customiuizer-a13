@@ -29,89 +29,47 @@ internal object PreferenceGroupChrome {
 
     data class Chrome(
         val kind: Kind,
-        val groupId: Int,
-        val inCard: Boolean,
-        val cardStart: Boolean,
-        val cardEnd: Boolean,
-        val dividerBelow: Boolean,
+        val cardStart: Boolean = false,
+        val cardEnd: Boolean = false,
+        val dividerBelow: Boolean = false,
     )
+
+    private val section = Chrome(Kind.SECTION_HEADER)
+    private val hidden = Chrome(Kind.HIDDEN_HEADER)
 
     fun layout(rows: List<InputRow>, previous: List<Chrome> = emptyList()): List<Chrome> {
         if (rows.isEmpty()) return emptyList()
         val result = ArrayList<Chrome>(rows.size)
-        var index = 0
-        var groupId = 0
-        while (index < rows.size) {
-            val row = rows[index]
-            if (isTopLevelCategory(row)) {
-                val bodyStart = index + 1
-                var bodyEnd = bodyStart
-                while (bodyEnd < rows.size && (if (row.flatHeading) !isTopLevelCategory(rows[bodyEnd]) else !rows[bodyEnd].isTopLevel)) {
-                    bodyEnd++
-                }
-                append(
-                    result, previous,
-                    kind = if (row.titleVisible && bodyEnd > bodyStart) Kind.SECTION_HEADER else Kind.HIDDEN_HEADER,
-                    groupId = groupId,
-                    inCard = false,
-                    cardStart = false,
-                    cardEnd = false,
-                    dividerBelow = false,
-                )
-                appendCard(result, previous, rows, bodyStart, bodyEnd, groupId)
-                index = bodyEnd
-            } else {
-                var bodyEnd = index
-                while (bodyEnd < rows.size && !isTopLevelCategory(rows[bodyEnd])) {
-                    bodyEnd++
-                }
-                appendCard(result, previous, rows, index, bodyEnd, groupId)
-                index = bodyEnd
+        var start = 0
+        while (start < rows.size) {
+            val header = rows[start].takeIf { it.isTopLevel && it.isCategory }
+            if (header != null) start++
+            // Empty XML headings label following siblings. A real container ends at its last child.
+            val siblings = header == null || header.flatHeading
+            var end = start
+            while (end < rows.size) {
+                val row = rows[end]
+                if (row.isTopLevel && (row.isCategory || !siblings)) break
+                end++
             }
-            groupId++
+            if (header != null) result.add(if (header.titleVisible && start < end) section else hidden)
+            var hasOwner = false
+            for (i in start until end) {
+                val row = rows[i]
+                if (row.isCategory) hasOwner = false
+                else if (!row.supportingText) hasOwner = true
+                val first = i == start
+                val last = i == end - 1
+                val kind = if (row.isCategory) Kind.INNER_HEADER else Kind.CARD
+                val divider = !last && hasOwner && !rows[i + 1].isCategory && !rows[i + 1].supportingText
+                val old = previous.getOrNull(i)
+                result.add(if (old != null && old.kind == kind && old.cardStart == first &&
+                    old.cardEnd == last && old.dividerBelow == divider) old
+                    else Chrome(kind, first, last, divider))
+            }
+            start = end
         }
         return result
-    }
-
-    private fun isTopLevelCategory(row: InputRow): Boolean = row.isCategory && row.isTopLevel
-
-    private fun appendCard(
-        result: MutableList<Chrome>,
-        previous: List<Chrome>,
-        rows: List<InputRow>,
-        start: Int,
-        end: Int,
-        groupId: Int,
-    ) {
-        if (start >= end) return
-        val last = end - 1
-        var hasOwner = false
-        for (i in start until end) {
-            if (rows[i].isCategory) hasOwner = false
-            else if (!rows[i].supportingText) hasOwner = true
-            append(
-                result, previous,
-                kind = if (rows[i].isCategory) Kind.INNER_HEADER else Kind.CARD,
-                groupId = groupId,
-                inCard = true,
-                cardStart = i == start,
-                cardEnd = i == last,
-                dividerBelow = i != last && !rows[i].isCategory && !rows[i + 1].isCategory &&
-                    !rows[i + 1].supportingText && (!rows[i].supportingText || hasOwner),
-            )
-        }
-    }
-
-    private fun append(
-        result: MutableList<Chrome>, previous: List<Chrome>, kind: Kind,
-        groupId: Int, inCard: Boolean, cardStart: Boolean, cardEnd: Boolean, dividerBelow: Boolean,
-    ) {
-        val old = previous.getOrNull(result.size)
-        result.add(
-            if (old != null && old.kind == kind && old.groupId == groupId && old.inCard == inCard &&
-                old.cardStart == cardStart && old.cardEnd == cardEnd && old.dividerBelow == dividerBelow) old
-            else Chrome(kind, groupId, inCard, cardStart, cardEnd, dividerBelow)
-        )
     }
 }
 
@@ -122,7 +80,7 @@ internal fun preferenceGroupInputRow(
     val category = pref is PreferenceCategory
     val topLevel = pref.parent is PreferenceScreen ||
         (pref.parent as? PreferenceCategoryEx)?.isPageContainer() == true
-    val titleVisible = (pref as? PreferenceCategoryEx)?.isTitleVisible() ?: true
+    val titleVisible = !category || !pref.title.isNullOrBlank() && (pref as? PreferenceCategoryEx)?.isTitleVisible() != false
     val supporting = isSupportingPreference(pref)
     val flat = pref is PreferenceCategory && pref.preferenceCount == 0
     if (previous != null && previous.isCategory == category && previous.isTopLevel == topLevel &&

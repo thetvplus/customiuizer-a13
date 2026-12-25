@@ -38,6 +38,15 @@ sys.modules["runtime_invariants"] = runtime_invariants
 _spec.loader.exec_module(runtime_invariants)
 
 
+class DeferredCallbackInvariant(unittest.TestCase):
+    def test_literal_touch_result_does_not_exempt_work_in_the_callback(self):
+        check = runtime_invariants.check_guard_deferred_callbacks
+        path = Path("customiuizer/mods/Slider.kt")
+        self.assertFalse(check(path, "slider.setOnTouchListener { _, _ -> true }"))
+        self.assertTrue(check(path, "slider.setOnTouchListener { _, _ -> update(); true }"))
+        self.assertTrue(check(path, "slider.setOnTouchListener { _, _ -> view.isEnabled }"))
+
+
 class InstallerOomBoundaryInvariant(unittest.TestCase):
     def test_throwable_catch_without_oom_rethrow_fails(self) -> None:
         text = "try { install(); } catch (Throwable ignored) { return; }"

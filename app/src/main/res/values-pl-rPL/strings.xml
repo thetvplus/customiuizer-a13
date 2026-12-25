@@ -828,8 +828,6 @@
     <string name="credentials_unlock">Odblokuj dane uwierzytelniające</string>
     <string name="credentials_success">Odblokowano dane uwierzytelniające!</string>
     <string name="module_not_active">Moduł CustoMIUIzer nie jest aktywny!\nOtwórz aplikację LSposed, aktywuj moduł i uruchom ponownie.</string>
-    <string name="permission_scan">Czy chcesz otrzymać listę sieci/urządzeń, czy nie?</string>
-    <string name="permission_permanent">Będziesz musiał teraz ręcznie włączyć uprawnienia dla tej opcji. Dobra robota!</string>
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>
     <string name="format_d_m">%d m</string>
@@ -1025,6 +1023,9 @@
     <string name="array_temp_power">Temperatura i moc</string>
     <string name="array_power_current">Moc i natężenie</string>
     <string name="reset_settings">Zresetuj ustawienia</string>
+    <string name="permission_wifi">Aby wyświetlić sieci Wi-Fi, zezwól na dokładną lokalizację w ustawieniach aplikacji.</string>
+    <string name="permission_bluetooth">Aby wyświetlić urządzenia Bluetooth, zezwól na dostęp do urządzeń w pobliżu w ustawieniach aplikacji.</string>
+    <string name="reset_settings_failed">Nie udało się zapisać ustawień po zresetowaniu.</string>
     <string name="reset_settings_done">Przywrócono ustawienia. Uruchom ponownie urządzenie.</string>
     <string name="system_statusbar_clock_spread2rows_title">Rozciągnij zegar na dwa wiersze</string>
     <string name="system_statusbar_dualrows_left_ratio_title">Proporcja szerokości lewej strony na ekranach bez wycięcia</string>

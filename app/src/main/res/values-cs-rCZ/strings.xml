@@ -882,6 +882,9 @@
     <string name="restart_securitycenter">Restartovat bezpečnostní centrum</string>
     <string name="backup_restore">Správa nastavení</string>
     <string name="reset_settings">Obnovit nastavení</string>
+    <string name="permission_wifi">Pro zobrazení sítí Wi-Fi povolte v nastavení aplikace přesnou polohu.</string>
+    <string name="permission_bluetooth">Pro zobrazení zařízení Bluetooth povolte v nastavení aplikace přístup k zařízením v okolí.</string>
+    <string name="reset_settings_failed">Nastavení se po obnovení nepodařilo uložit.</string>
     <string name="reset_settings_done">Obnovení dokončeno. Restartujte prosím</string>
     <string name="backup_restore_choose">Zvolte požadovanou rutinu</string>
     <string name="do_backup">Záloha</string>
@@ -915,8 +918,6 @@
     <string name="credentials_success">Pověření odemčena!</string>
     <string name="module_not_active">Modul CustoMIUIzer není aktivní!
 \nOtevřete aplikaci Xposed, aktivujte modul a restartujte zařízení.</string>
-    <string name="permission_scan">Chcete získat seznam sítí/zařízení, nebo ne\?</string>
-    <string name="permission_permanent">Tuto možnost nyní musíte povolit ručně. Dobrá práce!</string>
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>
     <string name="format_d_m">%d m</string>

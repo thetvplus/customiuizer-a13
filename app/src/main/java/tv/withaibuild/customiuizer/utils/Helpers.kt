@@ -51,15 +51,10 @@ object Helpers {
         appLists = ConcurrentHashMap()
     }
 
-    @JvmField
-    val newMods: HashSet<String> = HashSet(listOf("pref_key_launcher_nozoomanim"))
-
     const val modulePkg: String = BuildConfig.APPLICATION_ID
     const val ACCESS_SECURITY_CENTER: String = "com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER"
     const val NEW_MODS_SEARCH_QUERY: String = "\uD83C\uDD95"
 
-    const val REQUEST_PERMISSIONS_WIFI: Int = 3
-    const val REQUEST_PERMISSIONS_BLUETOOTH: Int = 5
     const val REQUEST_PERMISSIONS_SECURITY_CENTER: Int = 6
 
     enum class SettingsType {
