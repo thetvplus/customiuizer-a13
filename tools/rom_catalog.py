@@ -26,9 +26,19 @@ SCOPES = {
     "security": ("product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk",
                  "product/priv-app/MIUISecurityCenterGlobal/MIUISecurityCenterGlobal.apk"),
 }
-QUERIES = ("definition_sources", "bootstrap_contract", "telephony_contract", "telephony_callers",
-           "notification_channel_contract", "maintenance_targets", "screenshot_candidates")
 SQL = Path(__file__).with_name("dexsql")
+QUERIES = (
+    "definition_sources", "bootstrap_contract", "telephony_contract", "telephony_callers",
+    "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
+    "duo_statusbar_contract", "ios_volume_style_contract", "launcher_appearance_contract",
+)
+
+# Full descriptors keep overloads, reference-only IDs and lookalike names distinct.
+CLASS = r"L[^.;:()\s\[]+;"
+TYPE = rf"\[*(?:[ZBCSIFJD]|{CLASS})"
+MEMBER = rf"{CLASS}->[^.;:/()\s\[]+"
+METHOD = rf"{MEMBER}\((?:{TYPE})*\)(?:V|{TYPE})"
+FIELD = rf"{MEMBER}:{TYPE}"
 
 
 def identity(root: Path) -> str:
@@ -78,8 +88,11 @@ def dex_entries(path: Path) -> list[str]:
                 if signature.digest() != header[12:] or checksum != int.from_bytes(header[8:12], "little"):
                     raise ValueError(f"{path.name}!{name}: DEX signature or checksum mismatch")
             entries.append(name)
-    if not entries:
-        raise ValueError(f"{path.name}: no classes DEX")
+    if "classes.dex" not in entries:
+        raise ValueError(f"{path.name}: missing classes.dex")
+    for index in range(2, len(entries) + 1):
+        if f"classes{index}.dex" not in entries:
+            raise ValueError(f"{path.name}: missing classes{index}.dex")
     return entries
 
 
@@ -94,15 +107,29 @@ def statements(text: str):
         raise ValueError("unterminated SQL statement")
 
 
-def lookup(descriptor: str, callers: bool) -> str:
+def lookup(descriptor: str, kind: str) -> str:
     value = descriptor.replace("'", "''")
-    if callers:
-        if "->" not in value or "(" not in value:
+    if kind == "callers":
+        if not re.fullmatch(METHOD, descriptor):
             raise ValueError("--callers requires a full method descriptor")
         table, column, result = "method_calls", "callee", "t.method, t.callee"
+    elif kind == "accesses":
+        if not re.fullmatch(FIELD, descriptor):
+            raise ValueError("--accesses requires a full field descriptor")
+        table, column, result = "method_field_accesses", "field", "t.method, t.using_type, t.field"
+    elif re.fullmatch(CLASS, descriptor):
+        # Include the class itself even when it declares no methods.
+        return (f"SELECT d.source_path, d.entry_name, t.member FROM ("
+                f"SELECT file_id, descriptor AS member FROM classes WHERE descriptor = '{value}' "
+                f"UNION ALL SELECT file_id, method_descriptor FROM class_methods WHERE class_descriptor = '{value}' "
+                f"UNION ALL SELECT file_id, field_descriptor FROM class_fields WHERE class_descriptor = '{value}'"
+                f") t JOIN dex_files d ON t.file_id = d.file_id ORDER BY 1, 2, 3;")
+    elif re.fullmatch(METHOD, descriptor):
+        table, column, result = "class_methods", "method_descriptor", "t.method_descriptor"
+    elif re.fullmatch(FIELD, descriptor):
+        table, column, result = "class_fields", "field_descriptor", "t.field_descriptor"
     else:
-        table, result = "class_methods", "t.method_descriptor"
-        column = "method_descriptor" if "->" in value else "class_descriptor"
+        raise ValueError("--definitions requires a full class, method or field descriptor")
     return (f"SELECT DISTINCT d.source_path, d.entry_name, {result} FROM {table} t "
             f"JOIN dex_files d ON t.file_id = d.file_id WHERE t.{column} = '{value}' ORDER BY 1, 2, 3;")
 
@@ -112,13 +139,21 @@ def main(argv=None) -> int:
     parser.add_argument("rom", type=Path, help="one extracted ROM root")
     parser.add_argument("scope", nargs="+", choices=SCOPES)
     parser.add_argument("--query", action="append", choices=QUERIES, default=[])
-    parser.add_argument("--definitions", metavar="DESCRIPTOR")
-    parser.add_argument("--callers", metavar="METHOD")
+    parser.add_argument("--definitions", action="append", default=[], metavar="DESCRIPTOR",
+                        help="class and members, or a single declared method or field")
+    parser.add_argument("--callers", action="append", default=[], metavar="METHOD", help="direct invocations")
+    parser.add_argument("--accesses", action="append", default=[], metavar="FIELD", help="field reads and writes")
     parser.add_argument("--limit", type=int, help="optional row limit per statement")
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
     try:
+        queries = []
+        for name in dict.fromkeys(args.query):
+            queries.extend(statements((SQL / f"{name}.sql").read_text(encoding="utf-8")))
+        for kind in ("definitions", "callers", "accesses"):
+            queries.extend(lookup(value, kind) for value in dict.fromkeys(getattr(args, kind)))
+
         print(identity(args.rom), flush=True)
         command = [os.getenv("DEXSQL_EXE") or "dexsql", "query"]
         for scope in dict.fromkeys(args.scope):
@@ -126,13 +161,6 @@ def main(argv=None) -> int:
             print(f"{scope} {path.name} sha256={sha256(path)}", flush=True)
             print("verified", *dex_entries(path), flush=True)
             command.extend(("--input", str(path)))
-        queries = []
-        for name in args.query:
-            queries.extend(statements((SQL / f"{name}.sql").read_text(encoding="utf-8")))
-        if args.definitions:
-            queries.append(lookup(args.definitions, False))
-        if args.callers:
-            queries.append(lookup(args.callers, True))
         if not queries:
             return 0
         for query in queries:

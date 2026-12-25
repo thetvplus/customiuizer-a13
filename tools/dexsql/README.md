@@ -4,23 +4,31 @@
 
 ## 从解包目录查询
 
-在仓库根目录运行。将 DexSQL 放入 PATH 或设置 `DEXSQL_EXE`。每次传入一个 ROM 根目录，可重复 `--query`，让多个语句复用同一次输入解析。
+在仓库根目录运行。将 DexSQL 放入 PATH 或设置 `DEXSQL_EXE`。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers` 和 `--accesses` 均可重复。相同输入和查询只处理一次。
 
 ```sh
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
 python -m tools.rom_catalog "$ROM" screenshot --query screenshot_candidates
-python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract
+python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract --query duo_statusbar_contract
+python -m tools.rom_catalog "$ROM" systemui plugin --query ios_volume_style_contract
+python -m tools.rom_catalog "$ROM" home --query launcher_appearance_contract
+python -m tools.rom_catalog "$ROM" systemui --accesses 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;->mIsActive:Z'
 python -m tools.rom_catalog "$ROM" services --definitions 'Lcom/android/server/TelephonyRegistry$Record;'
 python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/SystemUIApplication;->onCreate()V'
 ```
 
-只传目录和作用域即可检查文件。支持 `framework`、`services`、`miui-services`、`systemui`、`plugin`、`screenshot`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，并逐个核对 classes DEX 的 ZIP CRC、SHA-1 头摘要及 Adler-32。任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
+`--definitions` 接受完整类、方法或字段描述符。类查询包含该类及其直接声明的成员。`--callers` 追直接调用，`--accesses` 区分读写。结果的 `source_path` 与 `entry_name` 指向声明或访问所在文件。不要把另一个 DEX 的同号索引当成同一个成员。
+
+只传目录和作用域即可检查文件。支持 `framework`、`services`、`miui-services`、`systemui`、`plugin`、`screenshot`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，检查主 DEX 与多 DEX 序号连续性，逐个核对 ZIP CRC、SHA-1 头摘要及 Adler-32。任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
 
 ## 查询清单
 
 | 查询 | 输入与用途 |
 | --- | --- |
-| `screenshot_candidates.sql` | 截图保存方法候选。用 `decode` 核对位图、流、压缩格式与质量的调用关系。 |
+| `duo_statusbar_contract.sql` | SystemUI 的电量、网络、耳机声明和蓝牙字段写入位置。 |
+| `ios_volume_style_contract.sql` | SystemUI 与插件的加载和失效入口、音量列、拖动和展开路径。 |
+| `launcher_appearance_contract.sql` | MIUI Home 的 Dock 初始化、编辑、横向最近任务卡片、缩放与触摸入口。 |
+| `screenshot_candidates.sql` | 截图保存方法及其直接调用方。按来源、DEX 和方法编号区分候选，用 `decode` 复核位图、流与压缩质量。 |
 | `definition_sources.sql` | 宿主、插件 / split、必要 framework 的 DEX 来源。 |
 | `bootstrap_contract.sql` | A13 Application.attach / SystemUIApplication.onCreate 声明与来源。 |
 | `apk_hook_api_definitions.sql` | R8 模块 APK 或 DEX；Hook API 为 compileOnly，结果应为零行。 |

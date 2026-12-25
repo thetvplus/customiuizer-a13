@@ -13,34 +13,13 @@ internal class DuoAbi(private val loader: ClassLoader) {
         require(valueType == null || result.type == valueType) { "Duo: incompatible $name" }
         return result
     }
-    fun method(type: Class<*>, name: String, count: Int): Method {
-        val parameters=when(name) {
-            "onAttachedToWindow","onDetachedFromWindow","updateAll","fireBatteryLevelChanged","firePowerSaveChanged" -> emptyList()
-            "onDarkChanged" -> listOf("java.util.ArrayList","float","int","int","int","boolean")
-            "notifyListeners" -> listOf("com.android.systemui.statusbar.connectivity.SignalCallback")
-            "setIsAirplaneMode" -> listOf("com.android.systemui.statusbar.connectivity.IconState")
-            "setSubs" -> listOf("java.util.List")
-            "applyWifiState" -> listOf("com.android.systemui.statusbar.phone.StatusBarSignalPolicy\$WifiIconState")
-            "applyMobileState","updateState" -> listOf("com.android.systemui.statusbar.phone.StatusBarSignalPolicy\$MobileIconState")
-            "setVisibleState" -> listOf("int","boolean")
-            "updateConnected" -> emptyList()
-            "onActiveDeviceChanged" -> listOf("int","com.android.settingslib.bluetooth.CachedBluetoothDevice")
-            "onBluetoothStateChanged","onActiveDataSubscriptionIdChanged" -> listOf("int")
-            "updateHeadsetPlug" -> listOf("android.content.Intent")
-            else -> error("Duo: unspecified ABI $name")
-        }
-        require(parameters.size==count)
-        val result=if(name=="updateState") "boolean" else "void"
-        var current: Class<*>? = type
-        while (current != null && current.name.startsWith("com.android.systemui.")) {
-            val found = current.declaredMethods.singleOrNull {
-                it.name == name && !it.isBridge && it.returnType.name==result &&
-                    it.parameterTypes.map(Class<*>::getName)==parameters
-            }
-            if (found != null) return found.apply { isAccessible = true }
-            current = current.superclass
-        }
-        error("Duo: missing ${type.name}.$name/$count")
+
+    fun method(type: Class<*>, name: String, vararg parameters: Class<*>, result: Class<*> = Void.TYPE): Method {
+        val method = XposedHelpers.findMethodExact(type, name, *parameters)
+        // The lookup includes superclasses. Never hook a framework View on a missing override.
+        require(method.declaringClass.name.startsWith("com.android.systemui.") &&
+            !method.isBridge && method.returnType == result) { "Duo: incompatible ${type.name}.$name" }
+        return method
     }
 
     private val dependency = cls("Dependency").getDeclaredMethod("get", Class::class.java)
@@ -60,23 +39,25 @@ internal class DuoAbi(private val loader: ClassLoader) {
     } catch (_: ClassNotFoundException) { null }
     val wifiView = cls("statusbar.StatusBarWifiView")
     val mobileView = cls("statusbar.StatusBarMobileView")
-    val attach = method(batteryView, "onAttachedToWindow", 0)
-    val detach = method(batteryView, "onDetachedFromWindow", 0)
-    val updateBattery = method(batteryView, "updateAll", 0)
-    val darkBattery = method(batteryView, "onDarkChanged", 6)
+    val attach = method(batteryView, "onAttachedToWindow")
+    val detach = method(batteryView, "onDetachedFromWindow")
+    val updateBattery = method(batteryView, "updateAll")
+    val darkBattery = method(batteryView, "onDarkChanged", ArrayList::class.java, java.lang.Float.TYPE,
+        Integer.TYPE, Integer.TYPE, Integer.TYPE, java.lang.Boolean.TYPE)
     val percentView = field(batteryView, "mBatteryPercentView")
 
     val batteryController = cls("statusbar.policy.MiuiBatteryControllerImpl")
     val batteryLevel = field(batteryController, "mLevel", Int::class.javaPrimitiveType)
     val charging = field(batteryController, "mCharging", Boolean::class.javaPrimitiveType)
     val saver = field(batteryController, "mPowerSave", Boolean::class.javaPrimitiveType)
-    val batteryChanged = method(batteryController, "fireBatteryLevelChanged", 0)
-    val saverChanged = method(batteryController, "firePowerSaveChanged", 0)
+    val batteryChanged = method(batteryController, "fireBatteryLevelChanged")
+    val saverChanged = method(batteryController, "firePowerSaveChanged")
 
     val wifiController = cls("statusbar.policy.MiuiWifiSignalController")
     val mobileController = cls("statusbar.connectivity.MobileSignalController")
-    val wifiChanged = method(wifiController, "notifyListeners", 1)
-    val mobileChanged = method(mobileController, "notifyListeners", 1)
+    private val signalCallback = cls("statusbar.connectivity.SignalCallback")
+    val wifiChanged = method(wifiController, "notifyListeners", signalCallback)
+    val mobileChanged = method(mobileController, "notifyListeners", signalCallback)
     val wifiState = field(wifiController, "mCurrentState")
     val mobileState = field(mobileController, "mCurrentState")
     // HyperOS 1 cleanState() erases both concrete states to SignalIcon.State.
@@ -90,9 +71,7 @@ internal class DuoAbi(private val loader: ClassLoader) {
     val mobileLevel = field(mobileStateType, "level", Int::class.javaPrimitiveType)
     val mobileConnected = field(mobileStateType, "connected", Boolean::class.javaPrimitiveType)
     val activeDataChanged = method(cls("statusbar.mobile.MobileStatusTracker\$MobileTelephonyCallback"),
-        "onActiveDataSubscriptionIdChanged", 1).also {
-        require(it.parameterTypes[0] == Int::class.javaPrimitiveType && it.returnType == Void.TYPE)
-    }
+        "onActiveDataSubscriptionIdChanged", Integer.TYPE)
     // Xiaomi publishes 0..5, AOSP-like variants 0..4. Resolve the scale once, never per frame.
     val mobileMaxLevel = (field(cls("statusbar.mobile.TelephonyIcons"), "TELEPHONY_SIGNAL_STRENGTH",
         IntArray::class.java).get(null) as IntArray).size.let { size ->
@@ -106,15 +85,16 @@ internal class DuoAbi(private val loader: ClassLoader) {
     val networkMobile = field(networkController, "mMobileSignalControllers")
     val airplane = field(networkController, "mAirplaneMode", Boolean::class.javaPrimitiveType)
     private val callbackHandler = cls("statusbar.connectivity.CallbackHandler")
-    val airplaneChanged = method(callbackHandler, "setIsAirplaneMode", 1)
-    val subscriptionsChanged = method(callbackHandler, "setSubs", 1)
+    val airplaneChanged = method(callbackHandler, "setIsAirplaneMode", cls("statusbar.connectivity.IconState"))
+    val subscriptionsChanged = method(callbackHandler, "setSubs", List::class.java)
     val airplaneVisible = field(airplaneChanged.parameterTypes[0], "visible", Boolean::class.javaPrimitiveType)
 
-    val applyWifi = method(wifiView, "applyWifiState", 1)
-    val applyMobile = method(mobileView, "applyMobileState", 1)
-    val updateMobile = method(mobileView, "updateState", 1)
-    val wifiVisibleState = method(wifiView, "setVisibleState", 2)
-    val mobileVisibleState = method(mobileView, "setVisibleState", 2)
+    private val mobileIcon = cls("statusbar.phone.StatusBarSignalPolicy\$MobileIconState")
+    val applyWifi = method(wifiView, "applyWifiState", cls("statusbar.phone.StatusBarSignalPolicy\$WifiIconState"))
+    val applyMobile = method(mobileView, "applyMobileState", mobileIcon)
+    val updateMobile = method(mobileView, "updateState", mobileIcon, result = java.lang.Boolean.TYPE)
+    val wifiVisibleState = method(wifiView, "setVisibleState", Integer.TYPE, java.lang.Boolean.TYPE)
+    val mobileVisibleState = method(mobileView, "setVisibleState", Integer.TYPE, java.lang.Boolean.TYPE)
     val wifiViewState = field(wifiView, "mState")
     val mobileViewState = field(mobileView, "mState")
     val wifiVisible = field(applyWifi.parameterTypes[0], "visible", Boolean::class.javaPrimitiveType)

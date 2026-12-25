@@ -145,7 +145,6 @@ public final class LauncherInstaller {
         if (prefs.getInt("launcher_topmargin", 0) > 0) return true;
         if (prefs.getInt("launcher_dock_topmargin", 0) > 0) return true;
         if (prefs.getInt("launcher_dock_bottommargin", 0) > 0) return true;
-        if (prefs.getBoolean("launcher_dock_background")) return true;
         if (prefs.getInt("launcher_dock_height", 60) > 60) return true;
         return false;
     }
@@ -180,7 +179,7 @@ public final class LauncherInstaller {
         if (prefs.getBoolean("system_removecleaner")) return true;
         if (prefs.getBoolean("system_recents_disable_wallpaperscale") || prefs.getBoolean("launcher_disable_wallpaperscale")) return true;
         if (prefs.getBoolean("system_fw_sticky")) return true;
-        if (prefs.getBoolean("system_recents_ios18_deck")) return true;
+        if (prefs.getBoolean("launcher_dock_background") || prefs.getBoolean("system_recents_ios18_deck")) return true;
         if (prefs.getBoolean("system_recents_hide_statusbar")) return true;
         if (prefs.getBoolean("system_fw_splitscreen")) return true;
         if (prefs.getBoolean("launcher_fixanim")) return true;
@@ -195,7 +194,6 @@ public final class LauncherInstaller {
         if (prefs.getInt("launcher_horizwidgetmargin", 0) > 0) return true;
         if (prefs.getInt("controls_fsg_assist_left_action", 1) > 1 || prefs.getInt("controls_fsg_assist_right_action", 1) > 1) return true;
         if (prefs.getInt("controls_fsg_swipeandstop_action", 1) > 1) return true;
-        if (prefs.getStringAsInt("launcher_closefolders", 1) > 1 || prefs.getBoolean("launcher_closedrawer")) return true;
         if (prefs.getBoolean("system_resizablewidgets")) return true;
         if (prefs.getBoolean("launcher_noclockhide")) return true;
         if (prefs.getBoolean("launcher_nowidgetonly")) return true;

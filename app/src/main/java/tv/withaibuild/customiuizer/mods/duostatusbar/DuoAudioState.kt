@@ -45,17 +45,15 @@ internal class DuoAudioState {
         return publish()
     }
 
-    /** HyperOS reports hands-free battery in ten steps; absent/ambiguous reports stay unknown. */
+    /** MIUI reports hands-free battery in ten steps; absent/ambiguous reports stay unknown. */
     @Synchronized fun bluetoothBattery(step: Int, singleDevice: Boolean): Boolean {
         batteryStep = if (bluetoothAudio && bluetoothExpiresAt != 0L && singleDevice && step in 1..10) step else 0
         return publish()
     }
 
-    @Synchronized fun clear(): Boolean {
-        wired = false
+    @Synchronized fun clearBluetooth(): Boolean {
         bluetoothAudio = false
         batteryStep = 0
-        wiredExpiresAt = 0L
         bluetoothExpiresAt = 0L
         return publish()
     }

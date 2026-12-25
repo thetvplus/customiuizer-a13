@@ -26,7 +26,7 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: DuoConfig) {
     private val network = DuoNetworkState()
     private val audio = DuoAudioState()
-    private val audioAbi = if (config.showAudio) DuoAudioAbi.resolve(abi, config.bluetoothBatteryColor) else null
+    private val bluetoothAbi = if (config.showAudio) DuoBluetoothAbi.resolve(abi, config.bluetoothBatteryColor) else null
     private val cellularType = if (config.networkFallback && config.cellularStyle == 2) DuoCellularType.resolve(abi) else null
     private val handler = Handler(Looper.getMainLooper())
     private val queued = AtomicBoolean(false)
@@ -34,14 +34,14 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
     @Volatile private var failed = false
     @Volatile private var battery = -1
     @Volatile private var bindingCount = 0
-    @Volatile private var audioFailed = false
+    @Volatile private var bluetoothFailed = false
     @Volatile private var batteryHintsFailed = false
     private var loggedHosts = 0
     private var scheduledAudioExpiry = 0L
     private val audioExpiry = Runnable {
         ModuleHelper.guarded {
             scheduledAudioExpiry = 0L
-            if (!failed) protectAudio {
+            if (!failed) {
                 if (audio.expire(SystemClock.uptimeMillis())) queueRefresh()
                 scheduleAudioExpiry()
             }
@@ -85,13 +85,13 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
 
     /** One expiry per connection hint, never a periodic task or animation loop. Main thread only. */
     private fun scheduleAudioExpiry() {
-        val due = if (failed || audioFailed || bindingCount == 0) 0L else audio.expiresAt
+        val due = if (failed || bindingCount == 0) 0L else audio.expiresAt
         if (due == scheduledAudioExpiry) return
         handler.removeCallbacks(audioExpiry)
         scheduledAudioExpiry = due
         if (due > 0L && !handler.postAtTime(audioExpiry, due)) {
             scheduledAudioExpiry = 0L
-            protectAudio { error("Duo: audio hint expiry unavailable") }
+            if (audio.finishHint()) queueRefresh()
         }
     }
 
@@ -116,29 +116,27 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
         }
     }
 
-    private inline fun protectAudio(block: () -> Unit) {
-        if (audioFailed) return
+    private inline fun protectBluetooth(block: () -> Unit) {
+        if (bluetoothFailed) return
         try { block() } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
-            audioFailed = true
-            if (audio.clear()) queueRefresh()
-            XposedHelpers.log("Duo audio indicators disabled: ${t.message}")
+            bluetoothFailed = true
+            if (audio.clearBluetooth()) queueRefresh()
+            XposedHelpers.log("Duo Bluetooth indicators disabled: ${t.message}")
         }
     }
 
-    private fun readBluetooth(controller: Any, notify: Boolean) = protectAudio {
-        val fields = audioAbi ?: return@protectAudio
+    private fun readBluetooth(controller: Any, notify: Boolean) = protectBluetooth {
+        val fields = bluetoothAbi ?: return@protectBluetooth
         if (audio.bluetooth(fields.enabled.getBoolean(controller), fields.connection.getInt(controller) == 2,
                 fields.audioOnly.getBoolean(controller), fields.active.getBoolean(controller),
                 SystemClock.uptimeMillis(), notify && bindingCount > 0)) queueRefresh()
         if (DuoAudioState.batteryStep(audio.snapshot) != 0) readBluetoothBattery(controller, false)
     }
 
-
-
     private fun readBluetoothBattery(controller: Any, fresh: Boolean) {
-        if (failed || audioFailed || batteryHintsFailed) return
-        val fields = audioAbi?.battery ?: return
+        if (failed || bluetoothFailed || batteryHintsFailed) return
+        val fields = bluetoothAbi?.battery ?: return
         try {
             val devices = fields.devices.get(controller) as Collection<*>
             val singleDevice = synchronized(devices) { devices.size == 1 }
@@ -213,7 +211,7 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
         readActiveData()
         for (i in 0 until mobiles.size()) readMobile(mobiles.valueAt(i))
         network.airplane(abi.airplane.getBoolean(controller))
-        if (audioAbi != null && !audioFailed) protectAudio {
+        if (bluetoothAbi != null && !bluetoothFailed) protectBluetooth {
             abi.controller("statusbar.policy.BluetoothController")
                 ?.let { readBluetooth(it, false) }
         }
@@ -290,36 +288,36 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
     }
 
     private fun installAudio(installed: MutableList<CustomMethodUnhooker>) {
-        val fields = audioAbi ?: return
-        val hooks = ArrayList<CustomMethodUnhooker>(5)
-        try {
-            for (method in arrayOf(fields.connectionChanged, fields.activeChanged, fields.enabledChanged)) {
-                hooks.add(ModuleHelper.hookMethod(method, object : MethodHook() {
-                    override fun after(callback: AfterHookCallback) {
-                        if (!failed && callback.getThrowable() == null) {
-                            callback.getThisObject()?.let { readBluetooth(it, true) }
-                        }
-                    }
-                }) ?: error("Duo: Bluetooth hook failed"))
-            }
-            hooks.add(ModuleHelper.hookMethod(fields.headsetChanged, object : MethodHook() {
+        ModuleHelper.guarded("Duo.headset") {
+            val policy = abi.cls("statusbar.phone.MiuiPhoneStatusBarPolicy")
+            val plug = abi.method(policy, "updateHeadsetPlug", Intent::class.java)
+            val hook = ModuleHelper.hookMethod(plug, object : MethodHook() {
                 override fun after(callback: AfterHookCallback) {
-                    if (failed || audioFailed || callback.getThrowable() != null) return
-                    protectAudio {
-                        val intent = callback.getArg(0) as? Intent ?: return@protectAudio
-                        if (intent.action != Intent.ACTION_HEADSET_PLUG) return@protectAudio
-                        if (audio.wired(intent.getIntExtra("state", 0) != 0,
-                                SystemClock.uptimeMillis(), bindingCount > 0)) queueRefresh()
-                    }
+                    if (failed || callback.getThrowable() != null) return
+                    val intent = callback.getArg(0) as? Intent ?: return
+                    if (intent.action != Intent.ACTION_HEADSET_PLUG) return
+                    if (audio.wired(intent.getIntExtra("state", 0) != 0,
+                            SystemClock.uptimeMillis(), bindingCount > 0)) queueRefresh()
                 }
-            }) ?: error("Duo: headset hook failed"))
-            installed.addAll(hooks)
-        } catch (t: Throwable) {
-            RuntimeFatality.throwIfFatal(t)
-            for (unhooker in hooks.asReversed()) ModuleHelper.guarded { unhooker.unhook() }
-            protectAudio { throw t }
+            })
+            if (hook != null) installed.add(hook)
         }
-        if (audioFailed) return
+
+        val fields = bluetoothAbi ?: return
+        val changed = object : MethodHook() {
+            override fun after(callback: AfterHookCallback) {
+                if (!failed && !bluetoothFailed && callback.getThrowable() == null) {
+                    callback.getThisObject()?.let { readBluetooth(it, true) }
+                }
+            }
+        }
+        val connection = ModuleHelper.hookMethod(fields.connectionChanged, changed)
+        if (connection == null) {
+            bluetoothFailed = true
+            return
+        }
+        installed.add(connection)
+        ModuleHelper.hookMethod(fields.activeChanged, changed)?.let(installed::add)
         val battery = fields.battery ?: return
         try {
             val unhooker = ModuleHelper.hookMethod(battery.changed, object : MethodHook() {
@@ -409,7 +407,7 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
             }
             hook(abi.wifiVisibleState, visibilityHook)
             hook(abi.mobileVisibleState, visibilityHook)
-            installAudio(installed)
+            if (config.showAudio) installAudio(installed)
             XposedHelpers.log("Duo status bar hooks installed")
             return FeatureInstallResult.Installed()
         } catch (t: Throwable) {

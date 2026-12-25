@@ -54,6 +54,7 @@ internal class IosDeck(loader: ClassLoader) {
     fun install() {
         val position = findMethodExact(horizontal, "getTaskViewTransform", Int::class.javaPrimitiveType,
             Float::class.javaPrimitiveType, transform)
+        check(position.declaringClass === horizontal) { "Deck: missing horizontal layout override" }
         val content = findMethodExact(horizontal.superclass, "getTaskViewWithoutHeaderRectF",
             Int::class.javaPrimitiveType, Float::class.javaPrimitiveType)
         val apply = findMethodExact(transform, "applyToTaskView", task, ArrayList::class.java, props, Boolean::class.javaPrimitiveType)

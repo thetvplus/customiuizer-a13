@@ -72,6 +72,9 @@ object LauncherDockBackground {
         fun prepare(type: Class<*>, name: String, vararg signatureAndHook: Any?) {
             val callback = signatureAndHook.last() as MethodHook
             val method = XposedHelpers.findMethodExact(type, name, *signatureAndHook.copyOf(signatureAndHook.size - 1))
+            // findMethodExact also searches parents. A missing override must never hook
+            // FrameLayout.onMeasure or the state shared by all launcher screens.
+            check(method.declaringClass === type) { "Dock: missing override ${type.name}.$name" }
             hooks.add(method to callback)
         }
         val launcher = XposedHelpers.findClass("com.miui.home.launcher.Launcher", lpparam.classLoader)
@@ -90,7 +93,8 @@ object LauncherDockBackground {
             }
         }
         val sceneAlpha = if (followTransforms && content != null)
-            XposedHelpers.findMethodExactIfExists(launcher, "setScreenContentAlpha", Float::class.javaPrimitiveType) else null
+            XposedHelpers.findMethodExactIfExists(launcher, "setScreenContentAlpha", Float::class.javaPrimitiveType)
+                ?.takeIf { it.declaringClass === launcher } else null
         val sceneTransforms = if (sceneAlpha == null) emptyList() else listOf("setTranslationX", "setTranslationY", "setScaleY").map {
             XposedHelpers.findMethodExactIfExists(hotseats, it, Float::class.javaPrimitiveType)
                 ?.takeIf { method -> method.declaringClass === hotseats }
@@ -119,9 +123,10 @@ object LauncherDockBackground {
         // An OnLayoutChangeListener on mContent cannot observe that layout.
         XposedHelpers.findClassIfExists("com.miui.home.launcher.hotseats.HotSeatsScreenViewContent",
             lpparam.classLoader)?.let { row ->
-            prepare(row, "onLayout", Boolean::class.javaPrimitiveType,
+            val layout = XposedHelpers.findMethodExactIfExists(row, "onLayout", Boolean::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, contentLayoutHook())
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            if (layout != null && layout.declaringClass === row) hooks.add(layout to contentLayoutHook())
         }
 
         content?.dragControllerType?.let { controller ->

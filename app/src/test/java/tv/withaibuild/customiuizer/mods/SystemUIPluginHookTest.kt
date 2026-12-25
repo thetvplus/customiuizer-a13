@@ -57,6 +57,25 @@ class SystemUIPluginHookTest {
         assertEquals(1, FakeXposedInterface.recordedHooks.count { it.executable.declaringClass === dialogClass })
     }
 
+    @Test fun reloadedPluginGetsItsOwnHookAndRepeatedLookupsStayIdempotent() {
+        MainModule.mPrefs[collapsed] = 3000
+        installFactoryHook()
+        val plugin = application("miui.systemui.plugin")
+        // Only the plugin class changes identity. Framework classes still come from the host.
+        val reloaded = object : ClassLoader(hostLoader) {
+            override fun loadClass(name: String, resolve: Boolean): Class<*> {
+                if (name != dialogClass.name) return super.loadClass(name, resolve)
+                findLoadedClass(name)?.let { return it }
+                val bytes = requireNotNull(getResourceAsStream(name.replace('.', '/') + ".class")).use { it.readBytes() }
+                return defineClass(name, bytes, 0, bytes.size)
+            }
+        }
+        for (loader in listOf(hostLoader, reloaded, reloaded, hostLoader)) loadPlugin(plugin, loader)
+        val owners = FakeXposedInterface.recordedHooks.map { it.executable }
+            .filter { it.name == "computeTimeoutH" }.map { it.declaringClass.classLoader }
+        assertEquals(listOf(hostLoader, reloaded), owners)
+    }
+
     @Test fun normalCollapsedAndExpandedTimeoutsPassThroughAccessibility() {
         MainModule.mPrefs[collapsed] = 3000
         MainModule.mPrefs[expanded] = 7000

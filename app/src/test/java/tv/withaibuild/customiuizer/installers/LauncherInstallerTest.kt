@@ -18,6 +18,15 @@ class LauncherInstallerTest {
         assertFalse("no launcher startup feature enabled by default", LauncherInstaller.hasAnyLauncherStartupFeature(prefs))
     }
 
+    @Test fun dockAndDeckEachStartTheApplicationInstallerOnTheirOwn() {
+        for (key in listOf("launcher_dock_background", "system_recents_ios18_deck")) {
+            val prefs = emptyPrefs()
+            prefs[key] = true
+            assertTrue(key, LauncherInstaller.hasAnyLauncherApplicationFeature(prefs))
+            assertFalse(key, LauncherInstaller.hasAnyLauncherPackageReadyFeature(prefs))
+        }
+    }
+
     @Test
     fun hasAnyLauncherStartupFeature_gestureAction() {
         val prefs = emptyPrefs()

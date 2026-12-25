@@ -21,14 +21,16 @@ class DuoAudioStateTest {
         state.bluetooth(true, true, true, true, 0L, true)
         state.wired(true, 0L, true)
         assertEquals(DuoAudioState.WIRED or DuoAudioState.BLUETOOTH, state.snapshot)
-        repeat(10000) {
-            assertFalse(state.wired(true, 1000L, true))
-            assertFalse(state.bluetooth(true, true, true, true, 0L, true))
-        }
+        assertFalse(state.wired(true, 1000L, true))
+        assertFalse(state.bluetooth(true, true, true, true, 1000L, true))
+        assertEquals(3000L, state.expiresAt)
         state.wired(false, 1000L, true)
         assertEquals(DuoAudioState.BLUETOOTH, state.snapshot)
-        assertTrue(state.clear())
-        assertFalse(state.clear())
+        state.wired(true, 1200L, true)
+        assertTrue(state.clearBluetooth())
+        assertFalse(state.clearBluetooth())
+        assertEquals(DuoAudioState.WIRED, state.snapshot)
+        assertEquals(4200L, state.expiresAt)
     }
 
     @Test fun networkWarningsAndAirplaneHavePriorityAndWifiReturnsAfterDisconnect() {

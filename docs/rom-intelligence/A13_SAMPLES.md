@@ -11,8 +11,19 @@ veux 的 SystemUI `classes2.dex` / `classes3.dex`、Settings DEX、framework 部
 已排除受影响条目。DexSQL 仍可能返回这些条目的定义，命中只作线索，零行结果保持未知。
 Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作完整原厂包或资源证据。
 
-按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入只作线索。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
+按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入的 DEX 头不能单独证明完整性。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
+
+## 外观与截图的宿主入口
+
+以下为 xaga `V14.0.7.0.TLOCNXM` 的静态结果。SystemUI 的三个 DEX 通过目录校验。另用 Android SDK `apksigner verify --verbose --print-certs` 逐包核对四个 APK 的 v3 签名和同一[签名证书](../A13_PARITY.md#a14-功能的-a13-合同)，再直接查询已签名文件。Home、音量插件和截图的 DEX 头异常仍由目录工具拒绝。不能据此推断其他版本行为。
+
+| 宿主与查询 | 核对位置及结果 |
+| --- | --- |
+| [SystemUI](../../tools/dexsql/duo_statusbar_contract.sql) | `classes2.dex` 中 `BluetoothControllerImpl.onActiveDeviceChanged(CachedBluetoothDevice, int)` 调用 `updateActive()` 写入 `mIsActive`。`updateConnected()` 写入连接状态并调用 `updateAudioProfile()`。有线耳机由 `MiuiPhoneStatusBarPolicy.updateHeadsetPlug(Intent)` 独立更新。 |
+| [音量插件](../../tools/dexsql/ios_volume_style_contract.sql) | `PluginManagerImpl.onReceive` 调用 `PluginInstance.clearClassLoader(String)`。`Factory.getClassLoader(ApplicationInfo, ClassLoader)` 返回的插件加载器可替换。`MiuiVolumeDialogImpl.updateColumnH(VolumeColumn)` 更新滑杆和展开态。 |
+| [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表，`TaskStackView.isTouchPointInView` 处理忽略项和位移。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
+| [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法调用 `Bitmap.compress`，质量为 100。以位图身份和同步保存范围限定修改。 |
 
 ## 修复依据
 

@@ -57,6 +57,7 @@ import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.reflect.Method
 import java.util.ArrayList
 import java.util.Locale
+import java.util.WeakHashMap
 
 @Suppress("UNUSED_PARAMETER")
 object SystemUIControlCenterHooks {
@@ -89,16 +90,16 @@ object SystemUIControlCenterHooks {
         if (factoryMethod.returnType != ClassLoader::class.java) return
 
         ModuleHelper.hookMethod(factoryMethod, object : MethodHook() {
-            private var installed = false
+            // PluginManagerImpl can clear the package cache and load a new copy in this process.
+            private val installed = WeakHashMap<ClassLoader, Boolean>()
 
             @Synchronized
             override fun after(param: AfterHookCallback) {
-                if (installed || param.throwable != null) return
+                if (param.throwable != null) return
                 val appInfo = param.getArg(0) as? ApplicationInfo ?: return
                 if (appInfo.packageName != "miui.systemui.plugin") return
                 val loader = param.result as? ClassLoader ?: return
-                installed = true
-                install(loader)
+                if (installed.put(loader, true) == null) install(loader)
             }
         })
     }
