@@ -20,6 +20,7 @@ r13.14.1 的封版与单次授权属于 [历史交接](https://github.com/thetvp
 `c0eff2dc4e662717195490da78b12a984c6f2e6bd38acf4edad14d53e3d22e70`
 
 公开指纹及基线固定在 `tools/release-policy.json`。不生成替代私钥，不更改包名或 SDK 绕过校验。
+升级 Build Tools 时，用上一版正式 APK 复查 `verify_apk`。36 的 `Signer #1` 和 37 的 `V2 Signer:` 都必须对应唯一签名者、同一证书和有效 v2 签名。
 
 ## 版本号
 
