@@ -57,13 +57,9 @@ import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.reflect.Method
 import java.util.ArrayList
 import java.util.Locale
+import java.util.WeakHashMap
 
 @Suppress("UNUSED_PARAMETER")
-// mPct (below) is created by initPct() and torn down by removePct(), which
-// removes it from its parent ViewGroup and clears the field; Lint reports the
-// static-Context/View rule against the containing object as well as the
-// field itself, so the suppression has to live here too.
-@SuppressLint("StaticFieldLeak")
 object SystemUIControlCenterHooks {
 
     private const val STATUS_BAR_CLS = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
@@ -73,19 +69,6 @@ object SystemUIControlCenterHooks {
     private var notifVolumeOnResId = 0
     private var notifVolumeOffResId = 0
 
-    private var isSlidingStart = false
-    private var isSliding = false
-    private var tapStartX = 0f
-    private var tapStartY = 0f
-    private var tapStartPointers = 1f
-    private var tapStartBrightness = 0f
-    private var topMinimumBacklight = 0.0f
-    private var topMaximumBacklight = 1.0f
-    private var currentTouchX = 0f
-    private var currentTouchTime = 0L
-    private var currentDownTime = 0L
-    private var currentDownX = 0f
-
     private fun onSystemUiPluginLoaded(hostLoader: ClassLoader, install: (ClassLoader) -> Unit) {
         val factoryMethod = XposedHelpers.findMethodExactIfExists(
             "com.android.systemui.shared.plugins.PluginInstance\$Factory", hostLoader, "getClassLoader",
@@ -94,16 +77,16 @@ object SystemUIControlCenterHooks {
         if (factoryMethod.returnType != ClassLoader::class.java) return
 
         ModuleHelper.hookMethod(factoryMethod, object : MethodHook() {
-            private var installed = false
+            // PluginManagerImpl can clear the package cache and load a new copy in this process.
+            private val installed = WeakHashMap<ClassLoader, Boolean>()
 
             @Synchronized
             override fun after(param: AfterHookCallback) {
-                if (installed || param.throwable != null) return
+                if (param.throwable != null) return
                 val appInfo = param.getArg(0) as? ApplicationInfo ?: return
                 if (appInfo.packageName != "miui.systemui.plugin") return
                 val loader = param.result as? ClassLoader ?: return
-                installed = true
-                install(loader)
+                if (installed.put(loader, true) == null) install(loader)
             }
         })
     }
@@ -122,6 +105,9 @@ object SystemUIControlCenterHooks {
             }
             if (MainModule.mPrefs.getInt("system_volumeblur_collapsed", 0) > 0 || MainModule.mPrefs.getInt("system_volumeblur_expanded", 0) > 0) {
                 BlurVolumeDialogBackgroundHook(loader)
+            }
+            if (MainModule.mPrefs.getBoolean("system_volume_ios")) {
+                ModuleHelper.guarded("iOS volume") { IosVolumeStyle.install(loader) }
             }
             if (MainModule.mPrefs.getBoolean("system_volumebar_blur_mtk")) {
                 BlurMTKVolumeBarHook(loader)
@@ -588,259 +574,303 @@ object SystemUIControlCenterHooks {
     }
 
     @JvmStatic
-    @SuppressLint("WrongConstant")
     fun StatusBarGesturesHook(lpparam: PackageReadyParam) {
-        val hook = object : MethodHook() {
-            var mBrightnessController: Any? = null
-            var sbHeight = -1
-
-            @SuppressLint("SetTextI18n")
-            override fun before(param: BeforeHookCallback) {
-                val clsName = param.getThisObject()?.javaClass?.simpleName ?: ""
-                val isInControlCenter = clsName == "ControlPanelWindowView" || clsName == "ControlCenterWindowViewImpl"
-                if (isInControlCenter) {
-                    if (param.getArgsCount() == 2 && param.getArg(1) as? Boolean == true) {
-                        return
-                    }
-                    val statusBarStateController = XposedHelpers.getObjectField(param.getThisObject(), "statusBarStateController")
-                    val state = XposedHelpers.callMethod(statusBarStateController, "getState") as? Int ?: 0
-                    if (state == 1 || state == 2) return
-                }
-                val mContext: Context = if (isInControlCenter) {
-                    (param.getThisObject() as? View)?.context ?: return
-                } else {
-                    XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                }
-                val res = mContext.resources
-                if (sbHeight == -1) {
-                    sbHeight = res.getDimensionPixelSize(res.getIdentifier("status_bar_height", "dimen", "android"))
-                }
-                val event = param.getArg(0) as? MotionEvent ?: return
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        tapStartX = event.x
-                        tapStartY = event.y
-                        isSlidingStart = if (isInControlCenter) tapStartY <= sbHeight else !XposedHelpers.getBooleanField(param.getThisObject(), "mPanelExpanded")
-                        tapStartPointers = 1f
-                        if (mBrightnessController == null) {
-                            val mControlCenterController: Any? = if (isInControlCenter) {
-                                XposedHelpers.getObjectField(param.getThisObject(), "controlCenterController")
-                            } else {
-                                XposedHelpers.callStaticMethod(
-                                    XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader),
-                                    "get",
-                                    XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.policy.ControlCenterControllerImpl", lpparam.classLoader)
-                                )
-                            }
-                            mBrightnessController = XposedHelpers.callMethod(XposedHelpers.getObjectField(mControlCenterController, "brightnessController"), "get")
-                        }
-                        val mDisplayManager = XposedHelpers.getObjectField(mBrightnessController, "mDisplayManager")
-                        val mDisplayId = mContext.display?.displayId ?: 0
-                        topMinimumBacklight = (XposedHelpers.getObjectField(mBrightnessController, "mMinimumBacklight") as? Float ?: 0f)
-                        topMaximumBacklight = (XposedHelpers.getObjectField(mBrightnessController, "mMaximumBacklight") as? Float ?: 1f)
-                        tapStartBrightness = XposedHelpers.callMethod(mDisplayManager, "getBrightness", mDisplayId) as? Float ?: 0f
-                        if (isSlidingStart) {
-                            currentDownTime = java.lang.System.currentTimeMillis()
-                            currentDownX = tapStartX
-                        } else {
-                            currentDownTime = 0L
-                            currentDownX = 0f
-                        }
-                    }
-                    MotionEvent.ACTION_POINTER_DOWN -> {
-                        tapStartPointers = event.pointerCount.toFloat()
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        val lastTouchTime = currentTouchTime
-                        val lastTouchX = currentTouchX
-                        currentTouchTime = java.lang.System.currentTimeMillis()
-                        currentTouchX = event.x
-                        val mTouchX = currentTouchX
-                        val mTouchTime = currentTouchTime
-                        if (currentTouchTime - lastTouchTime < 250L && Math.abs(mTouchX - lastTouchX) < 100F) {
-                            currentTouchTime = 0L
-                            currentTouchX = 0F
-                            GlobalActions.handleAction(mContext, "system_statusbarcontrols_dt")
-                        }
-                        if ((mTouchTime - currentDownTime > 600 && mTouchTime - currentDownTime < 4000)
-                            && Math.abs(mTouchX - currentDownX) < 100F) {
-                            if (MainModule.mPrefs.getBoolean("system_statusbarcontrols_longpress_vibrate")) {
-                                val ignoreOff = MainModule.mPrefs.getBoolean("system_statusbarcontrols_longpress_vibrate_ignoreoff")
-                                HookUtils.performStrongVibration(mContext, ignoreOff)
-                            }
-                            GlobalActions.handleAction(mContext, "system_statusbarcontrols_longpress")
-                        }
-                        currentDownTime = 0L
-                        currentDownX = 0f
-                    }
-                    MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                        isSlidingStart = false
-                        isSliding = false
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (!isSlidingStart) return
-                        if (event.y - tapStartY > sbHeight) {
-                            currentDownTime = 0L
-                            currentDownX = 0f
-                            return
-                        }
-                        val metrics = res.displayMetrics
-                        val delta = event.x - tapStartX
-                        if (delta == 0f) return
-                        if (!isSliding && Math.abs(delta) > metrics.widthPixels / 10f) isSliding = true
-                        if (!isSliding) return
-                        val opt = MainModule.mPrefs.getStringAsInt(if (tapStartPointers == 2f) "system_statusbarcontrols_dual" else "system_statusbarcontrols_single", 1)
-                        if (opt == 2) {
-                            val sens = MainModule.mPrefs.getStringAsInt("system_statusbarcontrols_sens_bright", 2)
-                            var ratio = delta / metrics.widthPixels
-                            ratio = (if (sens == 1) 0.66f else if (sens == 3) 1.66f else 1.0f) * ratio * 0.618f
-                            val nextLevel = Math.min(topMaximumBacklight.toDouble(), Math.max(topMinimumBacklight.toDouble(), (tapStartBrightness + (topMaximumBacklight - topMinimumBacklight) * ratio).toDouble())).toFloat()
-                            XposedHelpers.callMethod(mBrightnessController, "setBrightness", nextLevel)
-                        } else if (opt == 3) {
-                            val sens = MainModule.mPrefs.getStringAsInt("system_statusbarcontrols_sens_vol", 2)
-                            if (Math.abs(delta) < metrics.widthPixels / ((if (sens == 1) 0.66f else if (sens == 3) 1.66f else 1.0f) * 20 * metrics.density)) return
-                            tapStartX = event.x
-                            val audioManager = mContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-                            audioManager.adjustVolume(if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
-                                1 shl 12 or AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_ALLOW_RINGER_MODES or AudioManager.FLAG_VIBRATE)
-                        }
-                    }
-                }
-            }
-        }
-
-        ModuleHelper.findAndHookMethod(STATUS_BAR_CLS, lpparam.classLoader, "onTouchEvent", MotionEvent::class.java, hook)
-        onSystemUiPluginLoaded(lpparam.classLoader) { loader ->
+        val host = lpparam.classLoader
+        ModuleHelper.findAndHookMethod(STATUS_BAR_CLS, host, "onTouchEvent", MotionEvent::class.java,
+            StatusBarGesture(host, false))
+        onSystemUiPluginLoaded(host) { loader ->
             ModuleHelper.findAndHookMethod(
                 "miui.systemui.controlcenter.windowview.ControlCenterWindowViewImpl", loader,
-                "handleMotionEvent", MotionEvent::class.java, Boolean::class.javaPrimitiveType, hook
+                "handleMotionEvent", MotionEvent::class.java, Boolean::class.javaPrimitiveType,
+                StatusBarGesture(host, true)
             )
         }
     }
 
-    @SuppressLint("StaticFieldLeak")
-    private var mPct: TextView? = null
+    // Each input surface owns its gesture. Never retain a MotionEvent, window or plugin controller.
+    private class StatusBarGesture(private val host: ClassLoader, private val center: Boolean) : MethodHook() {
+        private var tracking = false
+        private var action = 0
+        private var sensitivity = 1f
+        private var startX = 0f
+        private var startY = 0f
+        private val heightId = Resources.getSystem().getIdentifier("status_bar_height", "dimen", "android")
+        private var height = 0
+        private var lastTapTime = 0L
+        private var lastTapX = 0f
+        private var brightness: BrightnessDrag? = null
 
-    private fun initPct(container: ViewGroup, source: Int, context: Context) {
-        val res = context.resources
-        if (mPct == null) {
-            mPct = TextView(container.context)
-            mPct!!.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
-            mPct!!.gravity = Gravity.CENTER
-            val density = res.displayMetrics.density
+        private fun finish(commit: Boolean) {
+            val drag = brightness
+            brightness = null
+            action = 0
+            tracking = false
+            lastTapTime = 0L
+            drag?.finish(commit)
+        }
+
+        private fun brightnessController(owner: Any): Any {
+            val control = if (center) XposedHelpers.getObjectField(owner, "controlCenterController")
+            else XposedHelpers.callStaticMethod(XposedHelpers.findClass("com.android.systemui.Dependency", host),
+                "get", XposedHelpers.findClass("com.android.systemui.controlcenter.policy.ControlCenterControllerImpl", host))
+            return XposedHelpers.callMethod(XposedHelpers.getObjectField(control, "brightnessController"), "get")
+        }
+
+        @SuppressLint("WrongConstant")
+        override fun before(param: BeforeHookCallback) {
+            if (center && param.getArg(1) == true) return
+            val event = param.getArg(0) as? MotionEvent ?: return
+            val owner = param.getThisObject() ?: return
+            val phase = event.actionMasked
+            if (phase == MotionEvent.ACTION_CANCEL) return finish(false)
+            if (phase == MotionEvent.ACTION_DOWN) {
+                if (tracking || action != 0) finish(false)
+            } else if (!tracking && action == 0) return
+
+            if (center) {
+                val state = XposedHelpers.getObjectField(owner, "statusBarStateController")
+                val mode = XposedHelpers.callMethod(state, "getState") as Int
+                if (mode == 1 || mode == 2) return finish(false)
+            }
+            // Once one finger lifts, freeze the last two-finger value until UP or CANCEL.
+            if (phase == MotionEvent.ACTION_POINTER_UP) {
+                tracking = false
+                lastTapTime = 0L
+                return
+            }
+            if (phase == MotionEvent.ACTION_UP && action != 0) return finish(true)
+            if (!tracking && phase != MotionEvent.ACTION_DOWN) return
+            val context = if (center) (owner as View).context
+                else XposedHelpers.getObjectField(owner, "mContext") as Context
+            val res = context.resources
+            when (phase) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (heightId == 0) return
+                    height = res.getDimensionPixelSize(heightId)
+                    val blocked = if (center) event.y > height else XposedHelpers.getBooleanField(owner, "mPanelExpanded")
+                    if (blocked) return finish(false)
+                    startX = event.x
+                    startY = event.y
+                    tracking = true
+                }
+                MotionEvent.ACTION_UP -> {
+                    tracking = false
+                    val time = event.eventTime
+                    if (lastTapTime != 0L && time - lastTapTime in 1L..249L && Math.abs(event.x - lastTapX) < 100f) {
+                        lastTapTime = 0L
+                        GlobalActions.handleAction(context, "system_statusbarcontrols_dt")
+                    } else if (time - event.downTime in 601L..3999L && Math.abs(event.x - startX) < 100f) {
+                        lastTapTime = 0L
+                        if (MainModule.mPrefs.getBoolean("system_statusbarcontrols_longpress_vibrate")) {
+                            HookUtils.performStrongVibration(context,
+                                MainModule.mPrefs.getBoolean("system_statusbarcontrols_longpress_vibrate_ignoreoff"))
+                        }
+                        GlobalActions.handleAction(context, "system_statusbarcontrols_longpress")
+                    } else {
+                        lastTapTime = time
+                        lastTapX = event.x
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.y - startY > height) return finish(false)
+                    val metrics = res.displayMetrics
+                    val delta = event.x - startX
+                    val width = metrics.widthPixels.toFloat()
+                    if (action == 0) {
+                        if (Math.abs(delta) <= width / 10f) return
+                        val key = when (event.pointerCount) {
+                            1 -> "system_statusbarcontrols_single"
+                            2 -> "system_statusbarcontrols_dual"
+                            else -> return finish(false)
+                        }
+                        action = MainModule.mPrefs.getStringAsInt(key, 1)
+                        val setting = when (action) {
+                            2 -> "system_statusbarcontrols_sens_bright"
+                            3 -> "system_statusbarcontrols_sens_vol"
+                            else -> return finish(false)
+                        }
+                        sensitivity = when (MainModule.mPrefs.getStringAsInt(setting, 2)) {
+                            1 -> 0.66f
+                            3 -> 1.66f
+                            else -> 1f
+                        }
+                        if (action == 2) brightness = BrightnessDrag(brightnessController(owner))
+                    }
+                    if (action == 2) {
+                        brightness?.preview(delta / width * sensitivity * 0.618f)
+                    } else if (action == 3) {
+                        if (Math.abs(delta) < width / (sensitivity * 20 * metrics.density)) return
+                        startX = event.x
+                        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                        audio.adjustVolume(if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                            1 shl 12 or AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_ALLOW_RINGER_MODES or AudioManager.FLAG_VIBRATE)
+                    }
+                }
+            }
+        }
+    }
+
+    /** MIUI 14 previews on the controller's display. Its own slider clears an unchanged preview with NaN. */
+    internal class BrightnessDrag(controller: Any) {
+        private val manager = XposedHelpers.getObjectField(controller, "mDisplayManager")
+        private val display = XposedHelpers.getIntField(controller, "mDisplayId")
+        private val minimum = XposedHelpers.getFloatField(controller, "mMinimumBacklight")
+        private val maximum = XposedHelpers.getFloatField(controller, "mMaximumBacklight")
+        private val temporary = XposedHelpers.findMethodExact(manager.javaClass, "setTemporaryBrightness", Integer.TYPE, java.lang.Float.TYPE)
+        private val persist = XposedHelpers.findMethodExact(manager.javaClass, "setBrightness", Integer.TYPE, java.lang.Float.TYPE)
+        private val start = XposedHelpers.findMethodExact(manager.javaClass, "getBrightness", Integer.TYPE)
+            .invoke(manager, display) as Float
+        private var current = Float.NaN
+
+        fun preview(delta: Float) {
+            if (start !in minimum..maximum || !delta.isFinite()) return
+            val next = (start + (maximum - minimum) * delta).coerceIn(minimum, maximum)
+            if (next == current || current.isNaN() && next == start) return
+            temporary.invoke(manager, display, next)
+            current = next
+        }
+
+        fun finish(commit: Boolean) {
+            if (current.isNaN()) return
+            if (commit && current != start) {
+                val saved = ModuleHelper.guarded("statusbar.commitBrightness", false) {
+                    persist.invoke(manager, display, current)
+                    true
+                }
+                if (saved) return
+            }
+            temporary.invoke(manager, display, Float.NaN)
+        }
+    }
+
+    /** The window owns its label. A late stop from an old mirror cannot remove a newer one. */
+    private class Percentage {
+        private var label: java.lang.ref.WeakReference<TextView>? = null
+        private var last = -1
+        val visible: Boolean get() = label?.get()?.parent != null
+
+        fun attach(container: ViewGroup, owner: Any?) {
+            val previous = label?.get()
+            if (previous?.parent === container && previous.tag === owner) return
+            if (previous != null) (previous.parent as? ViewGroup)?.removeView(previous)
+            val context = container.context
+            val density = context.resources.displayMetrics.density
+            val text = TextView(context)
+            text.tag = owner
+            text.visibility = View.GONE
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
+            text.gravity = Gravity.CENTER
             val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             lp.topMargin = Math.round(MainModule.mPrefs.getInt("system_showpct_top", 28) * density)
             lp.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-            mPct!!.setPadding(Math.round(20 * density), Math.round(10 * density), Math.round(18 * density), Math.round(12 * density))
-            mPct!!.layoutParams = lp
-            try {
-                val modRes = ModuleHelper.getModuleRes(context)
-                mPct!!.setTextColor(modRes.getColor(R.color.color_on_surface_variant, context.theme))
-                mPct!!.background = ResourcesCompat.getDrawable(modRes, R.drawable.input_background, context.theme)
-            } catch (err: Throwable) {
-                if (err is OutOfMemoryError || err is ThreadDeath || err is VirtualMachineError) throw err
-                XposedHelpers.log(err)
+            text.setPadding(Math.round(20 * density), Math.round(10 * density), Math.round(18 * density), Math.round(12 * density))
+            ModuleHelper.guarded {
+                val res = ModuleHelper.getModuleRes(context)
+                text.setTextColor(res.getColor(R.color.color_on_surface_variant, context.theme))
+                text.background = ResourcesCompat.getDrawable(res, R.drawable.input_background, context.theme)
             }
-            container.addView(mPct)
+            container.addView(text, lp)
+            last = -1
+            label = java.lang.ref.WeakReference(text)
         }
-        mPct!!.tag = source
-        mPct!!.visibility = View.GONE
-    }
 
-    private fun removePct(mPctText: TextView?) {
-        if (mPctText != null) {
-            mPctText.visibility = View.GONE
-            val p = mPctText.parent as? ViewGroup
-            p?.removeView(mPctText)
-            mPct = null
+        fun remove(owner: Any?) {
+            val text = label?.get() ?: return
+            if (text.tag !== owner) return
+            label = null
+            (text.parent as? ViewGroup)?.removeView(text)
+        }
+
+        @SuppressLint("SetTextI18n")
+        fun update(value: Int, max: Int) {
+            val text = label?.get() ?: return
+            if (max <= 0) return
+            val percent = (value.coerceIn(0, max).toLong() * 100 / max).toInt()
+            if (percent == last) return
+            last = percent
+            text.text = "$percent%"
+            text.visibility = View.VISIBLE
         }
     }
 
     @JvmStatic
     fun BrightnessPctHook(lpparam: PackageReadyParam) {
+        val brightness = XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.policy.BrightnessUtils", lpparam.classLoader) ?: return
+        val gamma = XposedHelpers.findFieldIfExists(brightness, "GAMMA_SPACE_MAX") ?: return
+        val percentage = Percentage()
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "showMirror", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val mStatusBarWindow = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBarWindow") as? ViewGroup ?: run {
                     XposedHelpers.log("BrightnessPctHook", "mStatusBarWindow is null")
                     return
                 }
-                initPct(mStatusBarWindow, 1, mStatusBarWindow.context)
-                mPct?.visibility = View.VISIBLE
+                percentage.attach(mStatusBarWindow, param.getThisObject())
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "hideMirror", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                removePct(mPct)
+                percentage.remove(param.getThisObject())
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStart", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
                 val mMirror = XposedHelpers.getObjectField(param.getThisObject(), "mControl")
                 val controlCenterWindowViewController = XposedHelpers.getObjectField(mMirror, "controlCenterWindowViewController")
                 var resolvedController = controlCenterWindowViewController
-                val ClsName = resolvedController?.javaClass?.name ?: ""
-                if (ClsName != "ControlCenterWindowViewController") {
+                if (resolvedController?.javaClass?.simpleName != "ControlCenterWindowViewController") {
                     resolvedController = XposedHelpers.callMethod(resolvedController, "get")
                 }
                 val windowView = XposedHelpers.callMethod(resolvedController, "getView") as? ViewGroup ?: run {
                     XposedHelpers.log("BrightnessPctHook", "mControlPanelContentView is null")
                     return
                 }
-                initPct(windowView, 2, mContext)
-                mPct?.visibility = View.VISIBLE
+                percentage.attach(windowView, param.getThisObject())
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStop", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                removePct(mPct)
+                percentage.remove(param.getThisObject())
             }
         })
 
-        val BrightnessUtils = XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.policy.BrightnessUtils", lpparam.classLoader)
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onChanged", object : MethodHook() {
-            @SuppressLint("SetTextI18n")
+            private var maximum = 0
+
             override fun after(param: AfterHookCallback) {
-                val pctTag = if (mPct?.tag != null) mPct!!.tag as? Int ?: 0 else 0
-                if (pctTag == 0 || mPct == null) return
-                val currentLevel = param.getArg(3) as? Int ?: return
-                if (BrightnessUtils != null) {
-                    val maxLevel = XposedHelpers.getStaticObjectField(BrightnessUtils, "GAMMA_SPACE_MAX") as? Int ?: 1
-                    mPct!!.text = ((currentLevel * 100) / maxLevel).toString() + "%"
-                }
+                if (param.getThrowable() != null || !percentage.visible) return
+                val current = param.getArg(3) as? Int ?: return
+                // Reading static state during package binding initializes SystemUI before its Application.
+                if (maximum <= 0) maximum = gamma.getInt(null)
+                percentage.update(current, maximum)
             }
         })
     }
 
     @JvmStatic
     fun ShowVolumePctHook(pluginLoader: ClassLoader) {
+        val percentage = Percentage()
         val MiuiVolumeDialogImpl = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", pluginLoader) ?: return
         ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "showVolumeDialogH", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val mDialogView = XposedHelpers.getObjectField(param.getThisObject(), "mDialogView") as? View ?: return
                 val windowView = mDialogView.parent as? FrameLayout ?: return
-                initPct(windowView, 3, windowView.context)
+                percentage.attach(windowView, param.getThisObject())
             }
         })
 
         ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "dismissH", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                removePct(mPct)
+                percentage.remove(param.getThisObject())
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl\$VolumeSeekBarChangeListener", pluginLoader, "onProgressChanged", object : MethodHook() {
-            private var nowLevel = -233
-
-            @SuppressLint("SetTextI18n")
             override fun after(param: AfterHookCallback) {
+                if (param.getThrowable() != null || !percentage.visible) return
                 val argLevel = param.getArg(1) as? Int ?: return
-                if (nowLevel == argLevel) return
-                val pctTag = if (mPct?.tag != null) mPct!!.tag as? Int ?: 0 else 0
-                if (pctTag != 3 || mPct == null) return
                 val mColumn = XposedHelpers.getObjectField(param.getThisObject(), "mColumn")
                 val ss = XposedHelpers.getObjectField(mColumn, "ss")
                 if (ss == null) return
@@ -855,8 +885,6 @@ object SystemUIControlCenterHooks {
                     if (anim == null || !anim.isRunning) return
                     currentLevel = XposedHelpers.getIntField(mColumn, "animTargetProgress")
                 }
-                nowLevel = currentLevel
-                mPct!!.visibility = View.VISIBLE
                 val levelMin = XposedHelpers.getIntField(ss, "levelMin")
                 if (levelMin > 0 && currentLevel < levelMin * 1000) {
                     currentLevel = levelMin * 1000
@@ -864,11 +892,12 @@ object SystemUIControlCenterHooks {
                 val seekBar = param.getArg(0) as? SeekBar ?: return
                 val max = seekBar.max
                 val maxLevel = max / 1000
+                if (maxLevel <= 0) return
                 if (currentLevel != 0) {
                     val i3 = maxLevel - 1
                     currentLevel = if (currentLevel == max) maxLevel else (currentLevel * i3 / max) + 1
                 }
-                mPct!!.text = ((currentLevel * 100) / maxLevel).toString() + "%"
+                percentage.update(currentLevel, maxLevel)
             }
         })
     }

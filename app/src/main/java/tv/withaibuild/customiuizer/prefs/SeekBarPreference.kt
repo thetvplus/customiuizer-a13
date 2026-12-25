@@ -2,38 +2,25 @@ package tv.withaibuild.customiuizer.prefs
 
 import android.content.Context
 import android.content.res.TypedArray
-import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
-import android.widget.SeekBar
-import android.widget.TextView
 import androidx.preference.Preference
-import androidx.preference.PreferenceViewHolder
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
 import java.util.IllegalFormatException
-import java.lang.ref.WeakReference
 
 class SeekBarPreference @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.preferenceStyle
-) : Preference(context, attrs, defStyleAttr), PreferenceState {
-
-    private var dynamic = false
-    private var newmod = false
-    private var highlight = false
-    private var unsupported = false
-    private val childpadding = context.resources.getDimensionPixelSize(R.dimen.preference_item_child_padding)
+) : Preference(context, attrs, defStyleAttr) {
 
     private var mDefaultValue: Int
     private var mMinValue: Int
     private var mMaxValue: Int
     private var mStepValue: Int
     private var mNegativeShift: Int
-    private val indentLevel: Int
 
     private var mDisplayDividerValue: Int = 1
     private var mUseDisplayDividerValue = false
@@ -43,21 +30,17 @@ class SeekBarPreference @JvmOverloads constructor(
     private var mNote: String? = null
     private var mOffText: String? = null
 
-    private var mSteppedMinValue: Int
-    private var mSteppedMaxValue: Int
-
-    private var mValue: WeakReference<TextView>? = null
-    private var mSeekBar: WeakReference<SeekBar>? = null
     private var currentValue: Int? = null
     private var savedValue: Int? = null
-    private var mListener: SeekBar.OnSeekBarChangeListener? = null
+    private var trackingStart: Int? = null
+    private var values: SeekBarValues
+    private var valuePreview: ((Int) -> Unit)? = null
+    private var valueCommit: ((Int) -> Unit)? = null
 
     init {
         if (attrs != null) {
             val xmlAttrs: TypedArray = context.obtainStyledAttributes(attrs, R.styleable.SeekBarPreference)
 
-            indentLevel = xmlAttrs.getInt(R.styleable.SeekBarPreference_indentLevel, 0)
-            dynamic = xmlAttrs.getBoolean(R.styleable.SeekBarPreference_dynamic, false)
             mMinValue = xmlAttrs.getInt(R.styleable.SeekBarPreference_minValue, 0)
             mMaxValue = xmlAttrs.getInt(R.styleable.SeekBarPreference_maxValue, 10)
             mStepValue = xmlAttrs.getInt(R.styleable.SeekBarPreference_stepValue, 1)
@@ -67,7 +50,7 @@ class SeekBarPreference @JvmOverloads constructor(
 
             if (xmlAttrs.hasValue(R.styleable.SeekBarPreference_displayDividerValue)) {
                 mUseDisplayDividerValue = true
-                mDisplayDividerValue = xmlAttrs.getInt(R.styleable.SeekBarPreference_displayDividerValue, 1)
+                mDisplayDividerValue = xmlAttrs.getInt(R.styleable.SeekBarPreference_displayDividerValue, 1).coerceAtLeast(1)
             } else {
                 mUseDisplayDividerValue = false
                 mDisplayDividerValue = 1
@@ -89,7 +72,6 @@ class SeekBarPreference @JvmOverloads constructor(
 
             xmlAttrs.recycle()
         } else {
-            indentLevel = 0
             mMinValue = 0
             mMaxValue = 10
             mStepValue = 1
@@ -97,112 +79,92 @@ class SeekBarPreference @JvmOverloads constructor(
             mNegativeShift = 0
         }
 
-        mSteppedMinValue = Math.round(mMinValue.toFloat() / mStepValue)
-        mSteppedMaxValue = Math.round(mMaxValue.toFloat() / mStepValue)
-        layoutResource = R.layout.preference_seekbar12
+        readRowAttributes(attrs)
+        values = makeValues()
     }
 
-    fun getView(finalView: View) {
-        val title = finalView.findViewById<TextView>(android.R.id.title) ?: return
-        boundSeekBar()?.alpha = if (isEnabled) 1.0f else 0.75f
-        title.text = (getTitle()?.toString() ?: "") + if (unsupported) " ⨯" else if (dynamic) " ⟲" else ""
-        if (newmod) Helpers.applyNewMod(title)
-        if (highlight) {
-            Helpers.applySearchItemHighlight(finalView)
+    fun setOnValueChangeListener(preview: ((Int) -> Unit)? = null, commit: ((Int) -> Unit)? = null) {
+        valuePreview = preview
+        valueCommit = commit
+    }
+
+    internal val composeMaximum: Int get() = values.progressMax
+    internal val composeSignedInput: Boolean get() = values.minimum.toLong() < mNegativeShift
+    internal val composeProgress: Int get() = values.progress(getValue())
+    internal val composeInput: String get() = values.number(getValue())
+    internal val composeNote: String? get() = mNote
+    internal val composeDefaultInput: String? get() = mDefaultValue.takeIf(values::contains)?.let(values::number)
+    internal val composeDefaultLabel: String get() = mOffText ?: context.getString(R.string.array_default)
+    internal val composeGuidance: String get() = context.getString(R.string.seekbar_value_range,
+        values.number(values.minimum), values.number(values.maximum), values.stepNumber(),
+        FORMAT_VALUE.replace(mFormat.orEmpty(), "").replace("%%", "%").trim())
+
+    internal fun composeDisplay(): String {
+        val stored = getValue()
+        if (stored == mDefaultValue && mOffText != null) return mOffText!!
+        val display = stored - mNegativeShift
+        val text = try {
+            val format = mFormat ?: return values.number(stored)
+            if (mUseDisplayDividerValue) String.format(format, display.toFloat() / mDisplayDividerValue)
+            else String.format(format, display)
+        } catch (e: IllegalFormatException) {
+            SettingsDiagnostics.failure("SeekBarPreference.formatDisplayValue", e)
+            display.toString()
         }
-
-        val hrzPadding = (indentLevel + 1) * childpadding
-        finalView.setPadding(hrzPadding, 0, childpadding, 0)
+        return if (mShowPlus && display > 0) "+$text" else text
     }
 
-    override fun onBindViewHolder(view: PreferenceViewHolder) {
-        super.onBindViewHolder(view)
+    private fun canEdit() = isEnabled && isSelectable && isVisible && !extras.getBoolean("ui.unsupported")
 
-        val summaryView = view.findViewById(android.R.id.summary) as? TextView
-        if (TextUtils.isEmpty(getSummary())) {
-            summaryView?.visibility = View.GONE
-        } else {
-            summaryView?.visibility = View.VISIBLE
-            summaryView?.text = getSummary()
+    internal fun previewComposeValue(progress: Int) {
+        if (!canEdit()) return
+        val previous = getValue()
+        val next = values.storage(progress)
+        if (previous == next) return
+        if (trackingStart == null) trackingStart = previous
+        currentValue = next
+        valuePreview?.invoke(getValue())
+        notifyChanged()
+    }
+
+    internal fun finishComposeChange(): Boolean {
+        val value = getValue()
+        val start = trackingStart ?: return true
+        trackingStart = null
+        if (value == start) return true
+        if (!canEdit() || !callChangeListener(value)) {
+            setValue(start)
+            valuePreview?.invoke(start)
+            return false
         }
-
-        val noteView = view.findViewById(android.R.id.text1) as? TextView
-        if (mNote.isNullOrEmpty()) {
-            noteView?.visibility = View.GONE
-        } else {
-            noteView?.visibility = View.VISIBLE
-            noteView?.text = mNote
-        }
-
-        val valueView = view.findViewById(R.id.seekbar_value) as? TextView
-        val seekBar = view.findViewById(R.id.seekbar) as? SeekBar
-        mValue = valueView?.let { WeakReference(it) }
-        mSeekBar = seekBar?.let { WeakReference(it) }
-        // A recycled row may still carry another preference's listener.
-        seekBar?.setOnSeekBarChangeListener(null)
-        seekBar?.setTag(R.id.seekbar, this)
-        seekBar?.max = mSteppedMaxValue - mSteppedMinValue
-        setValue(getValue())
-
-        seekBar?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStopTrackingTouch(seekBar: SeekBar) {
-                mListener?.onStopTrackingTouch(seekBar)
-                saveValue()
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar) {
-                mListener?.onStartTrackingTouch(seekBar)
-            }
-
-            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                getValue() // Rebase external changes before applying this new gesture value.
-                currentValue = (progress + mSteppedMinValue) * mStepValue
-                mListener?.onProgressChanged(seekBar, getValue(), fromUser)
-                updateDisplay(progress)
-            }
-        })
-
-        getView(view.itemView)
-        view.setDividerAllowedAbove(false)
+        valueCommit?.invoke(value)
+        saveValue()
+        return true
     }
 
-    fun setOnSeekBarChangeListener(listener: SeekBar.OnSeekBarChangeListener?) {
-        mListener = listener
+    internal fun cancelComposeChange() {
+        if (trackingStart == null) return
+        getValue()
+        val start = trackingStart ?: return
+        trackingStart = null
+        setValue(start)
+        valuePreview?.invoke(start)
     }
 
-    fun getMinValue(): Int = mMinValue
+    internal fun submitComposeInput(input: String): Boolean {
+        if (!canEdit()) return false
+        val parsed = values.parse(input) ?: return false
+        previewComposeValue(values.progress(parsed))
+        return finishComposeChange()
+    }
 
     fun setMinValue(value: Int) {
+        if (mMinValue == value) return
         val current = getValue()
         mMinValue = value
-        updateAllValues(current)
-    }
-
-    fun getMaxValue(): Int = mMaxValue
-
-    fun setMaxValue(value: Int) {
-        val current = getValue()
-        mMaxValue = value
-        updateAllValues(current)
-    }
-
-    fun getStepValue(): Int = mStepValue
-
-    fun setStepValue(value: Int) {
-        val current = getValue()
-        mStepValue = value.coerceAtLeast(1)
-        updateAllValues(current)
-    }
-
-    fun getFormat(): String? = mFormat
-
-    private fun setFormat(format: String?) {
-        mFormat = format
-        updateDisplay()
-    }
-
-    fun setFormat(formatResId: Int) {
-        setFormat(context.getString(formatResId))
+        values = makeValues()
+        if (currentValue != null) currentValue = values.bounded(current)
+        notifyChanged()
     }
 
     fun getValue(): Int {
@@ -212,84 +174,20 @@ class SeekBarPreference @JvmOverloads constructor(
         if (savedValue != saved) {
             savedValue = saved
             currentValue = null
+            trackingStart = null
         }
-        return currentValue ?: (getBoundedValue(saved) * mStepValue)
+        return currentValue ?: values.bounded(saved)
     }
 
-    // A preference can outlive its Fragment View or the row now bound to another key.
-    private fun boundSeekBar(): SeekBar? =
-        mSeekBar?.get()?.takeIf { it.getTag(R.id.seekbar) === this }
-
-    fun setValue(value: Int) {
-        setValue(value, false)
+    fun setValue(value: Int, save: Boolean = false) {
+        val previous = getValue()
+        currentValue = values.bounded(value)
+        if (save) saveValue()
+        if (previous != getValue()) notifyChanged()
     }
 
-    fun setValue(value: Int, save: Boolean) {
-        getValue() // Capture the saved baseline before keeping an unsaved programmatic value.
-        val bounded = getBoundedValue(value) - mSteppedMinValue
-        currentValue = (bounded + mSteppedMinValue) * mStepValue
-        boundSeekBar()?.progress = bounded
-        updateDisplay(bounded)
-        if (save) {
-            saveValue()
-        }
-    }
-
-    fun setDefaultValue(value: Int) {
-        mDefaultValue = value
-    }
-
-    private fun updateAllValues(currentValue: Int) {
-        if (mMaxValue <= mMinValue) mMaxValue = mMinValue + 1
-        mSteppedMinValue = Math.round(mMinValue.toFloat() / mStepValue)
-        mSteppedMaxValue = Math.round(mMaxValue.toFloat() / mStepValue)
-
-        boundSeekBar()?.max = mSteppedMaxValue - mSteppedMinValue
-        setValue(currentValue)
-    }
-
-    private fun getBoundedValue(value: Int): Int {
-        var v = Math.round(value.toFloat() / mStepValue)
-        if (v < mSteppedMinValue) v = mSteppedMinValue
-        if (v > mSteppedMaxValue) v = mSteppedMaxValue
-        return v
-    }
-
-    private fun updateDisplay() {
-        updateDisplay(getBoundedValue(getValue()) - mSteppedMinValue)
-    }
-
-    private fun updateDisplay(value: Int) {
-        if (boundSeekBar() == null) return
-        val valueView = mValue?.get() ?: return
-        if (!mFormat.isNullOrEmpty()) {
-            valueView.visibility = View.VISIBLE
-            var display = (value + mSteppedMinValue) * mStepValue
-
-            if (display == mDefaultValue && mOffText != null) {
-                valueView.text = mOffText
-                return
-            }
-
-            if (mNegativeShift > 0) display -= mNegativeShift
-
-            val text = try {
-                mFormat?.let { format ->
-                    if (mUseDisplayDividerValue) {
-                        String.format(format, display.toFloat() / mDisplayDividerValue)
-                    } else {
-                        String.format(format, display)
-                    }
-                } ?: display.toString()
-            } catch (e: IllegalFormatException) {
-                SettingsDiagnostics.failure("SeekBarPreference.formatDisplayValue", e)
-                display.toString()
-            }
-            valueView.text = if (mShowPlus && display > 0) "+$text" else text
-        } else {
-            valueView.visibility = View.GONE
-        }
-    }
+    private fun makeValues() = SeekBarValues(mMinValue, mMaxValue, mStepValue,
+        mNegativeShift, mDisplayDividerValue)
 
     private fun saveValue() {
         val key = getKey() ?: return
@@ -302,16 +200,8 @@ class SeekBarPreference @JvmOverloads constructor(
         }
     }
 
-    fun setUnsupported(value: Boolean) {
-        unsupported = value
-        isEnabled = !value
-    }
-
-    override fun markAsNew() {
-        newmod = true
-    }
-
-    override fun applyHighlight() {
-        highlight = true
+    override fun onDetached() { cancelComposeChange(); super.onDetached() }
+    companion object {
+        private val FORMAT_VALUE = Regex("%(?:[0-9]+\\$)?[-#+ 0,(]*[0-9]*(?:\\.[0-9]+)?[a-zA-Z]")
     }
 }

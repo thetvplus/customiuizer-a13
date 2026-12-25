@@ -7,12 +7,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 FILES = {
     "SeekBarPreference": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "prefs" / "SeekBarPreference.kt",
-    "SpinnerEx": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "prefs" / "SpinnerEx.kt",
     "AutoRotateService": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "qs" / "AutoRotateService.kt",
     "AppHelper": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "AppHelper.kt",
-    "LockedAppAdapter": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "LockedAppAdapter.kt",
-    "PreferenceAdapter": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "PreferenceAdapter.kt",
-    "PrivacyAppAdapter": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "PrivacyAppAdapter.kt",
 }
 MAIN_JAVA = REPO / "app" / "src" / "main" / "java"
 SETTINGS_DIAGNOSTICS = (
@@ -46,13 +42,9 @@ class RemainingDiagnosticsContractTest(unittest.TestCase):
     def test_no_new_log_calls_in_target_catches(self):
         operations = [
             "SeekBarPreference.formatDisplayValue",
-            "SpinnerEx.configurePopupHeight",
             "AutoRotateService.switchState",
             "AutoRotateService.readState",
             "AppHelper.resolveActionName",
-            "LockedAppAdapter.initializeSecurityManager",
-            "PreferenceAdapter.bindActionIcon",
-            "PrivacyAppAdapter.initializeSecurityManager",
         ]
         for op in operations:
             with self.subTest(operation=op):
@@ -70,15 +62,9 @@ class RemainingDiagnosticsContractTest(unittest.TestCase):
     def test_all_operations_present_and_unique(self):
         operations = [
             "SeekBarPreference.formatDisplayValue",
-            "SpinnerEx.configurePopupHeight",
             "AutoRotateService.switchState",
             "AutoRotateService.readState",
             "AppHelper.resolveActionName",
-            "LockedAppAdapter.initializeSecurityManager",
-            "LockedAppAdapter.readChecked",
-            "PreferenceAdapter.bindActionIcon",
-            "PrivacyAppAdapter.initializeSecurityManager",
-            "PrivacyAppAdapter.readChecked",
         ]
         for op in operations:
             with self.subTest(operation=op):
@@ -88,8 +74,8 @@ class RemainingDiagnosticsContractTest(unittest.TestCase):
         all_found = []
         for text in self.texts.values():
             all_found.extend(re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', text))
-        self.assertEqual(10, len(all_found))
-        self.assertEqual(10, len(set(all_found)), "operation names must be unique")
+        self.assertCountEqual(operations, all_found)
+
 
     def test_seekbar_only_illegalformat(self):
         text = self.texts["SeekBarPreference"]
@@ -103,15 +89,11 @@ class RemainingDiagnosticsContractTest(unittest.TestCase):
         # But must still fallback to display.toString().
         self.assertIn("display.toString()", body)
 
-    def test_seven_throwable_catches_have_full_fatal_guard(self):
+    def test_throwable_catches_have_full_fatal_guard(self):
         operations = [
-            "SpinnerEx.configurePopupHeight",
             "AutoRotateService.switchState",
             "AutoRotateService.readState",
             "AppHelper.resolveActionName",
-            "LockedAppAdapter.initializeSecurityManager",
-            "PreferenceAdapter.bindActionIcon",
-            "PrivacyAppAdapter.initializeSecurityManager",
         ]
         for op in operations:
             with self.subTest(operation=op):
@@ -121,13 +103,6 @@ class RemainingDiagnosticsContractTest(unittest.TestCase):
                 self.assertIn("is ThreadDeath", body)
                 self.assertIn("is VirtualMachineError", body)
                 self.assertIn("throw", body)
-
-    def test_spinner_ex_popup(self):
-        text = self.texts["SpinnerEx"]
-        try_body = self._extract_try_body_before_call("SpinnerEx.configurePopupHeight")
-        self.assertIsNotNone(try_body)
-        self.assertIn("mPopup", try_body)
-        self.assertIn("(40 * 10 * scale).toInt()", try_body)
 
     def test_auto_rotate_service(self):
         text = self.texts["AutoRotateService"]
@@ -149,37 +124,6 @@ class RemainingDiagnosticsContractTest(unittest.TestCase):
         body = self._extract_catch_body_after_call("AppHelper.resolveActionName")
         self.assertIsNotNone(body)
         self.assertIn("null", body)
-
-    def test_preference_adapter_continue_and_return(self):
-        text = self.texts["PreferenceAdapter"]
-        body = self._extract_catch_body_after_call("PreferenceAdapter.bindActionIcon")
-        self.assertIsNotNone(body)
-        self.assertNotIn("return", body)
-        self.assertIn("row.setPadding", text)
-        self.assertIn("return row", text)
-
-    def test_locked_adapter_no_return(self):
-        text = self.texts["LockedAppAdapter"]
-        body = self._extract_catch_body_after_call("LockedAppAdapter.initializeSecurityManager")
-        self.assertIsNotNone(body)
-        self.assertNotIn("return", body)
-        # Method name and signature must be unchanged.
-        try_body = self._extract_try_body_before_call("LockedAppAdapter.initializeSecurityManager")
-        self.assertIsNotNone(try_body)
-        self.assertIn('"getApplicationAccessControlEnabledAsUser"', try_body)
-        self.assertIn("String::class.java", try_body)
-        self.assertIn("Int::class.javaPrimitiveType", try_body)
-
-    def test_privacy_adapter_no_return(self):
-        text = self.texts["PrivacyAppAdapter"]
-        body = self._extract_catch_body_after_call("PrivacyAppAdapter.initializeSecurityManager")
-        self.assertIsNotNone(body)
-        self.assertNotIn("return", body)
-        try_body = self._extract_try_body_before_call("PrivacyAppAdapter.initializeSecurityManager")
-        self.assertIsNotNone(try_body)
-        self.assertIn('"isPrivacyApp"', try_body)
-        self.assertIn("String::class.java", try_body)
-        self.assertIn("Int::class.javaPrimitiveType", try_body)
 
     def _extract_catch_body_after_call(self, operation):
         call_pattern = re.compile(rf'SettingsDiagnostics\.failure\("{re.escape(operation)}"[^)]*\)')

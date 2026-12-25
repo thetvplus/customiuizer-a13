@@ -86,12 +86,12 @@
 
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbaricons_sim1"
-		android:title="SIM 1"
+		android:title="@string/settings_sim_1"
 		android:defaultValue="false" />
 
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbaricons_sim2"
-		android:title="SIM 2"
+		android:title="@string/settings_sim_2"
 		android:defaultValue="false" />
 
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx

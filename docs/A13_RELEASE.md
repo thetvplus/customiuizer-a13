@@ -2,7 +2,8 @@
 
 ## 范围与基线
 
-正式版默认自动发布：最新 `main` 的 Full CI 成功后自动签名，签名构建成功后自动同步源码与 Xposed 两仓。
+最新 `main` 非纯 Markdown 推送通过 A13 CI 后进入自动签名预检。预检核对同一 SHA 的必需检查步骤、无签名 develop 包与 R8 映射上传和发行状态。已有正式版或候选时复用原件，新候选的 versionCode 必须高于最近正式版。发布前再次检查递增关系，签名产物经证明验证后同步源码与 Xposed 两仓。
+每个正式版通过一次 Squash PR 合入 main，合并前复审核心变更和 Actions 记录。
 人工 `workflow_dispatch` 保留为恢复入口，要求精确 SHA/原始 Run ID。两个 Environment 继续隔离签名与跨仓发布 Secrets，但不配置 required reviewers；仅允许 `main`。
 候选验证检查工作流、来源、证书、Artifact 与原始 attempt。
 用户安装与签名迁移见 [兼容说明](../COMPATIBILITY.md#签名与升级)。
@@ -19,6 +20,12 @@ r13.14.1 的封版与单次授权属于 [历史交接](https://github.com/thetvp
 `c0eff2dc4e662717195490da78b12a984c6f2e6bd38acf4edad14d53e3d22e70`
 
 公开指纹及基线固定在 `tools/release-policy.json`。不生成替代私钥，不更改包名或 SDK 绕过校验。
+
+## 版本号
+
+新正式版使用 `rYYMM.N`。以源码仓库首次公开发布时的 UTC 年月为准，当月从 1 开始，同月依次加一，跨月重置。例如 `r2612.1`、`r2701.1`、`r2701.2`。Android 的 `versionCode` 独立递增，不随月份重置。两个项目即使版本名相同，也各自保留应用 ID、签名、版本序列和发布仓库。
+
+从上一正式版运行 `python tools/check_release_metadata.py --next` 预览。发行授权后同步 Gradle 与双语更新日志，再运行 `python tools/check_release_metadata.py`。签名前和首次公开前都按源码仓库最新正式版核验。跨月尚未公开的候选需按新月份重新准备。已公开源码版补发 Xposed 时只使用原始候选。旧 `r13.x.y` 仍可核验与恢复。
 
 ## Environment 与权限
 
@@ -37,11 +44,11 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
 
 ## 操作顺序
 
-1. PR 通过 Fast CI 后，在获得当前合并授权并完成检查的前提下 Squash merge。普通 CI 始终无签名。
-2. 等待最终 main 的 Fast 和 Full 均成功。Full CI 对每次 main push 执行。
+1. PR 通过 `fast` 后，在获得当前合并授权并完成检查的前提下 Squash merge。普通 CI 始终无签名。
+2. 等待最终 main 的 A13 CI 成功。A13 CI 跳过仅改 Markdown 的 main 推送。
    签名脚本独立核对仓库 ID、workflow ID/path、原生 main、完整 SHA、当前 attempt、job 及必要步骤，
-   不接受 PR Merge SHA、历史 SHA、Fork、取消、失败或 skipped job。Fast 与 Full 独立运行，自动预检可等待同一 SHA 的 Fast 完成。
-3. 默认由 **A13 Full CI** 在 main 成功后通过 `workflow_run` 自动触发 **A13 Signed Build**。无密钥 validate 校验事件源、原生 main/CI、版本及环境；只有新版本才进入签名。可选从 main 手动运行 Signed Build，提供最终 main 的完整 SHA。
+   不接受 PR Merge SHA、历史 SHA、Fork、取消、失败或 skipped job。
+3. 默认由 **A13 CI** 在 main 成功后通过 `workflow_run` 自动触发 **A13 Signed Build**。无密钥 validate 校验事件源、原生 main/CI、版本及环境；只有新版本才进入签名。可选从 main 手动运行 Signed Build，提供最终 main 的完整 SHA。
    `release-signing` 不再需要逐次人工审批；签名前重新检查 main、CI、Environment 和发布版本。
 4. 先在临时 Gradle home/project cache 运行无密钥 `:app:help -PofficialRelease=false`，
    公开其下载/配置诊断；子进程不继承签名 Secret、GitHub Token 或签名配置路径，预检失败不加载密钥。
@@ -92,30 +99,21 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
 
 ## English operations
 
-By default, a successful native A13 Full CI on the latest main triggers A13 Signed Build via workflow_run; a successful signed build triggers A13 Stable Release, which promotes the original verified artifact to both source and Xposed repositories. No per-release human Environment reviewers or authorization phrase are required for this trusted chain. Manual dispatch remains for recovery and still requires explicit source SHA or original signed build ID, and manual publication authorization.
+By default, a successful native A13 CI on the latest main triggers A13 Signed Build via workflow_run; a successful signed build triggers A13 Stable Release, which promotes the original verified artifact to both source and Xposed repositories. No per-release human Environment reviewers or authorization phrase are required for this trusted chain. Manual dispatch remains for recovery and still requires explicit source SHA or original signed build ID, and manual publication authorization.
 
 Both Environment secrets remain isolated. Before enabling unattended releases, remove Required reviewers in GitHub Settings → Environments for release-signing and release-publishing, while retaining exact main-only deployment branch policies, disabled admin bypass, scoped secrets, and all provenance and certificate verification. An Environment with reviewers still configured fails release preflight rather than silently bypassing policy.
 
-Fast and Full CI remain unsigned. The signed artifact uses one exact source SHA, native CI proof, a fixed Android signing certificate, GitHub provenance, strict five-file allowlist, and immutable attempt/artifact checks. Both repositories receive exactly the same verified bytes. A partial Xposed failure must be recovered from the original artifact, without rebuild or re-sign.
+A13 CI produces an unsigned inspection APK. The signed artifact uses one exact source SHA, native CI proof, a fixed Android signing certificate, GitHub provenance, strict five-file allowlist, and immutable attempt/artifact checks. Both repositories receive exactly the same verified bytes. A partial Xposed failure must be recovered from the original artifact, without rebuild or re-sign.
 
 
 ## main Ruleset
 
-已核对 API 参数、仓库管理权限、Squash 可用性、PR 检查来源及基线包含关系，
-并应用 [最小提案](a13-main-ruleset.proposed.json)。规则 `A13 main safety`（ID `25766547`）
-已读回为 Active：main 禁止删除/force push、必须经 PR 且只允许 Squash、bypass 为空，
-要求 GitHub Actions（15368）的 `fast` 并保持最新 main；不要求 PR 运行 main-only Full。
+[主线规则](a13-main-ruleset.json)对应 `A13 main safety`（ID `25766547`）。禁止删除和强推，保持线性历史，须经 PR 并使用 Squash。无绕过者。要求 GitHub Actions（15368）的 `fast` 成功，分支跟上最新 main，审阅意见完成处理。
 规则只匹配 `refs/heads/main`。发行 tag 和签名／发布 Environment 分别由发行流程管理。Actions 历史整理须保留正式发行与恢复依赖的原始 run，见 [Git 与 Actions 维护](DEVELOPMENT.md#git-与-actions-维护)。
 
 ## 正式构建图回归
 
-首次 Signed Build 的两个失败 attempt 均无候选 Artifact。随后用不存在的占位 keystore、
-`officialRelease=true` 与 `--dry-run` 复现：AGP 9.4 拒绝 SourceSet API 的 Provider 目录。
-来源证明改为有声明输入/输出的任务，通过 Variant API `assets.addGeneratedSourceDirectory` 接入，
-自动建立生成任务到资源合并的依赖；来源文件格式、版本和证书门禁保持。
-官方接口见 [SourceDirectories](https://developer.android.com/reference/tools/gradle-api/9.4/com/android/build/api/variant/SourceDirectories.Flat)。
-
-main Fast 和 Full 均运行 `python tools/check_release_build_graph.py`，配置真实正式任务图，
+A13 CI 在代码变更时运行 `python tools/check_release_build_graph.py`，配置真实正式任务图，
 使用占位配置和强制 `--dry-run`，不读取真实密钥、不执行打包；断言来源生成先于 assets 合并与 APK 打包，
 并包含 lint。签名预检还必须读回这一步 success。来源生成任务另在本地实际执行，核对完整 SHA、
 versionName/code、包名和 release 标志；该测试同样不使用真实私钥或生成 APK。

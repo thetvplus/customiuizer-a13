@@ -10,6 +10,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.duostatusbar.DuoConfig
+import tv.withaibuild.customiuizer.mods.duostatusbar.DuoStatusBarHooks
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
@@ -19,6 +21,11 @@ import tv.withaibuild.customiuizer.utils.BatteryIndicator
 
 @Suppress("UNUSED_PARAMETER")
 object SystemUIBatteryHooks {
+
+    @JvmStatic
+    fun installDuo(loader: ClassLoader): Boolean = ModuleHelper.guarded(false) {
+        DuoStatusBarHooks.install(loader, DuoConfig.read(MainModule.mPrefs)).isActive
+    }
 
     private const val STATUS_BAR_CLS = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
 

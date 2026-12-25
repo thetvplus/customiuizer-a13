@@ -89,16 +89,13 @@ def git_output(*args: str) -> str:
 
 def changed_files(base: str) -> set[str]:
     base_sha = git_output("rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").strip()
-    fork = git_output("merge-base", base_sha, "HEAD").strip()
-    # Report both sides of a rename, including moves out of build inputs.
-    diff = ("diff", "--no-renames", "--name-only", "-z")
-    outputs = (
-        git_output(*diff, fork, "HEAD", "--"),
-        git_output(*diff, "--cached", "--"),
-        git_output(*diff, "--"),
-        git_output("ls-files", "--others", "--exclude-standard", "-z", "--"),
-    )
-    return {name for output in outputs for name in output.split("\0") if name}
+    # --no-renames reports both paths. A single status snapshots the index and worktree,
+    # including untracked files below new directories. Keep committed changes separate.
+    committed = git_output("diff", "--no-renames", "--name-only", "-z", f"{base_sha}...HEAD", "--")
+    local = git_output("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
+    names = {name for name in committed.split("\0") if name}
+    names.update(entry[3:] for entry in local.split("\0") if entry)
+    return names
 
 
 def docs_only(base: str) -> bool:

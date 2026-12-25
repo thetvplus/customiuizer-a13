@@ -138,6 +138,7 @@ public final class SystemUiInstaller {
                 || MainModule.mPrefs.getBoolean("system_volumetimer")
                 || MainModule.mPrefs.getBoolean("system_qsnolabels")
                 || MainModule.mPrefs.getBoolean("system_cc_volume_showpct")
+                || MainModule.mPrefs.getBoolean("system_volume_ios")
                 || MainModule.mPrefs.getBoolean("system_volumebar_blur_mtk")
                 || MainModule.mPrefs.getBoolean("system_cc_hidedate")
                 || MainModule.mPrefs.getBoolean("system_cc_hide_shortcuticons")
@@ -180,7 +181,9 @@ public final class SystemUiInstaller {
             if (MainModule.mPrefs.getStringAsInt("system_statusbar_clock_position", 1) > 1 && !MainModule.mPrefs.getBoolean("system_statusbar_dualrows")) {
                 SystemUIStatusBarHooks.StatusBarClockPositionHook(lpparam);
             }
-            if (MainModule.mPrefs.getBoolean("system_statusbar_batterystyle")) {
+            boolean duo = MainModule.mPrefs.getBoolean("system_statusbar_duo")
+                && SystemUIBatteryHooks.installDuo(lpparam.getClassLoader());
+            if (!duo && MainModule.mPrefs.getBoolean("system_statusbar_batterystyle")) {
                 SystemUIBatteryHooks.StatusBarStyleBatteryIconHook(lpparam);
             }
             if (MainModule.mPrefs.getBoolean("system_statusbar_batterytempandcurrent")
@@ -368,13 +371,13 @@ public final class SystemUiInstaller {
         if (prefs.getBoolean("controls_imebackalticon")) return true;
         if (prefs.getBoolean("controls_hide_ime_dismiss_button")) return true;
         if (prefs.getBoolean("system_visualizer")) return true;
-        if (prefs.getBoolean("system_nosilentvibrate") || prefs.getBoolean("system_qs_force_systemfonts") || prefs.getBoolean("system_volumetimer") || prefs.getBoolean("system_qsnolabels") || prefs.getBoolean("system_cc_volume_showpct") || prefs.getBoolean("system_volumebar_blur_mtk") || prefs.getBoolean("system_cc_hidedate") || prefs.getBoolean("system_cc_hide_shortcuticons") || prefs.getBoolean("system_cc_clocktweak") || prefs.getBoolean("system_cc_tile_roundedrect") || prefs.getStringAsInt("system_cc_bluetooth_tile_style", 1) > 1 || (prefs.getBoolean("system_separatevolume") && prefs.getBoolean("system_separatevolume_slider")) || (prefs.getInt("system_volumedialogdelay_collapsed", 0) > 0 || prefs.getInt("system_volumedialogdelay_expanded", 0) > 0) || (prefs.getInt("system_volumeblur_collapsed", 0) > 0 || prefs.getInt("system_volumeblur_expanded", 0) > 0)) return true;
+        if (prefs.getBoolean("system_nosilentvibrate") || prefs.getBoolean("system_qs_force_systemfonts") || prefs.getBoolean("system_volumetimer") || prefs.getBoolean("system_qsnolabels") || prefs.getBoolean("system_cc_volume_showpct") || prefs.getBoolean("system_volume_ios") || prefs.getBoolean("system_volumebar_blur_mtk") || prefs.getBoolean("system_cc_hidedate") || prefs.getBoolean("system_cc_hide_shortcuticons") || prefs.getBoolean("system_cc_clocktweak") || prefs.getBoolean("system_cc_tile_roundedrect") || prefs.getStringAsInt("system_cc_bluetooth_tile_style", 1) > 1 || (prefs.getBoolean("system_separatevolume") && prefs.getBoolean("system_separatevolume_slider")) || (prefs.getInt("system_volumedialogdelay_collapsed", 0) > 0 || prefs.getInt("system_volumedialogdelay_expanded", 0) > 0) || (prefs.getInt("system_volumeblur_collapsed", 0) > 0 || prefs.getInt("system_volumeblur_expanded", 0) > 0)) return true;
         if (prefs.getBoolean("system_disableanynotif")) return true;
         if (prefs.getBoolean("system_lockscreenshortcuts")) return true;
         if (prefs.getBoolean("system_4gtolte") || (prefs.getBoolean("system_statusbar_mobiletype_single") && !prefs.getString("system_statusbar_mobile_showname", "").equals(""))) return true;
         if ((prefs.getBoolean("system_statusbar_netspeed_atright") || prefs.getBoolean("system_statusbar_alarm_atright") || prefs.getBoolean("system_statusbar_sound_atright") || prefs.getBoolean("system_statusbar_dnd_atright") || prefs.getBoolean("system_statusbar_nfc_atright") || prefs.getBoolean("system_statusbar_btbattery_atright") || prefs.getBoolean("system_statusbar_headset_atright") || prefs.getBoolean("system_statusbar_vpn_atright")) || (prefs.getBoolean("system_statusbar_alarm_atleft") || prefs.getBoolean("system_statusbar_sound_atleft") || prefs.getBoolean("system_statusbar_dnd_atleft") || prefs.getBoolean("system_statusbar_gps_atleft")) || prefs.getBoolean("system_statusbar_netspeed_atleft") || (prefs.getBoolean("system_statusbar_dualrows") && prefs.getBoolean("system_statusbar_netspeed_atsecondrow")) || prefs.getBoolean("system_statusbaricons_wifi_mobile_atleft") || prefs.getBoolean("system_statusbaricons_swap_wifi_mobile")) return true;
         if (prefs.getStringAsInt("system_statusbar_clock_position", 1) > 1 && !prefs.getBoolean("system_statusbar_dualrows")) return true;
-        if (prefs.getBoolean("system_statusbar_batterystyle")) return true;
+        if (prefs.getBoolean("system_statusbar_batterystyle") || prefs.getBoolean("system_statusbar_duo")) return true;
         if (prefs.getBoolean("system_statusbar_batterytempandcurrent") || prefs.getBoolean("system_statusbar_showdevicetemperature")) return true;
         if (prefs.getBoolean("system_statusbar_topmargin") && prefs.getBoolean("system_statusbar_topmargin_unset_lockscreen")) return true;
         if (prefs.getBoolean("system_statusbar_horizmargin")) return true;

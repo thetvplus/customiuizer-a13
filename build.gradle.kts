@@ -7,13 +7,13 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
         constraints {
             add("classpath", "com.google.guava:guava:33.8.0-jre") {
                 because("Host deserialization and hash-flooding fixes")
             }
             add("classpath", "org.apache.commons:commons-lang3:3.22.0")
-            add("classpath", "org.bitbucket.b_c:jose4j:0.9.6") {
+            add("classpath", "org.bitbucket.b_c:jose4j:0.9.7") {
                 because("CVE-2024-29371")
             }
             add("classpath", "org.jdom:jdom2:2.0.6.1") {

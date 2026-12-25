@@ -103,22 +103,17 @@ object BackupRestore {
             (value is Set<*> && value.all { it is String })
     }
 
-    @JvmStatic
-    fun performBackup(
-        prefs: SharedPreferences,
-        output: OutputStream,
-    ): Boolean {
-        val entries = filterBackupEntries(prefs)
-        val encoded = BackupFormatV2.encode(entries)
-        output.write(encoded)
-        output.flush()
-        return true
+    fun performBackup(prefs: SharedPreferences, openOutput: (String) -> OutputStream?) {
+        val encoded = BackupFormatV2.encode(filterBackupEntries(prefs))
+        // Encode before truncating an existing document. Report success only after close.
+        checkNotNull(openOutput("wt")) { "Backup output stream unavailable" }.use { it.write(encoded) }
     }
 
     @JvmStatic
     fun capturePreRestoreSnapshot(prefs: SharedPreferences): Map<String, Any?> {
-        val snapshot = HashMap<String, Any?>(prefs.all.size * 4 / 3 + 1)
-        for ((key, value) in prefs.all) {
+        val source = prefs.all
+        val snapshot = HashMap<String, Any?>(source.size * 4 / 3 + 1)
+        for ((key, value) in source) {
             snapshot[key] = when (value) {
                 is Set<*> -> HashSet<String>(value.size).apply {
                     @Suppress("UNCHECKED_CAST")

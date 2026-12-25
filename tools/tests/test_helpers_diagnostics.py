@@ -35,39 +35,26 @@ class HelpersDiagnosticsContractTest(unittest.TestCase):
             with self.subTest(ref=ref):
                 self.assertNotIn(ref, code)
 
-    def test_all_fifteen_operations_present_and_unique(self):
+    def test_all_operations_present_and_unique(self):
         operations = [
-            "Helpers.hideKeyboard",
-            "Helpers.updateNewModsMarking",
             "Helpers.getAnimationScale",
             "Helpers.setAnimationScale",
             "Helpers.getPackageInfoAsUser",
-            "Helpers.getInstalledApps.item",
-            "Helpers.getLaunchableApps.item",
-            "Helpers.getShareApps.item",
-            "Helpers.getOpenWithApps.item",
+            "Helpers.apps.label",
             "Helpers.getAppName.application",
             "Helpers.getAppName.activity",
-            "Helpers.getAppIcon.application",
-            "Helpers.getAppIcon.activity",
-            "Helpers.parsePrefXml.item",
-            "Helpers.copyFile",
         ]
         for op in operations:
             with self.subTest(operation=op):
                 self.assertIn(f'SettingsDiagnostics.failure("{op}",', self.helpers_text)
 
         found = re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', self.helpers_text)
-        self.assertEqual(15, len(found))
+        self.assertCountEqual(operations, found)
         self.assertEqual(len(found), len(set(found)), "operation names must be unique")
 
     def test_fatal_guards_preserved(self):
-        matches = re.findall(
-            r"is OutOfMemoryError \|\| .*? is ThreadDeath \|\| .*? is VirtualMachineError",
-            self.helpers_text,
-        )
-        # At least the 15 changed catch blocks, plus the existing ignore-style guards.
-        self.assertGreaterEqual(len(matches), 15)
+        for body in re.findall(r"catch \(\w+: Throwable\) \{(.*?)\n *}", self.helpers_text, re.S):
+            self.assertRegex(body, r"VirtualMachineError|ReflectionFatality\.rethrowIfFatal")
 
     def test_getAnimationScale_returns_fallback(self):
         self._assert_call_followed_by("Helpers.getAnimationScale", r"1\.0f")
@@ -80,43 +67,6 @@ class HelpersDiagnosticsContractTest(unittest.TestCase):
 
     def test_getAppName_activity_returns_fallback(self):
         self._assert_call_followed_by("Helpers.getAppName.activity", r"null")
-
-    def test_getAppIcon_application_returns_fallback(self):
-        self._assert_call_followed_by("Helpers.getAppIcon.application", r"null")
-
-    def test_getAppIcon_activity_returns_fallback(self):
-        self._assert_call_followed_by("Helpers.getAppIcon.activity", r"null")
-
-    def test_copyFile_returns_fallback(self):
-        self._assert_call_followed_by("Helpers.copyFile", r"false")
-
-    def test_app_list_item_catches_no_return(self):
-        for op in (
-            "Helpers.getInstalledApps.item",
-            "Helpers.getLaunchableApps.item",
-            "Helpers.getShareApps.item",
-            "Helpers.getOpenWithApps.item",
-        ):
-            with self.subTest(operation=op):
-                body = self._extract_catch_body_after_call(op)
-                self.assertIsNotNone(body, f"could not find catch for {op}")
-                self.assertNotIn("return", body, f"catch for {op} must not return")
-
-    def test_parsePrefXml_loop_continues(self):
-        op = "Helpers.parsePrefXml.item"
-        body = self._extract_catch_body_after_call(op)
-        self.assertIsNotNone(body, f"could not find catch for {op}")
-        self.assertNotIn("return", body)
-        self.assertNotIn("break", body)
-
-        # Ensure the catch block is followed by the next XML event read.
-        call_match = re.search(
-            rf'SettingsDiagnostics\.failure\("{re.escape(op)}",\s*\w+\)',
-            self.helpers_text,
-        )
-        self.assertIsNotNone(call_match)
-        after = self.helpers_text[call_match.end(): call_match.end() + 200]
-        self.assertIn("eventType = xml.next()", after)
 
     def test_no_system_out_or_err(self):
         self.assertIsNone(re.search(r"\bSystem\.(?:out|err)\b", self.helpers_text))

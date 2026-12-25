@@ -2,7 +2,6 @@ package tv.withaibuild.customiuizer.mods
 
 import android.app.Notification
 import android.app.WallpaperManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,18 +15,15 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.FileObserver
 import android.os.Handler
 import android.os.PowerManager
-import android.provider.MediaStore
 import android.provider.Settings
 import android.text.SpannableString
 import android.view.Gravity
 import android.widget.FrameLayout
-import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.text.style.AbsoluteSizeSpan
@@ -61,7 +57,6 @@ import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
@@ -362,88 +357,6 @@ object SystemAudioAndVisualAndMoreHooks {
     }
 
     @JvmStatic
-    fun ScreenshotConfigHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("android.content.ContentResolver", lpparam.classLoader, "update", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                if (param.args.size != 4) return
-                val contentValues = param.args[1] as? ContentValues ?: return
-                var displayName = contentValues.getAsString("_display_name")
-                if (displayName != null && displayName.contains("Screenshot")) {
-                    val format = MainModule.mPrefs.getStringAsInt("system_screenshot_format", 2)
-                    val ext = if (format <= 2) ".jpg" else if (format == 3) ".png" else ".webp"
-                    displayName = displayName.replace(".png", "").replace(".jpg", "").replace(".webp", "") + ext
-                    contentValues.put("_display_name", displayName)
-                }
-            }
-        })
-
-        ModuleHelper.findAndHookMethod("android.content.ContentResolver", lpparam.classLoader, "insert", Uri::class.java, ContentValues::class.java, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val imgUri = param.args[0] as? Uri ?: return
-                val contentValues = param.args[1] as? ContentValues ?: return
-                val displayName = contentValues.getAsString("_display_name")
-                if (MediaStore.Images.Media.EXTERNAL_CONTENT_URI == imgUri && displayName != null && displayName.contains("Screenshot")) {
-                    val folder = MainModule.mPrefs.getStringAsInt("system_screenshot_path", 1)
-                    val dir = MainModule.mPrefs.getString("system_screenshot_mypath", "")
-                    val format = MainModule.mPrefs.getStringAsInt("system_screenshot_format", 2)
-                    val ext = if (format <= 2) ".jpg" else if (format == 3) ".png" else ".webp"
-
-                    var mScreenshotDir: File?
-                    var newDisplayName = displayName.replace(".png", "").replace(".jpg", "").replace(".webp", "") + ext
-                    if (folder > 1) {
-                        mScreenshotDir = if (folder == 4 && !TextUtils.isEmpty(dir)) {
-                            File(dir)
-                        } else {
-                            File(Environment.getExternalStoragePublicDirectory(if (folder == 2) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DCIM), "Screenshots")
-                        }
-                        if (mScreenshotDir.exists() == false) mScreenshotDir.mkdirs()
-                        val relativePath = mScreenshotDir.path.replace(Environment.getExternalStorageDirectory().path + File.separator, "")
-                        contentValues.put("relative_path", relativePath)
-                        if (contentValues.getAsString("_data") != null) {
-                            contentValues.put("_data", mScreenshotDir.path + "/" + newDisplayName)
-                        }
-                    }
-                    contentValues.put("_display_name", newDisplayName)
-                }
-            }
-        })
-
-        val format = MainModule.mPrefs.getStringAsInt("system_screenshot_format", 2)
-        if (format > 2) {
-            ModuleHelper.findAndHookMethod("com.miui.screenshot.MiuiScreenshotApplication", lpparam.classLoader, "attachBaseContext", Context::class.java, object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mContext = param.args[0] as? Context ?: return
-                    val versionCode = mContext.packageManager.getPackageInfo(mContext.packageName, 0).longVersionCode
-                    val changeFormatHook = object : MethodHook() {
-                        override fun before(param: BeforeHookCallback) {
-                            if (param.args.size < 7) return
-                            val compress = if (format <= 2) Bitmap.CompressFormat.JPEG else if (format == 3) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.WEBP
-                            param.args[4] = compress
-                        }
-                    }
-                    when {
-                        versionCode >= 10400056 -> ModuleHelper.hookAllMethods("com.miui.screenshot.u0.f\$a", lpparam.classLoader, "a", changeFormatHook)
-                        versionCode >= 10400034 -> ModuleHelper.hookAllMethods("com.miui.screenshot.x0.e\$a", lpparam.classLoader, "a", changeFormatHook)
-                    }
-                }
-            })
-        }
-
-        ModuleHelper.hookAllMethods("android.graphics.Bitmap", lpparam.classLoader, "compress", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val quality = param.args[1] as? Int ?: return
-                if (quality != 100 || param.args[2] is ByteArrayOutputStream) return
-                val format = MainModule.mPrefs.getStringAsInt("system_screenshot_format", 2)
-                var newQuality = MainModule.mPrefs.getInt("system_screenshot_quality", 100)
-                if (format == 3) newQuality = 100
-                val compress = if (format <= 2) Bitmap.CompressFormat.JPEG else if (format == 3) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.WEBP
-                param.args[0] = compress
-                param.args[1] = newQuality
-            }
-        })
-    }
-
-    @JvmStatic
     fun ToastTimeHook(lpparam: SystemServerStartingParam) {
         val serviceClass = "com.android.server.notification.NotificationManagerService"
         val windowClass = "com.android.server.wm.DisplayPolicy"
@@ -550,21 +463,20 @@ object SystemAudioAndVisualAndMoreHooks {
     fun InactiveBrightnessSliderHook(lpparam: PackageReadyParam) {
         val hook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val opt = MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)
-                if (opt == 2) {
-                    val mSlider = XposedHelpers.getObjectField(param.thisObject, "mSlider") as? SeekBar ?: return
-                    mSlider.setOnTouchListener { _, _ -> ModuleHelper.guarded(true) { true } }
-                } else if (opt == 3) {
-                    try {
-                        val sliderView = param.thisObject as? View ?: return
-                        val lp = sliderView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                if (param.throwable != null) return
+                when (MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)) {
+                    2 -> {
+                        // ToggleSeekBar re-enables itself on touch. Consume touches without invoking a click.
+                        val slider = XposedHelpers.getObjectField(param.thisObject, "mSlider") as? SeekBar ?: return
+                        slider.setOnTouchListener { _, _ -> true }
+                    }
+                    3 -> {
+                        val view = param.thisObject as? View ?: return
+                        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
                         lp.height = 0
-                        lp.topMargin = Math.round(2 * sliderView.resources.displayMetrics.density)
+                        lp.topMargin = Math.round(2 * view.resources.displayMetrics.density)
                         lp.bottomMargin = 0
-                        sliderView.layoutParams = lp
-                    } catch (t: Throwable) {
-                        if (t is OutOfMemoryError) throw t
-                        XposedHelpers.log(t)
+                        view.layoutParams = lp
                     }
                 }
             }
@@ -791,7 +703,7 @@ object SystemAudioAndVisualAndMoreHooks {
                 if (oldPanel === mNotificationPanel) return
 
                 if (isShowing != null) {
-                    val keyguard = keyguardController?.get(param.thisObject)
+                    val keyguard = keyguardController.get(param.thisObject)
                     if (keyguard != null) isKeyguardShowing = isShowing.invoke(keyguard) as Boolean
                 }
                 isNotificationPanelExpanded = panelExpanded.getBoolean(param.thisObject)

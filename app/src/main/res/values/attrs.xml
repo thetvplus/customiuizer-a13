@@ -1,43 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+	<attr name="searchKeywords" format="reference" />
 	<attr name="dynamic" format="boolean" />
+
 	<attr name="indentLevel" format="integer" />
 
-	<declare-styleable name="PreferenceCategoryEx">
-		<attr name="dynamic" />
-		<attr name="empty" format="boolean" />
-		<attr name="state" format="integer"/>
-	</declare-styleable>
-
-	<declare-styleable name="PreferenceEx">
+	<declare-styleable name="SettingsRow">
 		<attr name="dynamic" />
 		<attr name="indentLevel" />
-		<attr name="longClickable" format="boolean" />
-		<attr name="warning" format="boolean" />
-		<attr name="notice" format="boolean" />
 		<attr name="countAsSummary" format="boolean" />
-		<attr name="customSummary" format="boolean" />
-	</declare-styleable>
-
-	<declare-styleable name="CheckBoxPreferenceEx">
-		<attr name="dynamic" />
-		<attr name="indentLevel" />
-	</declare-styleable>
-
-	<declare-styleable name="ListPreferenceEx">
-		<attr name="dynamic" />
-		<attr name="indentLevel" />
 		<attr name="valueAsSummary" format="boolean" />
-	</declare-styleable>
-
-	<declare-styleable name="DropDownPreferenceEx">
-		<attr name="dynamic" />
-		<attr name="indentLevel" />
-	</declare-styleable>
-
-	<declare-styleable name="SpinnerEx">
-		<attr name="entryValues" format="reference" />
+		<attr name="warning" format="boolean" />
 	</declare-styleable>
 
 	<declare-styleable name="SeekBarPreference">
@@ -54,7 +28,5 @@
 		<attr name="dynamic" />
 		<attr name="indentLevel" />
 	</declare-styleable>
-
-	<attr name="preferenceSecondaryTextColor" format="reference|color" />
 
 </resources>

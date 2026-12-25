@@ -17,7 +17,6 @@ import tv.withaibuild.customiuizer.utils.XposedServiceManager
 class MainApplication : Application() {
 
     override fun attachBaseContext(base: Context) {
-        Helpers.withinAppContext = true
         val sp: SharedPreferences = AppHelper.getSharedPrefs(base, false)
         AppHelper.appPrefs = sp
         super.attachBaseContext(base)

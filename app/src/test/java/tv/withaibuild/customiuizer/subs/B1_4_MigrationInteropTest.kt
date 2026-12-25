@@ -5,6 +5,8 @@ import tv.withaibuild.customiuizer.SubFragment
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [33], application = android.app.Application::class)
 class B1_4_MigrationInteropTest {
 
     @Test
@@ -34,11 +36,11 @@ class B1_4_MigrationInteropTest {
         )
         assertNotNull(onCreate)
 
-        val onActivityCreated = clazz.getDeclaredMethod(
-            "onActivityCreated",
+        val onViewCreated = clazz.getDeclaredMethod(
+            "onViewCreated", android.view.View::class.java,
             android.os.Bundle::class.java
         )
-        assertNotNull(onActivityCreated)
+        assertNotNull(onViewCreated)
 
         val onActivityResult = clazz.getDeclaredMethod(
             "onActivityResult",

@@ -24,10 +24,12 @@ class R8AuditTest(unittest.TestCase):
     def test_build_types_differ_by_variant(self):
         text = (APP / "build.gradle.kts").read_text(encoding="utf-8")
         types = _parse_build_types(text)
-        self.assertIn("debug", types)
-        self.assertIn("release", types)
+        self.assertEqual({"debug", "develop", "release"}, set(types))
         self.assertFalse(types["debug"]["minify"])
+        self.assertTrue(types["debug"]["debuggable"])
+        self.assertEqual(types["develop"], types["release"])
         self.assertTrue(types["release"]["minify"])
+        self.assertTrue(types["release"]["shrink"])
 
     def test_dependencies_include_commons_lang3(self):
         text = (APP / "build.gradle.kts").read_text(encoding="utf-8")

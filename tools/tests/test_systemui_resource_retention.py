@@ -17,6 +17,13 @@ class SystemUiResourceRetentionTest(unittest.TestCase):
             for path in directory.glob("statusbar_signal_*")
             if path.is_file()
         }
+        # A resource alias is usable only if it points at an actual bundled asset.
+        aliases = ET.parse(RES / "values/drawables.xml").getroot()
+        drawables.update({
+            f"@drawable/{item.attrib['name']}"
+            for item in aliases.findall("item[@type='drawable']")
+            if item.text in drawables
+        })
         # SystemUI uses the same levels and color modes for both rows.
         expected = {
             f"@drawable/statusbar_signal_{row}_{level}{color}{style}"

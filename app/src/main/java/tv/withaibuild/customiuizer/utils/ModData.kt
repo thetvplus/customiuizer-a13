@@ -2,28 +2,33 @@ package tv.withaibuild.customiuizer.utils
 
 import java.util.Locale
 
-class ModData {
+internal class ModData(
+    val key: String,
+    val title: String,
+    val breadcrumbs: String,
+    val category: String,
+    val sub: String?,
+    val pageResId: Int = 0,
+    val pageTitle: String? = null,
+    keywords: String = "",
+) {
+    private val titleSearchKey = title.lowercase(Locale.ROOT)
+    val searchText = normalizeSearchText(if (keywords.isEmpty()) "$title $breadcrumbs" else "$title $breadcrumbs $keywords")
+    private val breadcrumbsSortKey = breadcrumbs.lowercase(Locale.ROOT)
 
-    enum class ModCat {
-        pref_key_system,
-        pref_key_launcher,
-        pref_key_controls,
-        pref_key_various
+    companion object {
+        val displayOrder = compareBy<ModData> { it.breadcrumbsSortKey }.thenBy { it.titleSearchKey }
     }
+}
 
-    @JvmField var title: String? = null
-    @JvmField var breadcrumbs: String? = null
-    @JvmField var key: String? = null
-    @JvmField var cat: ModCat? = null
-    @JvmField var sub: String? = null
-    @JvmField var order: Int = 0
-    @JvmField var pageResId: Int = 0
-    @JvmField var pageTitle: String? = null
-    @JvmField var titleSearchKey: String = ""
-    @JvmField var breadcrumbsSortKey: String = ""
-
-    fun prepareSearchKeys() {
-        titleSearchKey = title.orEmpty().lowercase(Locale.ROOT)
-        breadcrumbsSortKey = breadcrumbs.orEmpty().lowercase(Locale.ROOT)
+internal fun List<ModData>.matching(terms: List<String>): List<ModData> {
+    if (terms.isEmpty()) return emptyList()
+    if (terms.singleOrNull() == Helpers.NEW_MODS_SEARCH_QUERY) return filter {
+        when (it.key) {
+            "pref_key_system_statusbar_duo", "pref_key_system_volume_ios",
+            "pref_key_system_recents_ios18_deck", "pref_key_launcher_dock_background" -> true
+            else -> false
+        }
     }
+    return filter { mod -> terms.all { it in mod.searchText } }
 }

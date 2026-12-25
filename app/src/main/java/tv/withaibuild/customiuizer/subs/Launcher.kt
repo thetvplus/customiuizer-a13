@@ -1,10 +1,8 @@
 package tv.withaibuild.customiuizer.subs
 
 import android.os.Bundle
-import android.widget.SeekBar
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.Preference
-import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.prefs.SeekBarPreference
 import tv.withaibuild.customiuizer.utils.AppHelper
@@ -15,8 +13,7 @@ class Launcher : SubFragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (sub == "pref_key_launcher_cat_gestures") {
-            toolbarMenu = true
-            activeMenus = LauncherGestureRestartScope.RESTART_MENU
+            activeMenus = "launcher"
         }
     }
 
@@ -26,8 +23,8 @@ class Launcher : SubFragment() {
     }
 
     @Suppress("DEPRECATION")
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
+    override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
 
         val onPrivacyAppClick = Preference.OnPreferenceClickListener {
             val act = activity as? AppCompatActivity ?: return@OnPreferenceClickListener false
@@ -50,22 +47,13 @@ class Launcher : SubFragment() {
 
         when (sub) {
             "pref_key_launcher_cat_folders" -> {
-                val folderCols = findPreference<SeekBarPreference>("pref_key_launcher_folder_cols")
-                findPreference<Preference>("pref_key_launcher_folderwidth")?.isEnabled =
-                    AppHelper.getIntOfAppPrefs("pref_key_launcher_folder_cols", 1) > 1
-                findPreference<Preference>("pref_key_launcher_folderspace")?.isEnabled =
-                    AppHelper.getIntOfAppPrefs("pref_key_launcher_folder_cols", 1) > 3
-
-                folderCols?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {}
-                    override fun onStartTrackingTouch(seekBar: SeekBar) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar) {
-                        findPreference<Preference>("pref_key_launcher_folderwidth")?.isEnabled =
-                            seekBar.progress > 0
-                        findPreference<Preference>("pref_key_launcher_folderspace")?.isEnabled =
-                            seekBar.progress > 2
-                    }
-                })
+                val columns = findPreference<SeekBarPreference>("pref_key_launcher_folder_cols") ?: return
+                fun applyColumns(count: Int) {
+                    findPreference<Preference>("pref_key_launcher_folderwidth")?.isEnabled = count > 1
+                    findPreference<Preference>("pref_key_launcher_folderspace")?.isEnabled = count > 3
+                }
+                applyColumns(columns.getValue())
+                columns.setOnValueChangeListener(commit = ::applyColumns)
             }
             "pref_key_launcher_cat_gestures" -> {
                 findPreference<Preference>("pref_key_launcher_swipedown")?.onPreferenceClickListener = openLauncherActions

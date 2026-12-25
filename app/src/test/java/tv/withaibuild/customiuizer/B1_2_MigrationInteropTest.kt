@@ -5,6 +5,8 @@ import tv.withaibuild.customiuizer.subs.ShortcutSelector
 import org.junit.Assert.*
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [33], application = android.app.Application::class)
 class B1_2_MigrationInteropTest {
 
     @Test
@@ -33,12 +35,6 @@ class B1_2_MigrationInteropTest {
         assertTrue(java.lang.reflect.Modifier.isPublic(constructor.modifiers))
         val instance = constructor.newInstance()
         assertNotNull(instance)
-
-        val onActivityCreated = clazz.getDeclaredMethod(
-            "onActivityCreated",
-            android.os.Bundle::class.java
-        )
-        assertNotNull(onActivityCreated)
 
         val onActivityResult = clazz.getDeclaredMethod(
             "onActivityResult",

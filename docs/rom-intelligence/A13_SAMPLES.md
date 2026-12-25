@@ -10,7 +10,21 @@
 veux 的 SystemUI `classes2.dex` / `classes3.dex`、Settings DEX、framework 部分 DEX 校验失败，
 已排除受影响条目。DexSQL 仍可能返回这些条目的定义，命中只作线索，零行结果保持未知。
 Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作完整原厂包或资源证据。
+
+按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入的 DEX 头不能单独证明完整性。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
+
+## 外观与截图的宿主入口
+
+以下为 xaga `V14.0.7.0.TLOCNXM` 的静态结果。SystemUI 的三个 DEX 通过目录校验。另用 Android SDK `apksigner verify --verbose --print-certs` 逐包核对四个 APK 的 v3 签名和同一[签名证书](../A13_PARITY.md#a14-功能的-a13-合同)，再直接查询已签名文件。Home、音量插件和截图的 DEX 头异常仍由目录工具拒绝。不能据此推断其他版本行为。
+
+| 宿主与查询 | 核对位置及结果 |
+| --- | --- |
+| [SystemUI](../../tools/dexsql/duo_statusbar_contract.sql) | `classes2.dex` 中 `BluetoothControllerImpl.onActiveDeviceChanged(CachedBluetoothDevice, int)` 调用 `updateActive()` 写入 `mIsActive`。`updateConnected()` 写入连接状态并调用 `updateAudioProfile()`。有线耳机由 `MiuiPhoneStatusBarPolicy.updateHeadsetPlug(Intent)` 独立更新。 |
+| [状态栏手势](../../tools/dexsql/maintenance_targets.sql) | `CentralSurfacesImpl.onTouchEvent` 和插件 `handleMotionEvent` 分别管理触摸。`ToggleSeekBar.onTouchEvent` 会自行启用滑杆，禁止触摸时需拦截输入。`classes.dex` 中 `MiuiBrightnessController.setBrightness(F)` 只预览，`lambda$onChanged$0` 从同一 `mDisplayId` 读取亮度，松手时调用 `DisplayManager.setBrightness(IF)` 或传 `NaN` 清除预览。[上游手势](https://github.com/MonwF/customiuizer/blob/421c16a0a6f2df759fb8078cfcb1dee456cbbe46/app/src/main/java/name/monwf/customiuizer/mods/SystemUI.java#L2914-L2949)同样在松手时提交。 |
+| [音量插件](../../tools/dexsql/ios_volume_style_contract.sql) | `PluginManagerImpl.onReceive` 调用 `PluginInstance.clearClassLoader(String)`。`Factory.getClassLoader(ApplicationInfo, ClassLoader)` 返回的插件加载器可替换。`MiuiVolumeDialogImpl.updateColumnH(VolumeColumn)` 更新滑杆和展开态。 |
+| [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表，`TaskStackView.isTouchPointInView` 处理忽略项和位移。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
+| [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法调用 `Bitmap.compress`，质量为 100。以位图身份和同步保存范围限定修改。 |
 
 ## 修复依据
 
@@ -54,7 +68,7 @@ A13 在控制器处复制两个状态，使用私有的可变列表。双排等�
 
 **扩展电源菜单（#14）**。r13.14.1 资源表缺少过去存在的 `raw/extended_power_menu`。报告日志出现资源 ID 0 和原生电源菜单。xaga `MiuiSystemUI.apk!classes.dex` 的 `MiuiGlobalActions` 构造函数调用 `Lcom/miui/maml/util/ZipResourceLoader;-><init>(Ljava/lang/String;)V`，后者定义在 `classes2.dex`。`Lcom/android/systemui/plugins/PluginEnablerImpl;->isEnabled(Landroid/content/ComponentName;)Z` 定义在 `classes.dex`。veux 的有效 `classes.dex` 可确认这两个入口声明，调用和 ClassLoader 待验证。`ExtendedPowerMenuHook` 使用直接资源引用和完整文件检查，SystemUI 重建后的原生菜单交接仍待确认。
 
-**安全中心（#14）**。两份样本的 `classes2.dex` 均定义 `Lcom/miui/appmanager/ApplicationsDetailsActivity;->initView()V`、`Lcom/miui/appmanager/ApplicationsDetailsActivity;->onClick(Landroid/view/View;)V`，供默认打开方式 Hook 绑定。应用详情使用 Intent 的 `package_name`，禁用菜单依照 `miui.intent.extra.USER_ID` 保留原生跨用户操作。`Lcom/miui/powercenter/BatteryFragment$d;->handleMessage(Landroid/os/Message;)V` 定义在 xaga `classes2.dex`、veux `classes3.dex`，调用原生 `Landroid/os/Handler;->handleMessage(Landroid/os/Message;)V`，A13 温度 Hook 按弱所有者更新。报告的 11.1.6 的成员、类加载及菜单行为待对应 APK 或日志验证。
+**安全中心（#14）**。两份样本的 `classes2.dex` 均定义 `Lcom/miui/appmanager/ApplicationsDetailsActivity;->initView()V`、`Lcom/miui/appmanager/ApplicationsDetailsActivity;->onClick(Landroid/view/View;)V`，供默认打开方式 Hook 绑定。应用详情使用 Intent 的 `package_name`，禁用菜单依照 `miui.intent.extra.USER_ID` 保留原生跨用户操作。`Lcom/miui/powercenter/BatteryFragment$d;->handleMessage(Landroid/os/Message;)V` 定义在 xaga `classes2.dex`、veux `classes3.dex`，调用原生 `Landroid/os/Handler;->handleMessage(Landroid/os/Message;)V`，xaga 的处理方法读取同类的 `a:WeakReference`。温度 Hook 只认本类声明的 `handleMessage(Message)` 和唯一弱引用，回调再次核对片段类型，缺少数字控件时保留原位置显示。报告的 11.1.6 的成员、类加载及菜单行为待对应 APK 或日志验证。
 
 应用信息页在 xaga 8.0.4、veux 8.9.4 的 `classes2.dex` 中都由
 `Lcom/miui/appmanager/fragment/AMAppInformationFragment;->onCreatePreferences(Landroid/os/Bundle;Ljava/lang/String;)V`

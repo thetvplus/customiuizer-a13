@@ -22,6 +22,14 @@ class SystemUiGateTest {
         assertFalse(SystemUiInstaller.hasAnySystemUiStartupFeature(PrefMap()))
     }
 
+    @Test fun volumeAndDuoEachStartSystemUiWithoutLauncherSupport() {
+        for (key in listOf("system_volume_ios", "system_statusbar_duo")) {
+            val prefs = prefsWith("pref_key_$key" to true)
+            assertTrue(key, SystemUiInstaller.hasAnySystemUiStartupFeature(prefs))
+            assertFalse(key, LauncherInstaller.hasAnyLauncherStartupFeature(prefs))
+        }
+    }
+
     @Test
     fun launcherSwipeDownAction_isNotSystemUi() {
         val prefs = prefsWith("launcher_swipedown_action" to 2)

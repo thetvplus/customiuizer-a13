@@ -10,7 +10,6 @@ FILES = {
     "Credentials": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "Credentials.kt",
     "XposedServiceManager": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "XposedServiceManager.kt",
     "PrefsProvider": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "PrefsProvider.kt",
-    "SubFragmentWithSearch": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "SubFragmentWithSearch.kt",
     "System": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "subs" / "System.kt",
 }
 SETTINGS_DIAGNOSTICS = (
@@ -64,13 +63,12 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn(name, self.sd_text)
 
-    def test_all_six_operations_present_and_unique(self):
+    def test_all_operations_present_and_unique(self):
         operations = [
             "AboutFragment.bindVersionText",
             "Credentials.initializeCredentialFlow",
             "XposedServiceManager.registerService",
             "PrefsProvider.openTestAsset",
-            "SubFragmentWithSearch.styleSearchView",
             "System.writeQqsCount",
         ]
         for op in operations:
@@ -81,8 +79,7 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
         all_found = []
         for text in self.texts.values():
             all_found.extend(re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', text))
-        self.assertEqual(6, len(all_found))
-        self.assertEqual(6, len(set(all_found)), "operation names must be unique")
+        self.assertCountEqual(operations, all_found)
 
     def test_all_catch_blocks_have_full_fatal_guard(self):
         operations = [
@@ -90,13 +87,15 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
             "Credentials.initializeCredentialFlow",
             "XposedServiceManager.registerService",
             "PrefsProvider.openTestAsset",
-            "SubFragmentWithSearch.styleSearchView",
             "System.writeQqsCount",
         ]
         for op in operations:
             with self.subTest(operation=op):
                 body = self._extract_catch_body_after_call(op)
                 self.assertIsNotNone(body, f"could not find catch body for {op}")
+                if op == "AboutFragment.bindVersionText":
+                    self.assertIn("catch (e: Exception)", self.texts["AboutFragment"])
+                    continue
                 if op == "XposedServiceManager.registerService":
                     self.assertIn("RuntimeFatality.throwIfFatal(t)", body)
                     continue
@@ -107,17 +106,8 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
 
     def test_about_fragment_version_text(self):
         text = self.texts["AboutFragment"]
-        try_body = self._extract_try_body_before_call("AboutFragment.bindVersionText")
-        self.assertIsNotNone(try_body)
-        self.assertIn("BuildConfig.VERSION_NAME", try_body)
-        self.assertIn("BuildConfig.BUILD_TIME", try_body)
-        self.assertIn('"yy.MM.dd"', try_body)
-        self.assertIn('"-test"', try_body)
-        self.assertIn("R.id.about_version", try_body)
-
-        catch_body = self._extract_catch_body_after_call("AboutFragment.bindVersionText")
-        self.assertIsNotNone(catch_body)
-        self.assertNotIn("AlertDialog", catch_body)
+        self.assertIn("getString(R.string.about_version, versionName)", text)
+        self.assertIn("BuildConfig.VERSION_NAME", self._extract_catch_body_after_call("AboutFragment.bindVersionText"))
 
     def test_credentials_outer_catch_only(self):
         text = self.texts["Credentials"]
@@ -178,19 +168,6 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
         # The final method-level return null still exists.
         self.assertIn("return null", text)
 
-    def test_sub_fragment_style_search_view_no_return(self):
-        text = self.texts["SubFragmentWithSearch"]
-        catch_body = self._extract_catch_body_after_call("SubFragmentWithSearch.styleSearchView")
-        self.assertIsNotNone(catch_body)
-        self.assertNotIn("return", catch_body)
-
-    def test_sub_fragment_search_ui_preserved(self):
-        text = self.texts["SubFragmentWithSearch"]
-        self.assertIn("setSaveFromParentEnabled(false)", text)
-        self.assertIn("addTextChangedListener", text)
-        self.assertIn("ListView", text)
-        self.assertIn("filter", text)
-
     def test_system_write_qqs_count(self):
         text = self.texts["System"]
         try_body = self._extract_try_body_before_call("System.writeQqsCount")
@@ -199,7 +176,7 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("Settings.Secure.putInt", try_body)
 
         # The surrounding logic must be preserved.
-        self.assertIn("fromUser", text)
+        self.assertIn("preview = { progress ->", text)
         self.assertIn("value = 5", text)
 
         catch_body = self._extract_catch_body_after_call("System.writeQqsCount")

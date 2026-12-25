@@ -8,5 +8,5 @@ fi
 
 sdkmanager --channel=0 --install \
   "platform-tools" \
-  "build-tools;36.0.0" \
-  "platforms;android-37.0"
+  "build-tools;37.0.0" \
+  "platforms;android-37.2"

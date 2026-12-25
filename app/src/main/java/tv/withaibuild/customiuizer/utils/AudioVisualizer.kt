@@ -35,11 +35,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-internal fun audioVisualizerBandBinLimits(bands: FloatArray, fftSize: Int): IntArray {
+internal fun computeBandBinLimits(bands: FloatArray, fftSize: Int, samplingRate: Int, limits: IntArray) {
+    // Visualizer reports milli-Hz. The first FFT pair contains DC and Nyquist.
+    val hz = if (samplingRate > 0) samplingRate / 1000f else 44_100f
     val half = fftSize / 2
-    return IntArray(bands.size) { band ->
-        ((bands[band] * half / 22050f).toInt() + 1)
-            .coerceIn(1, half.coerceAtLeast(1))
+    for (band in bands.indices) {
+        limits[band] = ((bands[band] * fftSize / hz).toInt() + 1).coerceIn(1, half)
     }
 }
 
@@ -129,7 +130,6 @@ class AudioVisualizer @JvmOverloads constructor(
         }
     }
 
-    private val mBandsNum = 31
     private val maxDp = 280
 
     private val mBands = floatArrayOf(
@@ -138,6 +138,7 @@ class AudioVisualizer @JvmOverloads constructor(
         7700f, 9500f, 10500f, 12000f, 16000f
     )
 
+    private val mBandsNum = mBands.size
     private var mHeight = 0
     private var mWidth = 0
     private var maxDb = 50f
@@ -150,9 +151,7 @@ class AudioVisualizer @JvmOverloads constructor(
     private var mVisualizerColorAnimator: ObjectAnimator? = null
     private var mVisualizerGlowColorAnimator: ObjectAnimator? = null
 
-    private val mFFTPoints: FloatArray
-    private var mFftSize = 0
-    private val mBandBinLimits = IntArray(mBandsNum) { Int.MAX_VALUE }
+    private val mFFTPoints = FloatArray(mBandsNum * 4)
     private val mBandStarts = FloatArray(mBandsNum) { Float.MAX_VALUE }
     private val mBandTargets = FloatArray(mBandsNum) { Float.MAX_VALUE }
     private val mPendingTargets = FloatArray(mBandsNum) { Float.MAX_VALUE }
@@ -250,17 +249,18 @@ class AudioVisualizer @JvmOverloads constructor(
         val duration = animDur.coerceAtLeast(1)
         val elapsedMs = (frameTimeNanos - mFrameStartTime) / 1_000_000f
         val fraction = (elapsedMs / duration).coerceIn(0f, 1f)
+        val finished = fraction >= 1f
+        val rising = decel.getInterpolation(fraction)
+        val falling = accel.getInterpolation(fraction)
         var changed = false
+        var moving = false
         for (band in 0 until mBandsNum) {
             val start = mBandStarts[band]
             val target = mBandTargets[band]
-            if (start == Float.MAX_VALUE || target == Float.MAX_VALUE) continue
-            val interpolated = if (target < start) {
-                decel.getInterpolation(fraction)
-            } else {
-                accel.getInterpolation(fraction)
-            }
-            val value = start + (target - start) * interpolated
+            if (start == target || start == Float.MAX_VALUE || target == Float.MAX_VALUE) continue
+            val interpolation = if (target < start) rising else falling
+            val value = if (finished) target else start + (target - start) * interpolation
+            if (value != target) moving = true
             val point = band * 4 + 3
             if (mFFTPoints[point] != value) {
                 mFFTPoints[point] = value
@@ -269,8 +269,9 @@ class AudioVisualizer @JvmOverloads constructor(
         }
         if (changed) postInvalidateOnAnimation()
 
+        // Publish idle before checking the capture thread's pending flag to avoid losing the last update.
         mFrameCallbackScheduled = false
-        if (mNewDataPending || fraction < 1f) startFrameScheduler()
+        if (moving || mNewDataPending) startFrameScheduler()
     }
 
     private fun applyNewData(frameTimeNanos: Long) {
@@ -320,16 +321,19 @@ class AudioVisualizer @JvmOverloads constructor(
                     updateRainbowColors()
                 }
                 "pref_key_system_visualizer_color" -> {
-                    colorMode = ColorMode.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)]
+                    val mode = ColorMode.entries.getOrNull(MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)) ?: return@PreferenceObserver
+                    if (mode == colorMode) return@PreferenceObserver
+                    colorMode = mode
+                    scheduleRandomColor()
                     updateBarStyle()
                     updateColorMode()
                 }
                 "pref_key_system_visualizer_style" -> {
-                    barStyle = BarStyle.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)]
+                    barStyle = BarStyle.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)) { BarStyle.entries[1] }
                     updateBarStyle()
                 }
                 "pref_key_system_visualizer_render" -> {
-                    renderType = RenderType.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)]
+                    renderType = RenderType.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)) { RenderType.entries[0] }
                     updateBarStyle()
                 }
                 "pref_key_system_visualizer_glowlevel" -> {
@@ -338,12 +342,13 @@ class AudioVisualizer @JvmOverloads constructor(
                 }
                 "pref_key_system_visualizer_colorval" -> {
                     customColor = MainModule.mPrefs.getInt("system_visualizer_colorval", Color.WHITE)
-                    setColor(customColor)
+                    if (colorMode == ColorMode.STATIC) setColor(customColor)
                 }
                 "pref_key_system_visualizer_dyntime" -> {
-                    randomizeInterval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10) * 1000
-                    mHandler.removeCallbacks(randomizeColor)
-                    mHandler.post(randomizeColor)
+                    val interval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10).coerceIn(3, 60) * 1000
+                    if (interval == randomizeInterval) return@PreferenceObserver
+                    randomizeInterval = interval
+                    if (colorMode == ColorMode.DYNAMIC) scheduleRandomColor()
                 }
                 "pref_key_system_visualizer_drawer" -> {
                     showInDrawer = MainModule.mPrefs.getBoolean("system_visualizer_drawer", false)
@@ -378,7 +383,6 @@ class AudioVisualizer @JvmOverloads constructor(
         }
 
         animDur = MainModule.mPrefs.getInt("system_visualizer_animdur", 65)
-        mFFTPoints = FloatArray(128)
         mRainbow = IntArray(mBandsNum)
         mRainbowVertical = IntArray(mBandsNum)
         mPositions = FloatArray(mBandsNum)
@@ -391,56 +395,51 @@ class AudioVisualizer @JvmOverloads constructor(
 
         showOnCustom = MainModule.mPrefs.getBoolean("system_visualizer_custom")
         transparency = Math.round(255f - 255f * MainModule.mPrefs.getInt("system_visualizer_transp", 40) / 100f)
-        colorMode = ColorMode.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)]
-        barStyle = BarStyle.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)]
-        renderType = RenderType.values()[MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)]
+        colorMode = ColorMode.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_color", 1)) { ColorMode.entries[1] }
+        barStyle = BarStyle.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_style", 1)) { BarStyle.entries[1] }
+        renderType = RenderType.entries.getOrElse(MainModule.mPrefs.getStringAsInt("system_visualizer_render", 0)) { RenderType.entries[0] }
         glowLevel = MainModule.mPrefs.getInt("system_visualizer_glowlevel", 50)
         customColor = MainModule.mPrefs.getInt("system_visualizer_colorval", Color.WHITE)
-        randomizeInterval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10) * 1000
+        randomizeInterval = MainModule.mPrefs.getInt("system_visualizer_dyntime", 10).coerceIn(3, 60) * 1000
         showInDrawer = MainModule.mPrefs.getBoolean("system_visualizer_drawer")
         showWithControllerOnly = MainModule.mPrefs.getBoolean("system_visualizer_controller")
 
         mHandler = Handler(context.mainLooper)
 
         mVisualizerListener = object : Visualizer.OnDataCaptureListener {
-            private var real: Byte = 0
-            private var imaginary: Byte = 0
-            private var dbValue = 0
-            private var magnitude = 0f
+            private val limits = IntArray(mBandsNum)
+            private var fftSize = 0
+            private var rate = 0
 
             override fun onWaveFormDataCapture(visualizer: Visualizer, bytes: ByteArray, samplingRate: Int) {}
 
             override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) {
                 try {
-                    if (detached || !mDisplaying) return
-                    if (mFftSize != fft.size) computeBandBinLimits(fft.size)
-
-                    val silentFrame = allZeros(fft)
-                    var band = 0
-                    var i = 1
+                    if (detached || !mDisplaying || visualizer !== mVisualizer || fft.size < 2) return
+                    if (fftSize != fft.size || rate != samplingRate) {
+                        computeBandBinLimits(mBands, fft.size, samplingRate, limits)
+                        fftSize = fft.size
+                        rate = samplingRate
+                    }
+                    val silent = allZeros(fft)
                     val maxHeight = minOf(maxDp * mDensity, mHeight / 2.0f)
-
-                    while (band < mBandsNum && i < mFftSize / 2) {
-                        magnitude = 0f
-
-                        if (!silentFrame) {
-                            while (i < mBandBinLimits[band]) {
-                                real = fft[i * 2]
-                                imaginary = fft[i * 2 + 1]
-                                magnitude = maxOf(magnitude, real * real + imaginary * imaginary + 0f)
+                    var i = 1
+                    for (band in 0 until mBandsNum) {
+                        var magnitude = 0
+                        if (!silent) {
+                            while (i < limits[band]) {
+                                val real = fft[i * 2].toInt()
+                                val imaginary = fft[i * 2 + 1].toInt()
+                                magnitude = maxOf(magnitude, real * real + imaginary * imaginary)
                                 i++
                             }
                         }
-
-                        dbValue = if (magnitude > 0) (10 * Math.log10(magnitude.toDouble())).toInt() else 0
-                        maxDb = maxOf(maxDb, dbValue.toFloat())
-                        mComputedTargets[band] =
-                            mFFTPoints[band * 4 + 1] - maxHeight * dbValue / maxDb
-                        band++
+                        val db = if (magnitude > 0) (10 * Math.log10(magnitude.toDouble())).toInt() else 0
+                        maxDb = maxOf(maxDb, db.toFloat())
+                        mComputedTargets[band] = mFFTPoints[band * 4 + 1] - maxHeight * db / maxDb
                     }
-
                     synchronized(mFrameLock) {
-                        System.arraycopy(mComputedTargets, 0, mPendingTargets, 0, band)
+                        System.arraycopy(mComputedTargets, 0, mPendingTargets, 0, mBandsNum)
                         mNewDataPending = true
                     }
                     requestFrameScheduler()
@@ -453,13 +452,10 @@ class AudioVisualizer @JvmOverloads constructor(
             }
         }
 
-        computeBandBinLimits(Visualizer.getCaptureSizeRange()[1])
-
         randomizeColor = Runnable {
             ModuleHelper.guarded("AudioVisualizer.randomizeColor") {
                 if (colorMode == ColorMode.DYNAMIC && !detached && mDisplaying) {
                     setColor(getRandomColor())
-                    mHandler.removeCallbacks(this@AudioVisualizer.randomizeColor)
                     mHandler.postDelayed(
                         this@AudioVisualizer.randomizeColor,
                         randomizeInterval.toLong()
@@ -498,12 +494,6 @@ class AudioVisualizer @JvmOverloads constructor(
         randomColorHsv[1] = (0.5 + Math.random() * 0.5).toFloat()
         randomColorHsv[2] = (0.75 + Math.random() * 0.25).toFloat()
         return Color.HSVToColor(randomColorHsv)
-    }
-
-    private fun computeBandBinLimits(fftSize: Int) {
-        mFftSize = fftSize
-        val limits = audioVisualizerBandBinLimits(mBands, fftSize)
-        System.arraycopy(limits, 0, mBandBinLimits, 0, mBandsNum)
     }
 
     private fun updateGlowPaint() {
@@ -650,48 +640,39 @@ class AudioVisualizer @JvmOverloads constructor(
     private fun scheduleVisualizerLink() {
         val generation = ++visualizerGeneration
         visualizerExecutor.execute {
-            val candidate = createVisualizer()
-            mHandler.post {
-                ModuleHelper.guarded("AudioVisualizer.publishVisualizer") {
-                    if (
-                        candidate == null ||
-                        detached ||
-                        !mDisplaying ||
-                        !isCurrentAudioVisualizerGeneration(generation, visualizerGeneration)
-                    ) {
-                        scheduleVisualizerRelease(candidate)
-                    } else {
-                        val previous = synchronized(visualizerLock) {
-                            val current = mVisualizer
-                            mVisualizer = candidate
-                            current
-                        }
-                        if (previous !== candidate) scheduleVisualizerRelease(previous)
+            if (!isCurrentAudioVisualizerGeneration(generation, visualizerGeneration)) return@execute
+            val candidate = createVisualizer() ?: return@execute
+            val posted = mHandler.post {
+                if (detached || !mDisplaying || !isCurrentAudioVisualizerGeneration(generation, visualizerGeneration)) {
+                    scheduleVisualizerRelease(candidate)
+                } else {
+                    val previous = synchronized(visualizerLock) {
+                        val current = mVisualizer
+                        mVisualizer = candidate
+                        current
                     }
+                    scheduleVisualizerRelease(previous)
                 }
             }
+            if (!posted) releaseVisualizer(candidate)
         }
     }
 
-    private fun createVisualizer(): Visualizer? = try {
-        Visualizer(0).apply {
-            enabled = false
-            captureSize = Visualizer.getCaptureSizeRange()[1]
-            scalingMode = Visualizer.SCALING_MODE_NORMALIZED
-            setDataCaptureListener(
-                mVisualizerListener,
-                Visualizer.getMaxCaptureRate(),
-                false,
-                true
-            )
+    private fun createVisualizer(): Visualizer? = ModuleHelper.guarded<Visualizer?>("AudioVisualizer.create", null) {
+        val visualizer = Visualizer(0)
+        var enabled = false
+        try {
+            check(visualizer.setEnabled(false) == Visualizer.SUCCESS)
+            check(visualizer.setCaptureSize(Visualizer.getCaptureSizeRange()[1]) == Visualizer.SUCCESS)
+            visualizer.scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+            check(visualizer.setDataCaptureListener(mVisualizerListener, Visualizer.getMaxCaptureRate(),
+                false, true) == Visualizer.SUCCESS)
+            check(visualizer.setEnabled(true) == Visualizer.SUCCESS)
             enabled = true
+            visualizer
+        } finally {
+            if (!enabled) releaseVisualizer(visualizer)
         }
-    } catch (oom: OutOfMemoryError) {
-        throw oom
-    } catch (t: Throwable) {
-        if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-        XposedHelpers.log(t)
-        null
     }
 
     private fun detachCurrentVisualizer() {
@@ -705,25 +686,12 @@ class AudioVisualizer @JvmOverloads constructor(
     }
 
     private fun scheduleVisualizerRelease(visualizer: Visualizer?) {
-        if (visualizer == null) return
-        visualizerExecutor.execute {
-            try {
-                visualizer.enabled = false
-            } catch (oom: OutOfMemoryError) {
-                throw oom
-            } catch (t: Throwable) {
-                if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                XposedHelpers.log(t)
-            }
-            try {
-                visualizer.release()
-            } catch (oom: OutOfMemoryError) {
-                throw oom
-            } catch (t: Throwable) {
-                if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                XposedHelpers.log(t)
-            }
-        }
+        if (visualizer != null) visualizerExecutor.execute { releaseVisualizer(visualizer) }
+    }
+
+    private fun releaseVisualizer(visualizer: Visualizer) {
+        ModuleHelper.guarded("AudioVisualizer.disable") { visualizer.enabled = false }
+        ModuleHelper.guarded("AudioVisualizer.release") { visualizer.release() }
     }
 
     fun setBitmap() {
@@ -809,6 +777,13 @@ class AudioVisualizer @JvmOverloads constructor(
         } else {
             mPaint.color = mColor
             if (glowLevel > 0) mGlowPaint.color = mColor
+        }
+    }
+
+    private fun scheduleRandomColor() {
+        mHandler.removeCallbacks(randomizeColor)
+        if (mDisplaying && !detached && colorMode == ColorMode.DYNAMIC) {
+            mHandler.postDelayed(randomizeColor, randomizeInterval.toLong())
         }
     }
 
@@ -909,8 +884,7 @@ class AudioVisualizer @JvmOverloads constructor(
             if (!mDisplaying) {
                 mDisplaying = true
                 scheduleVisualizerLink()
-                mHandler.removeCallbacks(randomizeColor)
-                mHandler.postDelayed(randomizeColor, randomizeInterval.toLong())
+                scheduleRandomColor()
                 animate().alpha(1.0f).withEndAction(null).setDuration(Math.round(800 * animDur / 65f).toLong())
             }
         } else {

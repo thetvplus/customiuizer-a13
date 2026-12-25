@@ -236,18 +236,21 @@
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_nonavbar"
+			miuizer:searchKeywords="@string/settings_keywords_indicator"
 			android:title="@string/controls_nonavbar_title"
 			android:defaultValue="false"
 			android:disableDependentsState="true" />
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_nonavbar_fix_inputmethod"
+			miuizer:searchKeywords="@string/settings_keywords_keyboard"
 			android:title="@string/controls_nonavbar_fix_inputmethod_title"
 			android:summary="@string/controls_nonavbar_fix_inputmethod_summ"
 			/>
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_hidenavbar_whenscreenshot"
+			miuizer:searchKeywords="@string/settings_keywords_indicator"
 			android:defaultValue="false"
 			android:dependency="pref_key_controls_nonavbar"
 			android:title="@string/controls_hidenavbar_whenscreenshot_title"
@@ -255,6 +258,7 @@
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_imebackalticon"
+			miuizer:searchKeywords="@string/settings_keywords_keyboard"
 			android:title="@string/controls_imebackalticon_title"
 			android:summary="@string/controls_imebackalticon_summ"
 			android:defaultValue="false"
@@ -262,6 +266,7 @@
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_hide_ime_dismiss_button"
+			miuizer:searchKeywords="@string/settings_keywords_keyboard"
 			android:title="@string/controls_hide_ime_dismiss_button_title"
 			android:summary="@string/controls_hide_ime_dismiss_button_summ"
 			android:defaultValue="false" />

@@ -1,52 +1,68 @@
 package tv.withaibuild.customiuizer.subs
 
-import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
+import androidx.preference.ListPreference
 import androidx.preference.Preference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.GetPathUtils
 
-@Suppress("DEPRECATION")
 class System_ScreenshotConfig : SubFragment() {
 
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
-
-        val format = AppHelper.getStringOfAppPrefs("pref_key_system_screenshot_format", "1")
-        findPreference<Preference>("pref_key_system_screenshot_quality")?.isEnabled = format == "2" || format == "4"
-
-        findPreference<Preference>("pref_key_system_screenshot_format")?.setOnPreferenceChangeListener { _, newValue ->
-            findPreference<Preference>("pref_key_system_screenshot_quality")?.isEnabled = newValue == "2" || newValue == "4"
-            true
-        }
-
-        val path = AppHelper.getStringOfAppPrefs("pref_key_system_screenshot_path", "1")
-        val dir = AppHelper.getStringOfAppPrefs("pref_key_system_screenshot_mypath", "")
-        findPreference<Preference>("pref_key_system_screenshot_mypath")?.apply {
-            isEnabled = path == "4"
-            summary = dir
-        }
-
-        findPreference<Preference>("pref_key_system_screenshot_path")?.setOnPreferenceChangeListener { _, newValue ->
-            findPreference<Preference>("pref_key_system_screenshot_mypath")?.isEnabled = newValue == "4"
-            true
-        }
-
-        findPreference<Preference>("pref_key_system_screenshot_mypath")?.setOnPreferenceClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-            startActivityForResult(Intent.createChooser(intent, null), 0)
-            true
+    private val chooseDirectory = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val app = requireContext().applicationContext
+        lifecycleScope.launch {
+            val directory = withContext(Dispatchers.IO) {
+                try {
+                    GetPathUtils.getDirectoryPathFromUri(app, uri)?.takeIf { GetPathUtils.imageLocation(app, it) != null }
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            if (!isAdded) return@launch
+            if (directory == null) {
+                Toast.makeText(app, R.string.screenshot_directory_invalid, Toast.LENGTH_LONG).show()
+            } else {
+                AppHelper.appPrefs?.edit { putString("pref_key_system_screenshot_mypath", directory) }
+                findPreference<Preference>("pref_key_system_screenshot_mypath")?.summary = directory
+            }
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (resultCode == Activity.RESULT_OK && requestCode == 0) {
-            val dir = GetPathUtils.getDirectoryPathFromUri(requireActivity(), data?.data) ?: ""
-            findPreference<Preference>("pref_key_system_screenshot_mypath")?.summary = dir
-            AppHelper.appPrefs?.edit()?.putString("pref_key_system_screenshot_mypath", dir)?.apply()
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        super.onCreatePreferences(savedInstanceState, rootKey)
+
+        val format = findPreference<ListPreference>("pref_key_system_screenshot_format")
+        val quality = findPreference<Preference>("pref_key_system_screenshot_quality")
+        fun updateQuality(value: String?) {
+            quality?.isEnabled = value == "2" || value == "4"
         }
-        super.onActivityResult(requestCode, resultCode, data)
+        updateQuality(format?.value)
+        format?.setOnPreferenceChangeListener { _, newValue ->
+            updateQuality(newValue as? String)
+            true
+        }
+
+        val path = findPreference<ListPreference>("pref_key_system_screenshot_path")
+        val directory = findPreference<Preference>("pref_key_system_screenshot_mypath")
+        directory?.isEnabled = path?.value == "4"
+        directory?.summary = AppHelper.getStringOfAppPrefs("pref_key_system_screenshot_mypath", "")
+        path?.setOnPreferenceChangeListener { _, newValue ->
+            directory?.isEnabled = newValue == "4"
+            true
+        }
+        directory?.setOnPreferenceClickListener {
+            chooseDirectory.launch(null)
+            true
+        }
     }
 }

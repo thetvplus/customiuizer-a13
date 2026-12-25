@@ -5,7 +5,11 @@
     <string name="about_project">Project</string>
     <string name="about_repository">Source code</string>
     <string name="about_releases">Official releases</string>
-    <string name="about_support">Support on PayPal</string>
+    <string name="about_donate_title">WeChat donation code</string>
+    <string name="about_donate_summary">Scan to support development</string>
+    <string name="about_paypal_title">PayPal donation</string>
+    <string name="about_paypal_summary">Support development with PayPal</string>
+    <string name="about_donation_unavailable">Unable to load donation code</string>
     <string name="about_link_unavailable">No app is available to open this link.</string>
     <string name="about_notes">Notes</string>
     <string name="about_compatibility">Compatibility</string>
@@ -18,8 +22,6 @@
     <string name="about_dynamic">Generally, mods require soft reboot to be activated or deactivated, but those marked with ⟲ only require one soft reboot after their value was changed from default to custom one, subsequent changes are applied immediately.</string>
     <string name="about_unsupported">Mods marked with ⨯ are not supported on this device.</string>
     <string name="title_activity_main" translatable="false">@string/app_name</string>
-
-    <string name="menu_update">Update</string>
 
     <string name="mods">Mods</string>
     <string name="mods_actions">Actions</string>
@@ -133,7 +135,6 @@
         \nmm - two-digit minute(09)
         \nss - two-digit second(09)
     </string>
-    <string name="system_clock_dualrow_title">Show in dual rows</string>
     <string name="system_clock_fixedwidth_title">Fix content width to prevent horizontal jitter</string>
     <string name="system_clock_fixedwidth_summ">Adjust width when seconds is displayed</string>
     <string name="system_statusbar_clock_align_title">Horizontal alignment</string>
@@ -190,10 +191,6 @@
     <string name="system_drawer_removeshortcut_title">Hide notification shade shortcut</string>
     <string name="system_removedismiss_title">Hide clear button</string>
     <string name="system_removedismiss_summ">Remove button that clears all notifications</string>
-    <string name="system_showlux_title">Show illuminance level</string>
-    <string name="system_showlux_summ">Display ambient illuminance value in lux inside brightness slider</string>
-    <string name="system_showlux_style_title">Alternative style</string>
-    <string name="system_showlux_style_summ">Large semitransparent text</string>
     <string name="system_showpct_title">Show brightness percentage</string>
     <string name="system_showpct_summ">Display brightness level in percentages while dragging brightness slider</string>
     <string name="system_showpct_top_title">Percentages panel\'s top margin</string>
@@ -223,6 +220,7 @@
     <string name="system_screenshot_format_title">Format</string>
     <string name="system_screenshot_quality_title">Quality</string>
     <string name="system_screenshot_path_title">Save folder</string>
+    <string name="screenshot_directory_invalid">Choose a local folder under Pictures or DCIM</string>
     <string name="system_gallery_screenshots_path_title">Gallery screenshots folder</string>
     <string name="system_screenshot_overlay_title">Hide overlays on screenshots</string>
     <string name="system_screenshot_overlay_summ">Temporarily hide overlays while taking a screenshot</string>
@@ -232,8 +230,6 @@
     <string name="system_chargeanimtime_summ">How long screen should be kept on after charging animation starts</string>
     <string name="system_nolightuponcharges_title">No screen light up on charge</string>
     <string name="system_nolightuponcharges_summ">Do not turn screen on when you connect or disconnect a charger</string>
-    <string name="system_nolightuponheadset_title">No screen light up on headset connection</string>
-    <string name="system_nolightuponheadset_summ">Do not turn screen on when you connect a headset</string>
     <string name="system_lstimeout_title">Screen off timeout on lock screen</string>
     <string name="system_dimtime_title">Dim duration</string>
     <string name="system_dimtime_summ">How long screen should remain dimmed before turning off automatically (in percentage of total screen off timeout)</string>
@@ -280,14 +276,6 @@
     <string name="system_ignorecalls_summ">Prevent incoming calls from stealing audio focus when it\'s on selected apps and stop notifying them about call state changes</string>
     <string name="system_nosilentvibrate_title">No test vibration</string>
     <string name="system_nosilentvibrate_summ">Do not vibrate when switching ringer mode to silent or turning on vibration in this mode</string>
-    <string name="system_vibration_amp_title">Muffled vibration</string>
-    <string name="system_vibration_amp_summ">Reduce vibration intensity during selected hours</string>
-    <string name="system_vibration_amp_val_title">Vibration intensity</string>
-    <string name="system_vibration_amp_val_summ">Changes either duration or strength of the vibration depending on amplitude control support by device</string>
-    <string name="system_vibration_amp_ringer_title">Calls</string>
-    <string name="system_vibration_amp_notif_title">Notifications</string>
-    <string name="system_vibration_amp_other_title">Everything else</string>
-    <string name="system_vibration_amp_period_title">Time period</string>
     <string name="system_vibration_title">Block vibration</string>
     <string name="system_vibration_summ">Prevent selected apps from using vibration</string>
     <string name="system_volume">System sounds</string>
@@ -450,7 +438,6 @@
     <string name="system_lsalarm_format_title">Display format</string>
     <string name="system_lsalarm_all_title">Show all alarms</string>
     <string name="system_lsalarm_all_summ">Get next alarm time using default Android API when MIUI alarm is not set. Might produce unexpected results.</string>
-    <string name="system_mods_statusbar">Status bar and notification drawer</string>
     <string name="system_mods_statusbar_statusbar">Status bar</string>
     <string name="system_mods_statusbar_drawer">Notification drawer</string>
     <string name="system_mods_notifications">Notifications</string>
@@ -491,7 +478,6 @@
     <string name="system_applock_skip_title">Skip app lock</string>
     <string name="system_applock_skip_summ">Allow selected activities to bypass app lock</string>
     <string name="system_applock_activities">Selected activities</string>
-    <string name="system_mods_qs">Quick Settings</string>
     <string name="system_mods_cc">Control Center</string>
     <string name="system_mods_cc_new">New control center</string>
     <string name="system_mods_cc_legacy">Legacy control center</string>
@@ -704,7 +690,6 @@
     <string name="various_batteryoptimization_title">Battery optimization</string>
     <string name="various_memorystats_title">Memory statistics</string>
     <string name="various_appusagestats_title">Usage statistics</string>
-    <string name="various_aospsearch_title">Search</string>
     <string name="various_aospnotif_title">Apps &amp; notifications</string>
     <string name="various_aospnotiflog_title">Notification log</string>
     <string name="various_miuiinstaller_title">Use MIUI package installer</string>
@@ -712,11 +697,9 @@
     <string name="various_miuiinstaller_error">Required app is not installed or disabled</string>
     <string name="various_installappinfo_title">App info in installer</string>
     <string name="various_installappinfo_summ">Display info about app that is being installed</string>
-    <string name="various_installappinfo_package">Package</string>
     <string name="various_installappinfo_vername">Version name</string>
     <string name="various_installappinfo_vercode">Version code</string>
     <string name="various_installappinfo_sdk">Supported SDK</string>
-    <string name="various_installappinfo_current">current</string>
     <string name="various_installer_purify_title">Purify the package installer</string>
     <string name="various_alarmcompat_title">Alarm clock compatibility</string>
     <string name="various_alarmcompat_summ">Make selected apps display correct next alarm time set by stock MIUI Clock app</string>
@@ -807,9 +790,6 @@
     <string name="array_global_toggle_torch">Flashlight</string>
     <string name="array_global_toggle_mobiledata">Mobile data</string>
     <string name="array_global_toggle_wimax" translatable="false">WiMAX</string>
-    <string name="array_toasts_icon">Icon</string>
-    <string name="array_toasts_label">Label</string>
-    <string name="array_toasts_both">Icon and label</string>
     <string name="array_screen_anim_none">None</string>
     <string name="array_screen_anim_fade">Fade</string>
     <string name="array_media_none">No change</string>
@@ -843,10 +823,6 @@
     <string name="array_top">Closer to the top</string>
     <string name="array_middle">In the middle</string>
     <string name="array_bottom">Near the bottom</string>
-    <string name="array_max">Maximum</string>
-    <string name="array_large">Large</string>
-    <string name="array_normal">Normal</string>
-    <string name="array_small">Small</string>
     <string name="array_low">Low</string>
     <string name="array_average">Average</string>
     <string name="array_high">High</string>
@@ -863,10 +839,6 @@
     <string name="array_bars_dashed">Dashed bars</string>
     <string name="array_bars_circles">Cirles</string>
     <string name="array_line">Line</string>
-    <string name="array_never">Never</string>
-    <string name="array_1day">For 1 day after update</string>
-    <string name="array_3days">For 3 days after update</string>
-    <string name="array_week">For a week after update</string>
     <string name="array_always">Always</string>
     <string name="array_image">Image</string>
     <string name="array_audio">Audio</string>
@@ -881,14 +853,6 @@
     <string name="array_incoming">Incoming</string>
     <string name="array_outgoing">Outgoing</string>
     <string name="array_both">Both</string>
-    <string name="array_no_vibration">No vibration</string>
-    <string name="array_single_short">Single (short)</string>
-    <string name="array_single_long">Single (long)</string>
-    <string name="array_ticktock">Ticktock</string>
-    <string name="array_heartbeat">Heartbeat</string>
-    <string name="array_waltz">Waltz</string>
-    <string name="array_zig">Zig-zig-zig</string>
-    <string name="array_own">Own pattern</string>
     <string name="array_scale_fit">Fit to screen</string>
     <string name="array_scale_cover">Cover whole screen</string>
     <string name="array_align_top">Top</string>
@@ -904,8 +868,6 @@
     <string name="array_singletap">Single tap</string>
     <string name="array_doubletap">Double tap</string>
     <string name="array_longpress">Long press</string>
-    <string name="array_newyear">New Year</string>
-    <string name="array_lunarnewyear">Chinese New Year</string>
     <string name="array_displayonly">Display only</string>
     <string name="array_hide">Hide</string>
     <string name="array_render_auto">Detect automatically</string>
@@ -915,10 +877,6 @@
     <string name="array_prepend">Prepend</string>
     <string name="array_newline">Insert as new line</string>
     <string name="array_path">Selected path</string>
-    <string name="array_collapse_initial">Initially</string>
-    <string name="array_collapse_permanent">Permanently</string>
-    <string name="array_second_beginning">Beginning of a second</string>
-    <string name="array_second_end">End of a second</string>
     <string name="array_cellular_mobile">Cellular network and mobile data</string>
     <string name="array_keep">Keep as it is</string>
     <string name="array_turn_off">Turn off</string>
@@ -937,8 +895,6 @@
     <string name="toggle_wifi_off">Wi-Fi disabled</string>
     <string name="toggle_bt_on">Bluetooth enabled</string>
     <string name="toggle_bt_off">Bluetooth disabled</string>
-    <string name="toggle_gps_on">GPS enabled</string>
-    <string name="toggle_gps_off">GPS disabled</string>
     <string name="toggle_hotspot_on">Hotspot enabled</string>
     <string name="toggle_hotspot_off">Hotspot disabled</string>
     <string name="toggle_nfc_on">NFC enabled</string>
@@ -950,8 +906,6 @@
     <string name="toggle_autobright_off">Auto brightness disabled</string>
     <string name="toggle_autorotate_on">Auto rotation enabled</string>
     <string name="toggle_autorotate_off">Auto rotation disabled</string>
-    <string name="toggle_flash_off">Flashlight: off</string>
-    <string name="toggle_flash_on">Flashlight: on</string>
     <string name="toggle_mobiledata_on">Mobile data enabled</string>
     <string name="toggle_mobiledata_off">Mobile data disabled</string>
     <string name="qs_toggle_autorotate">Rotation lock</string>
@@ -962,78 +916,15 @@
     <string name="qs_toggle_fps">Refresh rate</string>
 
     <string name="miuizer">CustoMIUIzer settings</string>
-    <string name="miuizer_show_newmods_title">Mark new mods</string>
-    <string name="miuizer_show_newmods_summ">Display \"New!\" label in title for mods added in current version</string>
-    <string name="miuizer_new_mod">New!</string>
     <string name="miuizer_show_launchericon_title">Launcher icon</string>
     <string name="miuizer_show_launchericon_summ">Show icon in launchers</string>
-    <string name="miuizer_show_assumelsposed_title">LSPosed mode</string>
-    <string name="miuizer_show_assumelsposed_summ">Assume that LSPosed Framework is installed to correctly work with its manager</string>
     <string name="miuizer_show_settingsicon_title">Fast access icon</string>
     <string name="miuizer_show_settingsicon_summ">Show icon in Settings</string>
     <string name="miuizer_locale_title">Interface language</string>
     <string name="miuizer_locale_summ">Always display module\'s interface in selected language</string>
-    <string name="miuizer_holiday_title">Holiday design</string>
-    <string name="miuizer_holiday_summ">Decorate module interface according to occasion</string>
-
-    <string name="troubleshoot">Troubleshooting</string>
-    <string name="miuizer_acrasend_title">Send detailed report</string>
-    <string name="miuizer_acrasend_summ">Collect device and environment info, logcat and Xposed log, and send them to developer.\nInternet connection is required</string>
-    <string name="miuizer_acramail_summ">Enter your contact information and it will be included in detailed and crash reports</string>
-    <string name="miuizer_acramail_title">Contact information</string>
-    <string name="miuizer_acramail_tip">It\'s absolutely necessary to fill this in if you expect to receive replies to your crash reports. Use e-mail, ICQ, XDA or 4PDA nickname.</string>
-
-    <string name="support">Support</string>
-    <string name="support_github">Code and Issues</string>
-    <string name="support_github_summ">Star repository to keep app updated</string>
-    <string name="support_contact_title">Contact me</string>
-    <string name="support_releases_title">Releases</string>
-    <string name="support_releases_summ">Github Releases</string>
-    <string name="support_repo_title">Mikanoshi\'s CustoMIUIzer repo</string>
-    <string name="support_repo_summ">Git repository with module sources and distributions</string>
-    <string name="support_xda_title">XDA thread</string>
-    <string name="support_xda_summ">Module thread on XDA forums</string>
-    <string name="support_4pda_title">4PDA thread</string>
-    <string name="support_4pda_summ">Module thread on 4PDA forums</string>
-
-    <string name="support_bug_title">Report a bug</string>
-    <string name="support_bug_summ">Send us a bug report or a feature request via official issue tracker</string>
-    <string name="support_donate">Donate $%1$d</string>
-    <string name="support_donate_me_title">Donate via PayPal</string>
-    <string name="support_donate_title">Donate Mikanoshi</string>
-    <string name="support_donate_summ">Best way to express your gratitude for this awesome module :)</string>
-    <string name="support_donate_inapp_title">In-app</string>
-    <string name="support_donate_inapp_summ">Let Google handle everything</string>
-    <string name="support_donate_other_title">Outdated currencies</string>
-    <string name="support_donate_other_summ" translatable="false">Paypal, Webmoney, QIWI</string>
-
-    <string name="donate_level1">Thanks for your donation!</string>
-
-    <string name="crash_dialog">CustoMIUIzer has just crashed!</string>
-    <string name="crash_dialog_manual">All necessary data has beed collected</string>
-    <string name="crash_dialog_manual_size">Generated report size</string>
-    <string name="crash_dialog_manual_desc">Describe your problem (in English if possible):</string>
-    <string name="crash_dialog_note">Contact information is not provided, you won\'t get a response to this report!</string>
-    <string name="crash_needs_inet">Internet connection is required</string>
-    <string name="crash_needs_desc">Description cannot be blank</string>
-    <string name="crash_ignore">Ignore</string>
-    <string name="crash_send">Send report</string>
-    <string name="crash_result">Sending result</string>
-    <string name="crash_ok">Report was sent successfully!</string>
-    <string name="crash_error">Failed to send report</string>
-    <string name="crash_confirm">Confirmation</string>
-    <string name="crash_collecting_report">Building report…</string>
-    <string name="crash_sending_report">Sending report…</string>
-
-    <string name="array_color_auto">Automatic</string>
-    <string name="array_color_dark">Dark</string>
-    <string name="array_color_light">Light</string>
 
     <string name="notselected">Not selected</string>
     <string name="warning">Warning!</string>
-    <string name="warning_scope">Activation scope is active for this module, it can prevent some mods from working properly.</string>
-    <string name="warning_unsupported_os">Android %1$s is not supported, mods might not work properly.</string>
-    <string name="open_xposed">Manage Xposed modules</string>
     <string name="soft_reboot">Soft reboot</string>
     <string name="soft_reboot_ask">Perform soft reboot now?</string>
     <string name="restart_launcher">Restart launcher</string>
@@ -1041,23 +932,21 @@
     <string name="restart_securitycenter">Restart security center</string>
     <string name="backup_restore">Settings management</string>
     <string name="reset_settings">Reset settings</string>
+    <string name="permission_wifi">Allow precise location in app settings to list Wi-Fi networks.</string>
+    <string name="permission_bluetooth">Allow nearby devices in app settings to list Bluetooth devices.</string>
+    <string name="reset_settings_failed">Could not save the reset settings.</string>
     <string name="reset_settings_done">Reset done. Please reboot</string>
     <string name="backup_restore_choose">Backups are stored in /sdcard/Documents/CustoMIUIzer/</string>
     <string name="do_backup">Backup</string>
     <string name="do_restore">Restore</string>
-    <string name="storage_read_only">Your external storage is read-only</string>
     <string name="storage_unavailable">Unable to get access to any suitable storage</string>
     <string name="storage_cannot_backup">Failed to create backup file</string>
     <string name="storage_cannot_restore">No settings backup found</string>
     <string name="backup_ok">Settings were backed up successfully!</string>
     <string name="restore_ok">Settings were successfully restored!</string>
-    <string name="prefs_migration_success">Module\'s setting were successfully migrated to work with new LSPosed/EdXposed version. Reboot to apply changes.</string>
-    <string name="prefs_migration_failure">Failed to migrate module\'s settings to work with new LSPosed/EdXposed version. You\'ll have to use restore function or configure mods from scratch.</string>
-    <string name="update_available">Update is available ⚠</string>
     <string name="select_app">Select app</string>
     <string name="select_apps">Select apps</string>
     <string name="select_activity">Select activity</string>
-    <string name="no_activities_found">No activities found</string>
     <string name="select_shortcut">Select shortcut</string>
     <string name="search_input_description">Search mods</string>
     <string name="wifi_networks">Wi-Fi networks</string>
@@ -1070,7 +959,6 @@
     <string name="bt_category1">Trusted devices</string>
     <string name="bt_category2">Available devices</string>
     <string name="bt_devices">Bluetooth devices</string>
-    <string name="bt_not_supported">Bluetooth is not supported on this device</string>
     <string name="request_bt">Turn on Bluetooth first</string>
     <string name="request_wifi">Turn on Wi-Fi first</string>
     <string name="request_location">Cannot scan without Location access</string>
@@ -1079,22 +967,8 @@
     <string name="credentials_unlock">Unlock credentials</string>
     <string name="credentials_success">Credentials unlocked!</string>
 
-    <string name="xposed_not_found">Xposed app not found</string>
-    <string name="xposed_not_found_explain">It looks like you don\'t have Xposed Framework Installed.\n\nPlease note that mods will only work with Xposed!</string>
     <string name="module_not_active">CustoMIUIzer module is not active!\nOpen LSPosed app, activate module and reboot.</string>
-    <string name="no_browser">Browser app is required to open URLs</string>
-    <string name="okay">Okay</string>
-    <string name="cancel">Cancel</string>
-    <string name="add">Add</string>
-    <string name="delete">Delete</string>
-    <string name="delete_item_info">Long press item to delete</string>
-    <string name="change_icon">Change icon</string>
 
-    <string name="guide_search">Search mods by name.\nLong press to display a list of new mods.</string>
-    <string name="guide_marknew">New mods since previous update\ncan be marked for better visibility</string>
-
-    <string name="permission_scan">Do you want to get a list of networks/devices or not?</string>
-    <string name="permission_permanent">You\'ll have to manually enable permission for this option now. Good job!</string>
 
     <string name="format_d_ms">%d ms</string>
     <string name="format_d_s">%d s</string>
@@ -1103,27 +977,10 @@
     <string name="oneKBs">1 KB/s</string>
     <string name="Bs">B/s</string>
     <string name="speedunits">KMG</string>
-    <string name="lux">%s lux</string>
-
-    <string name="off">Off</string>
-    <string name="time_30m">30 minutes</string>
-    <string name="time_1h">1 hour</string>
-    <string name="time_2h">2 hours</string>
-    <string name="time_3h">3 hours</string>
-    <string name="time_4h">4 hours</string>
-    <string name="time_5h">5 hours</string>
-    <string name="time_6h">6 hours</string>
-    <string name="time_8h">8 hours</string>
-    <string name="time_10h">10 hours</string>
-    <string name="time_12h">12 hours</string>
-    <string name="time_forever" translatable="false">∞</string>
 
     <string name="white_color">White</string>
     <string name="black_color">Black</string>
     <string name="auto_color">Statusbar color</string>
-
-    <string name="type_file">file</string>
-    <string name="type_res">resource</string>
 
     <string name="dummy" translatable="false" />
     <string name="system_statusbar_batterytempandcurrent_title">Display battery info</string>
@@ -1198,11 +1055,106 @@
     <string name="system_cc_clock_topmargin_indrawer_title">Top margin of clock in notification drawer</string>
     <string name="restart_components">Restart…</string>
     <string name="settings_group_interface">Interface and notifications</string>
-    <string name="settings_group_lock">Lock screen and security</string>
-    <string name="settings_group_display">Display and animation</string>
+    <string name="settings_group_display">Display and security</string>
+    <string name="settings_group_desktop">Home screen and layout</string>
+    <string name="settings_group_interaction">Privacy and behavior</string>
+    <string name="settings_group_keys">Hardware keys</string>
+    <string name="settings_group_navigation">Navigation and gestures</string>
     <string name="settings_group_audio">Audio and vibration</string>
     <string name="settings_group_behavior">Other system behavior</string>
     <string name="settings_group_apps">Apps and system behavior</string>
     <string name="settings_launcher_layout">Layout</string>
     <string name="settings_launcher_animation">Animation and fixes</string>
+    <string name="settings_sim_1" translatable="false">SIM 1</string>
+    <string name="settings_sim_2" translatable="false">SIM 2</string>
+    <string name="search_settings_hint">Search by setting name or category</string>
+    <string name="search_settings_preparing">Preparing settings search…</string>
+    <string name="search_settings_no_results">No matching settings. Try another name or category.</string>
+    <string name="preference_unavailable">Unavailable</string>
+    <string name="preference_applies_immediately">Live adjustment after activation</string>
+    <string name="seekbar_value_range">Range: %1$s to %2$s. Step: %3$s %4$s</string>
+    <string name="seekbar_value_error">Enter a number within the range and step shown above.</string>
+    <string name="secondary_user">Secondary user</string>
+    <string name="app_disabled">App disabled</string>
+    <string name="selection_allow">Allow</string>
+    <string name="selection_block">Block</string>
+    <string name="app_filter_all">All apps</string>
+    <string name="app_filter_system">System apps</string>
+    <string name="app_filter_third_party">Third-party apps</string>
+    <string name="app_filter_empty">No matching apps.</string>
+    <string name="add_item">Add item</string>
+    <string name="move_down">Move down</string>
+    <string name="move_up">Move up</string>
+    <string name="remove_item">Remove item</string>
+    <string name="reorder_item">Reorder item</string>
+    <string name="settings_color_brightness">Brightness</string>
+    <string name="settings_color_hue">Hue</string>
+    <string name="settings_color_invalid">Enter a valid color, such as #FF336699.</string>
+    <string name="settings_color_opacity">Opacity</string>
+    <string name="settings_color_saturation">Saturation</string>
+    <string name="wifi_refresh">Refresh networks</string>
+    <string name="wifi_scan_unavailable">Scan unavailable. Showing cached networks; try again later.</string>
+    <string name="settings_keywords_recents">Recents recent apps task switcher</string>
+    <string name="settings_keywords_heads_up">Heads-up banner popup</string>
+    <string name="settings_keywords_dock">Dock bottom bar</string>
+    <string name="settings_keywords_indicator">Home Indicator gesture bar</string>
+    <string name="settings_keywords_keyboard">IME Gboard keyboard padding</string>
+
+    <string name="launcher_dock_background_auto">Automatic</string>
+    <string name="launcher_dock_background_inset_summ">Auto fits the icons; manual values set side spacing.</string>
+    <string name="launcher_dock_background_inset_title">Horizontal inset</string>
+    <string name="launcher_dock_background_opacity_title">Opacity</string>
+    <string name="launcher_dock_background_radius_summ">Automatic panel corners, with manual adjustment.</string>
+    <string name="launcher_dock_background_radius_title">Corner radius</string>
+    <string name="launcher_dock_background_shrink_summ">Positive expands, negative shrinks. Icons stay in place.</string>
+    <string name="launcher_dock_background_shrink_title">Background size adjustment</string>
+    <string name="launcher_dock_background_summ">Blends into the native Dock. Restart the launcher after changes.</string>
+    <string name="launcher_dock_background_title" translatable="false">iOS Dock</string>
+    <string name="settings_keywords_deck">stacked cards</string>
+    <string name="settings_keywords_duo">3 in 1 battery signal</string>
+    <string name="system_deck_size_auto_summ">Fit cards to the screen and available space.</string>
+    <string name="system_deck_size_auto_title">Automatic card size</string>
+    <string name="system_deck_size_summ">Adjust the overall card size. Restart the launcher to apply.</string>
+    <string name="system_deck_size_title">Card size</string>
+    <string name="system_recents_ios18_deck_summ">Stack cards in horizontal Recents. Restart MIUI Home to apply.</string>
+    <string name="system_recents_ios18_deck_title" translatable="false">iOS Deck</string>
+    <string name="system_statusbar_duo_audio_summ">Show new headphone connections for 3 seconds, then restore network artwork. Network warnings take priority.</string>
+    <string name="system_statusbar_duo_audio_title">Show headphone connections</string>
+    <string name="system_statusbar_duo_autosize_summ">Fit the system icon and status bar height; turn off to use manual size.</string>
+    <string name="system_statusbar_duo_autosize_title">Automatic icon size</string>
+    <string name="system_statusbar_duo_bold_summ">Thicker battery ring, Wi-Fi and headphone lines.</string>
+    <string name="system_statusbar_duo_bold_title">Bolder icon strokes</string>
+    <string name="system_statusbar_duo_btbattery_summ" formatted="false">One headset with a valid battery report: red at ≤20%, amber at ≤50%; otherwise use the system color. The ring shows phone battery.</string>
+    <string name="system_statusbar_duo_btbattery_title">Bluetooth battery colors</string>
+    <string name="system_statusbar_duo_cellular_graphic">Graphic</string>
+    <string name="system_statusbar_duo_cellular_text">Text</string>
+    <string name="system_statusbar_duo_cellularstyle_title">Cellular center style</string>
+    <string name="system_statusbar_duo_chargingbolt_summ">Replace the percentage with a bolt while charging. Turn off to follow the percentage setting; the ring stays green.</string>
+    <string name="system_statusbar_duo_chargingbolt_title">Show charging bolt</string>
+    <string name="system_statusbar_duo_headphone_auto">Automatic</string>
+    <string name="system_statusbar_duo_headphone_earbuds">Earbuds</string>
+    <string name="system_statusbar_duo_headphone_overear">Over-ear headphones</string>
+    <string name="system_statusbar_duo_headphonescale_title">Headphone icon size</string>
+    <string name="system_statusbar_duo_headphonestyle_title">Headphone icon style</string>
+    <string name="system_statusbar_duo_horizontalpadding_summ">Adjust space on both sides by 0.5 dp without resizing the icon.</string>
+    <string name="system_statusbar_duo_horizontalpadding_title">Horizontal spacing</string>
+    <string name="system_statusbar_duo_networkfallback_summ">Without Wi-Fi, show cellular artwork or network type; unknown types use artwork.</string>
+    <string name="system_statusbar_duo_networkfallback_title">Replace disconnected Wi-Fi</string>
+    <string name="system_statusbar_duo_percent_title">Show battery percentage</string>
+    <string name="system_statusbar_duo_size_summ">Used with automatic size off; limited by the current row height.</string>
+    <string name="system_statusbar_duo_size_title">Manual icon size</string>
+    <string name="system_statusbar_duo_summ">Combine battery, Wi-Fi and mobile signal in one icon. Restart System UI to apply.</string>
+    <string name="system_statusbar_duo_title" translatable="false">Duo</string>
+    <string name="system_statusbar_duo_verticaloffset_summ">Move within the current row in 0.5 dp steps; automatically avoid clipping.</string>
+    <string name="system_statusbar_duo_verticaloffset_title">Vertical adjustment</string>
+    <string name="system_volume_ios_compact_summ">Show the thin bar immediately, expanding it while dragging. Applies in portrait and landscape. Restart SystemUI after changing.</string>
+    <string name="system_volume_ios_compact_title">Start with thin bar</string>
+    <string name="system_volume_ios_summ">Style the collapsed volume bar in portrait and landscape. Keep native dragging, routes and expanded controls. Restart SystemUI after changing.</string>
+    <string name="system_volume_ios_title">iOS volume</string>
+    <string name="launcher_dock_background_material_title">Material</string>
+    <string name="launcher_dock_background_auto_glass">Solid panel</string>
+    <string name="launcher_dock_background_gaussian">Frosted glass</string>
+    <string name="launcher_dock_background_material_summ">Frosted glass uses launcher blur; falls back to a translucent panel when unavailable. Restart the launcher after changes.</string>
+    <string name="launcher_dock_background_full_width_title">Full-width Dock</string>
+    <string name="launcher_dock_background_full_width_summ">Extend the background across the screen to the bottom edge without moving icons. Restart Launcher.</string>
 </resources>

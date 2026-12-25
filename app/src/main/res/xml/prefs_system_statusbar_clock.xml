@@ -182,11 +182,11 @@
 		android:title="@string/system_clock_customformat_enable_title"
 		/>
 
-	<tv.withaibuild.customiuizer.prefs.PreferenceEx
+	<tv.withaibuild.customiuizer.prefs.EditTextPreferenceEx
 		android:key="pref_key_system_statusbar_clock_customformat"
+		android:dialogMessage="@string/system_clock_customformat_help_summ"
 		android:title="@string/system_clock_customformat_setting_title"
-		miuizer:indentLevel="1"
-		miuizer:customSummary="true" />
+		miuizer:indentLevel="1" />
 
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 

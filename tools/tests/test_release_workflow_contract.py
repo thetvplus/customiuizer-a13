@@ -58,20 +58,23 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
     def test_auto_release_chains_are_guarded(self):
         signed = parse_workflow((ROOT / ".github/workflows/a13-signed-build.yml").read_text(encoding="utf-8"))
         stable = parse_workflow((ROOT / ".github/workflows/a13-promote-release.yml").read_text(encoding="utf-8"))
-        self.assertEqual(["A13 Full CI"], signed["on"]["workflow_run"]["workflows"])
+        self.assertEqual(["A13 CI"], signed["on"]["workflow_run"]["workflows"])
         self.assertEqual(["A13 Signed Build"], stable["on"]["workflow_run"]["workflows"])
         self.assertIn("needs.validate.outputs.ready == 'true'", signed["jobs"]["sign"]["if"])
         self.assertIn("github.event.workflow_run.head_sha == github.sha", stable["jobs"]["publish"]["if"])
 
-    def test_full_ci_no_longer_depends_on_commit_marker_and_stays_secretless(self):
-        for name in ("a13-fast-ci.yml", "a13-full-ci.yml"):
-            data = parse_workflow((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
-            text = str(data)
-            self.assertNotIn("secrets.", text)
-            self.assertNotIn("[full-ci]", text)
-            for job in data["jobs"].values():
-                self.assertNotIn("environment", job)
-                self.assertNotIn("if", job)
+    def test_ci_inspects_develop_without_signing_on_the_same_job_as_the_required_checks(self):
+        data = parse_workflow((ROOT / ".github/workflows/a13-ci.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("secrets.", str(data))
+        self.assertEqual({"fast"}, set(data["jobs"]))
+        job = data["jobs"]["fast"]
+        self.assertNotIn("environment", job)
+        self.assertNotIn("if", job)
+        steps = {step["name"]: step for step in job["steps"]}
+        self.assertIn(":app:assembleDevelop", steps["Develop build and fatal lint"]["run"])
+        self.assertIn(":app:lintVitalDevelop", steps["Develop build and fatal lint"]["run"])
+        self.assertIn("mapping/develop/usage.txt", steps["Upload CI artifacts"]["with"]["path"])
+        self.assertIn("check_release_build_graph.py", steps["Release graph without signing or APK assembly"]["run"])
 
 
 if __name__ == "__main__":

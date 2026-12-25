@@ -5,6 +5,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from tools import check_settings_coverage as coverage
+from tools.generate_settings import generate, search_rows
 
 
 class SettingsCoverageTest(unittest.TestCase):
@@ -12,8 +13,10 @@ class SettingsCoverageTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
-        for relative in ("app/src/main/res/xml", "app/src/main/res/values", "app/src/main/java/tv/withaibuild/customiuizer"):
+        code = "app/src/main/java/tv/withaibuild/customiuizer"
+        for relative in ("app/src/main/res/xml", "app/src/main/res/values", f"{code}/subs"):
             shutil.copytree(coverage.ROOT / relative, root / relative)
+        shutil.copy(coverage.ROOT / code / "SettingsPages.kt", root / code)
         (root / "tools").mkdir()
         shutil.copy(coverage.ROOT / "tools/settings_value_contract.json", root / "tools")
         return root
@@ -23,6 +26,24 @@ class SettingsCoverageTest(unittest.TestCase):
         self.assertEqual([], errors)
         self.assertEqual(32, counts["pages"])
         self.assertEqual(23, counts["detail_routes"])
+        index = generate(coverage.ROOT)
+        self.assertEqual(counts["searchable_entries"], index.count("add(ModData("))
+        self.assertIn('ModData("pref_key_launcher_mods"', index)
+
+    def test_headings_do_not_cross_group_boundaries_or_expose_hidden_descendants(self):
+        group = ET.fromstring('''<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+            xmlns:app="http://schemas.android.com/apk/res-auto">
+            <PreferenceCategory android:title="@string/unrelated" app:isPreferenceVisible="false">
+                <Preference android:key="hidden" android:title="@string/hidden" />
+            </PreferenceCategory>
+            <PreferenceCategory android:title="@string/one" app:searchKeywords="@string/alias">
+                <PreferenceCategory android:title="@string/heading" />
+                <Preference android:key="first" android:title="@string/first" />
+            </PreferenceCategory>
+            <Preference android:key="second" android:title="@string/second" />
+        </PreferenceScreen>''')
+        self.assertEqual([("first", "R.string.first", ("R.string.one", "R.string.heading"), "@string/alias"),
+                          ("second", "R.string.second", (), None)], list(search_rows(group)))
 
     def test_unrouted_page_fails(self):
         root = self.fixture()

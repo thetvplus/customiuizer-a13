@@ -32,6 +32,8 @@ Start maintenance work with the [engineering rules](AGENTS.md). See the [enginee
 
 ## Support and license
 
-You can support maintenance through [PayPal](https://paypal.me/Jinjitv).
+Support development and maintenance via [WeChat](app/src/main/res/drawable-nodpi/wechat_donation_code.webp) or [PayPal](https://paypal.me/Jinjitv). Select the code to view or save the full-size image.
+
+<img src="app/src/main/res/drawable-nodpi/wechat_donation_code.webp" alt="WeChat donation code" width="320">
 
 Distributed under the [GPL-3.0](LICENSE). Derived from [Mikanoshi/CustoMIUIzer](https://code.highspec.ru/Mikanoshi/CustoMIUIzer) and informed by [MonwF/customiuizer](https://github.com/MonwF/customiuizer)'s Android 13 work.

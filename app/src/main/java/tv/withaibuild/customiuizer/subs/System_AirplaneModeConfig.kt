@@ -6,7 +6,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.preference.Preference
-import androidx.preference.PreferenceScreen
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 
@@ -57,8 +56,8 @@ class System_AirplaneModeConfig : SubFragment() {
         pref.setOnPreferenceChangeListener(listener)
     }
 
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
+    override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
 
         val resolver = activity?.contentResolver
         radios = try {

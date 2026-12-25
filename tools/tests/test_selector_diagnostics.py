@@ -7,10 +7,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 SUBS = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "subs"
 FILES = {
-    "ActivitySelector": SUBS / "ActivitySelector.kt",
-    "AppSelector": SUBS / "AppSelector.kt",
     "ShortcutSelector": SUBS / "ShortcutSelector.kt",
-    "SortableList": SUBS / "SortableList.kt",
 }
 SETTINGS_DIAGNOSTICS = (
     REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "SettingsDiagnostics.kt"
@@ -60,29 +57,19 @@ class SelectorDiagnosticsContractTest(unittest.TestCase):
         self.assertIn('private const val TAG = "CustoMIUIzer-Settings"', self.sd_text)
         self.assertIn("Log.e(TAG, operation, throwable)", self.sd_text)
         for op in (
-            "ActivitySelector",
-            "AppSelector",
             "ShortcutSelector",
-            "SortableList",
         ):
             with self.subTest(op=op):
                 self.assertNotIn(op, self.sd_text)
 
     def test_all_operations_present_and_unique(self):
         operations = [
-            "ActivitySelector.loadActivities",
-            "ActivitySelector.loadActivities.start",
-            "AppSelector.privacy.toggle",
-            "AppSelector.applock.toggle",
-            "AppSelector.loadApps",
-            "AppSelector.loadApps.start",
             "ShortcutSelector.launchProvider",
             "ShortcutSelector.readResult",
             "ShortcutSelector.restoreDraft",
             "ShortcutSelector.saveDraft",
             "ShortcutSelector.loadIconResource",
             "ShortcutSelector.persistIcon",
-            "SortableList.loadDragShadow",
         ]
         for op in operations:
             with self.subTest(operation=op):
@@ -99,16 +86,9 @@ class SelectorDiagnosticsContractTest(unittest.TestCase):
 
     def test_all_catch_blocks_have_full_fatal_guard(self):
         operations = [
-            "ActivitySelector.loadActivities",
-            "ActivitySelector.loadActivities.start",
-            "AppSelector.privacy.toggle",
-            "AppSelector.applock.toggle",
-            "AppSelector.loadApps",
-            "AppSelector.loadApps.start",
             "ShortcutSelector.readResult",
             "ShortcutSelector.loadIconResource",
             "ShortcutSelector.persistIcon",
-            "SortableList.loadDragShadow",
         ]
         for op in operations:
             with self.subTest(operation=op):
@@ -118,48 +98,6 @@ class SelectorDiagnosticsContractTest(unittest.TestCase):
                 self.assertIn("is ThreadDeath", body)
                 self.assertIn("is VirtualMachineError", body)
                 self.assertIn("throw", body)
-
-    def test_activity_selector_catch_does_not_call_process(self):
-        body = self._extract_catch_body_after_call("ActivitySelector.loadActivities")
-        self.assertIsNotNone(body)
-        self.assertNotIn("process", body)
-
-    def test_activity_selector_success_path_uses_main_executor(self):
-        text = self.texts["ActivitySelector"]
-        # act.runOnUiThread has been replaced with mainExecutor.execute
-        self.assertNotIn("act.runOnUiThread(process)", text)
-        self.assertNotIn("runOnUiThread", text)
-        self.assertIn("mainExecutor.execute", text)
-
-    def test_app_selector_privacy_success(self):
-        text = self.texts["AppSelector"]
-        try_body = self._extract_try_body_before_call("AppSelector.privacy.toggle")
-        self.assertIsNotNone(try_body)
-        self.assertIn("PrivacyAppAdapter", try_body)
-        self.assertIn("update_privacyapps_icon", try_body)
-
-    def test_app_selector_applock_success(self):
-        text = self.texts["AppSelector"]
-        try_body = self._extract_try_body_before_call("AppSelector.applock.toggle")
-        self.assertIsNotNone(try_body)
-        self.assertIn("LockedAppAdapter", try_body)
-
-    def test_app_selector_load_apps_success_sets_initialized(self):
-        text = self.texts["AppSelector"]
-        try_body = self._extract_try_body_before_call("AppSelector.loadApps")
-        self.assertIsNotNone(try_body)
-        self.assertIn("success = true", try_body)
-
-        # initialized = true is now set in the mainExecutor completion block,
-        # not directly in the try body. Verify it exists in the source.
-        self.assertIn("initialized = true", text)
-        # act.runOnUiThread has been replaced with mainExecutor.execute
-        self.assertNotIn("act.runOnUiThread(process)", text)
-        self.assertIn("mainExecutor.execute", text)
-
-        catch_body = self._extract_catch_body_after_call("AppSelector.loadApps")
-        self.assertIsNotNone(catch_body)
-        self.assertNotIn("initialized = true", catch_body)
 
     def test_shortcut_load_icon_resource_falls_back_to_bitmap(self):
         text = self.texts["ShortcutSelector"]
@@ -210,18 +148,6 @@ class SelectorDiagnosticsContractTest(unittest.TestCase):
         self.assertIn('"shortcut_contents"', text)
         self.assertIn('"shortcut_name"', text)
         self.assertIn('"shortcut_intent"', text)
-
-    def test_sortable_list_drag_shadow_corresponds_to_snapshot(self):
-        try_body = self._extract_try_body_before_call("SortableList.loadDragShadow")
-        self.assertIsNotNone(try_body)
-        self.assertIn("mSnapshotShadow", try_body)
-
-    def test_sortable_list_drag_shadow_failure_continues(self):
-        text = self.texts["SortableList"]
-        catch_body = self._extract_catch_body_after_call("SortableList.loadDragShadow")
-        self.assertIsNotNone(catch_body)
-        self.assertNotIn("return", catch_body)
-        self.assertIn("PreferenceAdapter", text)
 
     def _extract_catch_body_after_call(self, operation):
         """Find the catch { ... } block containing a SettingsDiagnostics.failure call."""

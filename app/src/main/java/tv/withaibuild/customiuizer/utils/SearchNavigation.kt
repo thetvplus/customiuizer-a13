@@ -1,76 +1,14 @@
 package tv.withaibuild.customiuizer.utils
 
-/**
- * Pure route resolver and state constants for search navigation.
- * Kept free of Android UI dependencies so the navigation logic can be unit tested.
- */
+import java.util.Locale
 
-data class SearchRoute(
-    val category: String,
-    val key: String,
-    val sub: String? = null
-) {
-    fun isCategorySelector(): Boolean = sub == null && category in CATEGORY_SELECTOR_CATEGORIES
+// Wi-Fi/WIFI and path separators should not make an otherwise exact word disappear.
+internal fun normalizeSearchText(value: String): String = value.lowercase(Locale.ROOT)
+    .replace("-", "").replace("‑", "").replace('/', ' ')
 
-    private companion object {
-        private val CATEGORY_SELECTOR_CATEGORIES = setOf(
-            "pref_key_system",
-            "pref_key_launcher",
-            "pref_key_controls"
-        )
-    }
-}
+private val SEARCH_WHITESPACE = Regex("\\s+")
 
-object SearchRouteResolver {
-
-    private val KNOWN_CATEGORIES = setOf(
-        "pref_key_system",
-        "pref_key_launcher",
-        "pref_key_controls",
-        "pref_key_various"
-    )
-
-    /**
-     * Collapses null, empty or all-whitespace `sub` values to `null` while keeping real
-     * sub-category keys intact.
-     */
-    @JvmStatic
-    fun normalizeSub(sub: String?): String? = sub?.takeIf { it.isNotBlank() }
-
-    /**
-     * Returns a [SearchRoute] for known categories, `null` for anything else.
-     */
-    @JvmStatic
-    fun resolve(category: String, sub: String?, key: String): SearchRoute? {
-        if (category !in KNOWN_CATEGORIES) return null
-        return SearchRoute(category, key, normalizeSub(sub))
-    }
-}
-
-object SearchStateMachine {
-
-    const val STATE_IDLE = 0
-    const val STATE_SEARCHING = 1
-    const val STATE_NAVIGATED = 2
-
-    @JvmStatic
-    fun canFilter(state: Int): Boolean = state != STATE_NAVIGATED
-
-    @JvmStatic
-    fun shouldClearOnReturn(state: Int): Boolean = state == STATE_NAVIGATED
-
-    @JvmStatic
-    fun transitionOnQuery(state: Int, query: String?): Int = when {
-        state == STATE_NAVIGATED -> STATE_NAVIGATED
-        query.isNullOrEmpty() -> state
-        else -> STATE_SEARCHING
-    }
-
-    @JvmStatic
-    fun transitionOnSelect(state: Int, success: Boolean): Int =
-        if (success) STATE_NAVIGATED else state
-
-    @JvmStatic
-    fun transitionOnReturn(state: Int): Int =
-        if (state == STATE_NAVIGATED) STATE_IDLE else state
+internal fun searchTerms(query: String): List<String> {
+    val normalized = normalizeSearchText(query).trim()
+    return if (normalized.isEmpty()) emptyList() else normalized.split(SEARCH_WHITESPACE)
 }

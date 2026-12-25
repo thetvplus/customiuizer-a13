@@ -20,12 +20,10 @@ import argparse
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_ROOT = REPO_ROOT / "app" / "src" / "main" / "java"
-ABOUT_HEAD_FILE = REPO_ROOT / "app" / "src" / "main" / "res" / "layout" / "fragment_about_head.xml"
 SCOPE_FILE = REPO_ROOT / "app" / "src" / "main" / "resources" / "META-INF" / "xposed" / "scope.list"
 MAIN_MODULE = SOURCE_ROOT / "tv" / "withaibuild" / "customiuizer" / "MainModule.java"
 REQUIRED_SCOPES = ("system", "android", "com.android.systemui", "com.miui.home", "com.mi.android.globallauncher")
@@ -188,7 +186,7 @@ def check_guard_deferred_callbacks(path: Path, text: str) -> list[Finding]:
     and setOnXxxListener { ... } slip through — including bodies posted to handlers
     inside system_server where an uncaught throw reboots the device.
 
-    Anything deferred from mods/ must be wrapped in ModuleHelper.guarded or a try.
+    Deferred work in mods/ needs a guard. Empty callbacks and literal boolean results cannot throw.
     """
     if "customiuizer/mods/" not in path.as_posix():
         return []
@@ -202,8 +200,8 @@ def check_guard_deferred_callbacks(path: Path, text: str) -> list[Finding]:
                 continue
             if has_outer_exception_boundary(body) or "runCatching" in body:
                 continue
-            # An empty lambda cannot throw; it is a deliberate no-op replacement.
-            if not body.strip("{} \n\t"):
+            # Only ignored parameters and a literal result. Calls or property reads still require a guard.
+            if re.fullmatch(r"\s*(?:_(?:\s*,\s*_)*\s*->\s*)?(?:true|false)?\s*", body[1:-1]):
                 continue
             findings.append(
                 Finding(
@@ -491,8 +489,6 @@ def check_xposed_scope() -> list[Finding]:
 EXPECTED_DEFSTYLE = {
     "CheckBoxPreferenceEx.kt":
         "androidx.preference.R.attr.switchPreferenceStyle",
-    "DropDownPreferenceEx.kt":
-        "androidx.preference.R.attr.dropdownPreferenceStyle",
     "EditTextPreferenceEx.kt":
         "androidx.preference.R.attr.editTextPreferenceStyle",
     "ListPreferenceEx.kt":
@@ -504,17 +500,6 @@ EXPECTED_DEFSTYLE = {
     "SeekBarPreference.kt":
         "androidx.preference.R.attr.preferenceStyle",
 }
-
-
-ABOUT_WRAP_IDS = {"about_maintainer", "about_based_on", "about_version"}
-FORBIDDEN_ABOUT_TEXT_ATTRS = {
-    "ellipsize",
-    "maxLines",
-    "singleLine",
-    "horizontallyScrolling",
-    "autoSizeTextType",
-}
-ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
 
 def _preference_header(text: str) -> re.Match[str] | None:
@@ -614,63 +599,6 @@ def check_preference_style_attr(
                 header_line,
                 f"super constructor third argument must be 'defStyleAttr', got '{third}'",
             )
-        )
-
-    return findings
-
-
-def check_about_text_wrapping(path: Path, text: str) -> list[Finding]:
-    """About attribution TextViews must wrap and not be truncated."""
-    if path.name != "fragment_about_head.xml":
-        return []
-
-    findings = []
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError as exc:
-        return [Finding("about-text-wrapping", path, 1, f"XML parse error: {exc}")]
-
-    found: set[str] = set()
-    for elem in root.iter():
-        view_id = elem.attrib.get(f"{{{ANDROID_NS}}}id")
-        if view_id is None:
-            continue
-        for target in ABOUT_WRAP_IDS:
-            if not view_id.endswith(f"/{target}"):
-                continue
-            found.add(target)
-            if elem.attrib.get(f"{{{ANDROID_NS}}}layout_width") != "match_parent":
-                findings.append(
-                    Finding(
-                        "about-text-wrapping",
-                        path,
-                        1,
-                        f"{target} android:layout_width must be match_parent",
-                    )
-                )
-            if elem.attrib.get(f"{{{ANDROID_NS}}}layout_height") != "wrap_content":
-                findings.append(
-                    Finding(
-                        "about-text-wrapping",
-                        path,
-                        1,
-                        f"{target} android:layout_height must be wrap_content",
-                    )
-                )
-            for attr in FORBIDDEN_ABOUT_TEXT_ATTRS:
-                if f"{{{ANDROID_NS}}}{attr}" in elem.attrib:
-                    findings.append(
-                        Finding(
-                            "about-text-wrapping",
-                            path,
-                            1,
-                            f"{target} must not set android:{attr}",
-                        )
-                    )
-
-    for missing in ABOUT_WRAP_IDS - found:
-        findings.append(
-            Finding("about-text-wrapping", path, 1, f"missing TextView @+id/{missing}")
         )
 
     return findings
@@ -788,9 +716,6 @@ def main() -> int:
     findings.extend(check_xposed_scope())
     findings.extend(check_preference_style_attr_completeness())
     findings.extend(check_tools_path_style())
-    if ABOUT_HEAD_FILE.is_file():
-        about_text = ABOUT_HEAD_FILE.read_text(encoding="utf-8")
-        findings.extend(check_about_text_wrapping(ABOUT_HEAD_FILE, about_text))
 
     if not findings:
         print(f"check-invariants: {len(files)} files, no violations")

@@ -8,24 +8,12 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [33], application = android.app.Application::class)
 class B1MigrationInteropTest {
 
     private val loader: ClassLoader
         get() = javaClass.classLoader ?: error("ClassLoader unavailable")
-
-    @Test
-    fun categorySelectorCanBeInstantiatedAndExtendsSubFragment() {
-        val cls = Class.forName("tv.withaibuild.customiuizer.subs.CategorySelector")
-        assertTrue(SubFragment::class.java.isAssignableFrom(cls))
-        assertNotNull(cls.getDeclaredConstructor().newInstance())
-    }
-
-    @Test
-    fun categorySelectorHasExpectedLifecycleMethods() {
-        val cls = Class.forName("tv.withaibuild.customiuizer.subs.CategorySelector")
-        cls.getDeclaredMethod("onCreate", Bundle::class.java)
-        cls.getDeclaredMethod("onActivityCreated", Bundle::class.java)
-    }
 
     @Test
     fun controlsCanBeInstantiatedAndExtendsSubFragment() {
@@ -38,7 +26,7 @@ class B1MigrationInteropTest {
     fun controlsHasExpectedLifecycleMethods() {
         val cls = Class.forName("tv.withaibuild.customiuizer.subs.Controls")
         cls.getDeclaredMethod("onCreatePreferences", Bundle::class.java, String::class.java)
-        cls.getDeclaredMethod("onActivityCreated", Bundle::class.java)
+        cls.getDeclaredMethod("onViewCreated", android.view.View::class.java, Bundle::class.java)
     }
 
     @Test
@@ -52,29 +40,7 @@ class B1MigrationInteropTest {
     fun launcherHasExpectedLifecycleMethods() {
         val cls = Class.forName("tv.withaibuild.customiuizer.subs.Launcher")
         cls.getDeclaredMethod("onCreatePreferences", Bundle::class.java, String::class.java)
-        cls.getDeclaredMethod("onActivityCreated", Bundle::class.java)
-    }
-
-    @Test
-    fun colorSelectorCanBeInstantiatedAndExtendsSubFragment() {
-        val cls = Class.forName("tv.withaibuild.customiuizer.subs.ColorSelector")
-        assertTrue(SubFragment::class.java.isAssignableFrom(cls))
-        assertNotNull(cls.getDeclaredConstructor().newInstance())
-    }
-
-    @Test
-    fun colorSelectorHasExpectedLifecycleMethods() {
-        val cls = Class.forName("tv.withaibuild.customiuizer.subs.ColorSelector")
-        cls.getDeclaredMethod("onCreate", Bundle::class.java)
-        cls.getDeclaredMethod("onActivityCreated", Bundle::class.java)
-        cls.getDeclaredMethod("onSaveInstanceState", Bundle::class.java)
-    }
-
-    @Test
-    fun colorSelectorPrivateHelpersRemainReflectable() {
-        val cls = Class.forName("tv.withaibuild.customiuizer.subs.ColorSelector")
-        cls.getDeclaredMethod("updateSelColor", Int::class.javaPrimitiveType).apply { isAccessible = true }
-        cls.getDeclaredMethod("setSelected", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        cls.getDeclaredMethod("onViewCreated", android.view.View::class.java, Bundle::class.java)
     }
 
     @Test

@@ -46,6 +46,6 @@
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_system_airplanemodeconfig_note"
 		android:summary="@string/system_airplanemodeconfig_note"
-		app:notice="true" />
+		android:selectable="false" />
 
 </PreferenceScreen>

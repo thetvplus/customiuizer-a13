@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-SIGN_GUARD = "github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-full-ci.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'push'))"
+SIGN_GUARD = "github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-ci.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'push'))"
 SIGN_JOB_GUARD = SIGN_GUARD + " && needs.validate.outputs.ready == 'true'"
 PROMOTE_GUARD = "github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-signed-build.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'workflow_run'))"
 PUBLISH_GUARD = PROMOTE_GUARD + " && needs.verify.outputs.artifact_id != '' && (github.event_name == 'workflow_run' || (inputs.destination != 'actions-only' && inputs.authorization != ''))"
@@ -70,7 +70,7 @@ def protected_workflow_errors(path: Path, text: str) -> list[str]:
         check(set(data) <= {"name", "run-name", "on", "permissions", "concurrency", "jobs"}, "unexpected workflow scope")
         check(set(data["on"]) == {"workflow_dispatch", "workflow_run"}, "expected manual and automatic triggers")
         auto = data["on"]["workflow_run"]
-        check(auto == {"workflows": ["A13 Full CI" if signing else "A13 Signed Build"],
+        check(auto == {"workflows": ["A13 CI" if signing else "A13 Signed Build"],
                        "types": ["completed"], "branches": ["main"]},
               "automatic trigger must be the successful native main predecessor")
         inputs = data["on"]["workflow_dispatch"]["inputs"]
@@ -122,7 +122,9 @@ def protected_workflow_errors(path: Path, text: str) -> list[str]:
                 setup_steps.pop("Set up Android SDK")
                 runs = {"Check exact main and CI": ("python tools/signed_release.py preflight", TOKEN)}
             elif name == "sign":
-                setup_steps.update({"Set up JDK 25": ("actions/setup-java", {"distribution": "temurin", "java-version": "25.0.5"}),
+                setup_steps.update({"Set up Python": ("actions/setup-python", {"python-version-file": ".python-version"}),
+                                    "Set up JDK 27": ("actions/setup-java", {"distribution": "temurin", "java-version": "27.0.1.1+4",
+                                        "force-download": "true", "verify-signature": "true"}),
                                     "Attest APK and metadata": ("actions/attest", ATTEST),
                                     "Upload signed candidate": ("actions/upload-artifact", UPLOAD)})
                 runs.update({"Build official APK once": ("python tools/signed_release.py build", TOKEN | SECRETS),

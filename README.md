@@ -32,6 +32,8 @@
 
 ## 支持与许可
 
-可通过 [PayPal](https://paypal.me/Jinjitv) 支持维护。
+可以通过[微信赞赏码](app/src/main/res/drawable-nodpi/wechat_donation_code.webp)或 [PayPal](https://paypal.me/Jinjitv) 支持后续开发与维护。点击赞赏码可查看或保存原图。
+
+<img src="app/src/main/res/drawable-nodpi/wechat_donation_code.webp" alt="微信赞赏码" width="320">
 
 项目依据 [GPL-3.0](LICENSE) 分发，派生自 [Mikanoshi/CustoMIUIzer](https://code.highspec.ru/Mikanoshi/CustoMIUIzer)，并参考 [MonwF/customiuizer](https://github.com/MonwF/customiuizer) 的 Android 13 实现。

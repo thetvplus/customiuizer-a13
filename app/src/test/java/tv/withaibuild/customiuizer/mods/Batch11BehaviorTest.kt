@@ -321,8 +321,7 @@ class Batch11BehaviorTest {
         )
 
         class FakeGroupHelper {
-            @Suppress("UNCHECKED_CAST")
-            val mUngroupedNotifications = map as java.util.Map<Int, Map<String, LinkedHashSet<String>>>
+            val mUngroupedNotifications = map
         }
 
         val chain = fakeChain(

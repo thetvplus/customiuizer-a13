@@ -2,6 +2,7 @@ package tv.withaibuild.customiuizer.installers;
 
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam;
 import tv.withaibuild.customiuizer.MainModule;
+import tv.withaibuild.customiuizer.mods.ScreenshotConfig;
 import tv.withaibuild.customiuizer.mods.SystemAudioAndVisualAndMoreHooks;
 
 /**
@@ -14,7 +15,7 @@ public final class MediaInstaller {
     public static void install(PackageReadyParam lpparam, String pkg) {
         if ("com.miui.screenshot".equals(pkg)) {
             if (MainModule.mPrefs.getBoolean("system_screenshot")) {
-                SystemAudioAndVisualAndMoreHooks.ScreenshotConfigHook(lpparam);
+                ScreenshotConfig.install(lpparam.getClassLoader());
             }
             int floatTime = MainModule.mPrefs.getInt("system_screenshot_floattime", 0);
             if (floatTime > 0) {

@@ -52,30 +52,14 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("Log.e(TAG, operation, throwable)", self.sd_text)
         self.assertNotIn("PreferenceFragmentBase", self.sd_text)
 
-    def test_all_five_operations_present_and_unique(self):
-        operations = [
-            "PreferenceFragmentBase.setDefaultValues",
+    def test_operations_are_unique_and_rethrow_fatal_failures(self):
+        operations = (
             "PreferenceFragmentBase.backup.write",
-            "PreferenceFragmentBase.backup.close",
             "PreferenceFragmentBase.restore.read",
             "PreferenceFragmentBase.restore.close",
-        ]
-        for op in operations:
-            with self.subTest(operation=op):
-                self.assertIn(f'SettingsDiagnostics.failure("{op}",', self.pf_text)
-
+        )
         found = re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', self.pf_text)
-        self.assertEqual(5, len(found))
-        self.assertEqual(len(found), len(set(found)), "operation names must be unique")
-
-    def test_fatal_guards_preserved_per_operation(self):
-        operations = [
-            "PreferenceFragmentBase.setDefaultValues",
-            "PreferenceFragmentBase.backup.write",
-            "PreferenceFragmentBase.backup.close",
-            "PreferenceFragmentBase.restore.read",
-            "PreferenceFragmentBase.restore.close",
-        ]
+        self.assertCountEqual(operations, found)
         for op in operations:
             with self.subTest(operation=op):
                 body = self._extract_catch_body_after_call(op)
@@ -85,15 +69,6 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
                 self.assertIn("is VirtualMachineError", body)
                 self.assertIn("throw", body)
 
-    def test_setDefaultValues_no_throw_or_dialog_after_call(self):
-        op = "PreferenceFragmentBase.setDefaultValues"
-        body = self._extract_catch_body_after_call(op)
-        self.assertIsNotNone(body)
-        self.assertNotIn("AlertDialog", body)
-        # Fatal re-throw is checked by test_fatal_guards_preserved_per_operation.
-        # After the fatal guard there must not be another throw for non-fatal t.
-        self.assertNotIn('throw t', body.split('throw t')[1] if 'throw t' in body else body)
-
     def test_backup_write_catch_preserves_ui_and_message(self):
         op = "PreferenceFragmentBase.backup.write"
         body = self._extract_catch_body_after_call(op)
@@ -102,15 +77,6 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("e.message", body)
         self.assertIn("R.string.warning", body)
         self.assertIn("AlertDialog.Builder", body)
-
-    def test_backup_close_finally_preserves_flush_and_close(self):
-        # The finally block surrounding the backup.close call must still flush/close output.
-        finally_block = self._extract_finally_block_after(
-            'SettingsDiagnostics.failure("PreferenceFragmentBase.backup.close"'
-        )
-        self.assertIsNotNone(finally_block)
-        self.assertIn("output?.flush()", finally_block)
-        self.assertIn("output?.close()", finally_block)
 
     def test_restore_read_catch_preserves_ui(self):
         op = "PreferenceFragmentBase.restore.read"

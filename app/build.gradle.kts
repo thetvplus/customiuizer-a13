@@ -6,6 +6,10 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
+abstract class GenerateSettings : Exec() {
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+}
+
 abstract class GenerateA13ReleaseProvenance : DefaultTask() {
     @get:Input abstract val sourceCommit: Property<String>
     @get:Input abstract val versionName: Property<String>
@@ -28,13 +32,14 @@ abstract class GenerateA13ReleaseProvenance : DefaultTask() {
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.compose.compiler)
 }
 
 kotlin {
     compilerOptions {
-        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4)
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4)
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("25"))
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_5)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_5)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_26)
     }
 }
 
@@ -55,8 +60,8 @@ val hasReleaseSigning = if (officialRelease && keystorePropertiesFile != null &&
     false
 }
 
-val lastVersion = 144
-val lastVersionName = "r13.14.3"
+val lastVersion = 145
+val lastVersionName = "r2612.1"
 val releaseSourceSha = providers.gradleProperty("releaseSourceSha").orElse("")
 if (officialRelease) {
     check(hasReleaseSigning) { "Official A13 build requires complete external signing properties" }
@@ -73,14 +78,15 @@ val supportedLocales = setOf(
     "cs-rCZ",
     "pt-rBR",
     "tr-rTR",
-    "es-rES"
+    "es-rES",
+    "ar"
 )
 
 android {
     namespace = "tv.withaibuild.customiuizer"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     // Keep the pinned SDK package aligned with tools/ci_install_android_sdk.sh.
-    buildToolsVersion = "36.0.0"
+    buildToolsVersion = "37.0.0"
 
     signingConfigs {
         create("v2") {
@@ -111,31 +117,17 @@ android {
     }
 
     buildTypes {
-        val releaseSigning = signingConfigs.getByName("v2")
-
-        getByName("release") {
-            isDebuggable = false
-            isMinifyEnabled = true
-            isShrinkResources = true
-            isCrunchPngs = true
-            if (hasReleaseSigning) signingConfig = releaseSigning
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+        val release = getByName("release")
+        val develop = create("develop") { versionNameSuffix = "-develop" }
+        for (optimized in listOf(release, develop)) {
+            optimized.isDebuggable = false
+            optimized.isMinifyEnabled = true
+            optimized.isShrinkResources = true
+            optimized.isCrunchPngs = true
+            optimized.proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-
-        create("develop") {
-            isDebuggable = false
-            isMinifyEnabled = true
-            isShrinkResources = true
-            isCrunchPngs = true
-            if (hasReleaseSigning) signingConfig = releaseSigning
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
+        // Inspection artifacts must never inherit the production certificate.
+        if (hasReleaseSigning) release.signingConfig = signingConfigs.getByName("v2")
 
         getByName("debug") {
             isDebuggable = true
@@ -162,17 +154,18 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_25
-        targetCompatibility = JavaVersion.VERSION_25
+        sourceCompatibility = JavaVersion.VERSION_26
+        targetCompatibility = JavaVersion.VERSION_26
     }
     java {
         toolchain {
-            languageVersion = JavaLanguageVersion.of(25)
+            languageVersion = JavaLanguageVersion.of(27)
         }
     }
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     dependenciesInfo {
@@ -187,16 +180,34 @@ android {
     testOptions {
         unitTests {
             isReturnDefaultValues = true
+            isIncludeAndroidResources = true
+            all {
+                it.jvmArgs("--enable-native-access=ALL-UNNAMED",
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens=java.base/java.util=ALL-UNNAMED")
+            }
         }
     }
 }
 
+val generateSettings = tasks.register<GenerateSettings>("generateSettings") {
+    workingDir(rootDir)
+    inputs.files(rootProject.file("tools/generate_settings.py"), rootProject.file("tools/check_settings_coverage.py"),
+        file("src/main/java/tv/withaibuild/customiuizer/SettingsPages.kt"),
+        fileTree("src/main/res/xml") { include("prefs*.xml") }).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputDirectory.set(layout.buildDirectory.dir("generated/source/settings"))
+    commandLine(providers.environmentVariable("PYTHON").orElse("python").get(), "-m", "tools.generate_settings",
+        outputDirectory.get().asFile.relativeTo(rootDir).invariantSeparatorsPath)
+}
+
 androidComponents {
     onVariants(selector().all()) { variant ->
+        variant.sources.kotlin!!.addGeneratedSourceDirectory(generateSettings, GenerateSettings::outputDirectory)
         variant.androidResources.localeFilters.addAll(supportedLocales)
         variant.outputs.forEach { output ->
             val suffix = when (variant.name) {
                 "debug" -> "-debug"
+                "develop" -> "-develop"
                 else -> ""
             }
             output.outputFileName.set("CustoMIUIzer-A13-$lastVersionName$suffix.apk")
@@ -227,26 +238,19 @@ val signingRequiredTasks = setOf(
     "packageRelease",
     "packageReleaseBundle",
     "packageReleaseUniversalApk",
-    "signReleaseBundle",
-    "assembleDevelop",
-    "bundleDevelop",
-    "packageDevelop",
-    "packageDevelopBundle",
-    "packageDevelopUniversalApk",
-    "signDevelopBundle"
+    "signReleaseBundle"
 )
 val signingConfigurationPath = keystorePropertiesPath ?: "(not configured)"
 
 tasks.configureEach {
     if (!hasReleaseSigning && name in signingRequiredTasks) {
-        val packagingKind = if (name.contains("Develop")) "develop" else "release"
         val signingFailureMessage =
-            "Formal $packagingKind packaging requires the A13 signing configuration. " +
+            "Formal release packaging requires the A13 signing configuration. " +
                 "Set the Gradle property 'customiuizerA13KeystoreProperties' or the " +
                 "environment variable 'CUSTOMIUIZER_A13_KEYSTORE_PROPERTIES' to a " +
                 "properties file containing storeFile, storePassword, keyAlias, and keyPassword. " +
                 "Configured path: $signingConfigurationPath. " +
-                "Unsigned CI verification may run tests, lint, and R8 only."
+                "Use the unsigned develop variant for inspection."
         doFirst {
             throw GradleException(signingFailureMessage)
         }
@@ -262,14 +266,28 @@ dependencies {
     implementation(platform(libs.kotlin.bom))
     implementation(libs.kotlin.stdlib)
     implementation(libs.commons.lang3)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.preference)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.fragment)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test)
+    debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.libxposed.api)
 
     constraints {
+        testImplementation(libs.host.guava)
+        testImplementation(libs.host.bcprov)
         // AGP resolves lint's host dependencies separately from the buildscript.
         listOf(libs.host.guava, libs.commons.lang3, libs.host.bcprov, libs.host.bcpkix,
             libs.host.bcutil, libs.host.httpclient).forEach {

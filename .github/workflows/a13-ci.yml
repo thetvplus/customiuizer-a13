@@ -1,0 +1,145 @@
+name: A13 CI
+run-name: A13 CI / ${{ github.ref_name }}
+
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+    branches:
+      - main
+    tags:
+      - 'r13.*'
+      - 'r[0-9][0-9][0-9][0-9].*'
+  pull_request:
+    branches:
+      - main
+      - 'devin/a13-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a13-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+
+jobs:
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Check PR impact
+        id: impact
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope=$(python tools/verify.py impact --base "$BASE_SHA")
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '27.0.1.1+4'
+          force-download: true
+          verify-signature: true
+
+      - name: Set up Android SDK
+        if: steps.impact.outputs.scope != 'docs'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install pinned Android SDK packages
+        if: steps.impact.outputs.scope != 'docs'
+        run: bash tools/ci_install_android_sdk.sh
+
+      - name: Set up Gradle
+        if: steps.impact.outputs.scope != 'docs'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-cleanup: on-success
+
+      - name: Install workflow parser
+        run: python -m pip install --disable-pip-version-check -r tools/requirements-ci.txt
+
+      - name: CI portability
+        run: python tools/check_ci_portability.py
+
+      - name: Python tool tests
+        run: python -m unittest discover -s tools/tests -p "test_*.py"
+
+      - name: Static governance checks
+        run: |
+          python tools/source_hazard_scan.py
+          python tools/catalog_contract_probe.py --catalog app/src/main/java/tv/withaibuild/customiuizer/mods/catalog/FeatureCatalog.kt --feature-id app/src/main/java/tv/withaibuild/customiuizer/mods/catalog/FeatureId.kt --diagnostic-ids app/src/main/java/tv/withaibuild/customiuizer/mods/diagnostics/DiagnosticIds.kt --matrix docs/rom-intelligence/A13_PROCESS_MATRIX.md
+          python tools/audit_hook_ownership.py --check
+          python tools/check_release_metadata.py
+
+      - name: Tag release metadata
+        if: github.ref_type == 'tag'
+        run: python tools/check_release_metadata.py --require-tag
+
+      - name: Release graph without signing or APK assembly
+        if: steps.impact.outputs.scope != 'docs'
+        run: python tools/check_release_build_graph.py
+
+      - name: Full verifier
+        env:
+          SCOPE: ${{ steps.impact.outputs.scope }}
+        run: |
+          if [[ "$SCOPE" == docs ]]; then
+            python tools/verify.py full --changed --base "${{ github.event.pull_request.base.sha }}"
+          else
+            python tools/verify.py full
+          fi
+
+      - name: Develop build and fatal lint
+        if: steps.impact.outputs.scope != 'docs'
+        run: ./gradlew --daemon :app:assembleDevelop :app:lintVitalDevelop
+
+      - name: Require optimized inspection files
+        if: steps.impact.outputs.scope != 'docs'
+        run: |
+          test -s app/build/outputs/mapping/develop/mapping.txt
+          test -s app/build/outputs/mapping/develop/configuration.txt
+          test -f app/build/outputs/mapping/develop/usage.txt
+          test -s app/build/outputs/apk/develop/*-develop.apk
+
+      - name: Upload CI artifacts
+        if: steps.impact.outputs.scope != 'docs'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a13-develop-apk-and-mapping
+          path: |
+            app/build/outputs/apk/develop/*-develop.apk
+            app/build/outputs/mapping/develop/mapping.txt
+            app/build/outputs/mapping/develop/usage.txt
+            app/build/outputs/mapping/develop/configuration.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a13-ci-diagnostics
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/lint-results-debug.*
+            app/build/outputs/mapping/develop/missing_rules.txt
+          if-no-files-found: ignore
+          retention-days: 7

@@ -17,14 +17,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 try:
+    from .check_release_metadata import VERSION, next_release, source_version, version_order
     from .verify_apk_provenance import verify_apk_provenance
 except ImportError:
+    from check_release_metadata import VERSION, next_release, source_version, version_order
     from verify_apk_provenance import verify_apk_provenance
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +36,6 @@ DOWNLOAD = POLICY["download_repository"]
 CERT = POLICY["certificate_sha256"]
 WORKFLOW = ".github/workflows/a13-signed-build.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
-VERSION = re.compile(r"r13\.(\d+)\.(\d+)")
 SECRETS = ("A13_KEYSTORE_BASE64", "A13_STORE_PASSWORD", "A13_KEY_ALIAS", "A13_KEY_PASSWORD")
 CANDIDATE_FILES = {"build-metadata.json", "SHA256SUMS", "release-notes.md", "attestation.sigstore.json"}
 RELEASE_FILES = {"build-metadata.json"}
@@ -103,7 +104,7 @@ def native_source(env: dict = os.environ) -> str:
         require(bool(path), "Missing GitHub workflow event")
         event = json.loads(Path(path).read_text(encoding="utf-8"))
         incoming = event.get("workflow_run", {})
-        expected = {"A13 Signed Build": ("a13-full-ci.yml", "push"),
+        expected = {"A13 Signed Build": ("a13-ci.yml", "push"),
                     "A13 Stable Release": ("a13-signed-build.yml", "workflow_run")}
         require(env.get("GITHUB_WORKFLOW") in expected, "Untrusted auto-release workflow")
         workflow_file, origin = expected[env["GITHUB_WORKFLOW"]]
@@ -176,46 +177,35 @@ def successful_jobs(record: dict, expected: dict[str, set[str]], *, allow_unsign
     return signed
 
 
-def main_ci(sha: str, *, wait_for_fast: bool = False) -> dict:
-    receipts = {}
-    for filename, job, required_steps in (
-        ("a13-fast-ci.yml", "fast", {"Full local verifier", "Python tool tests", "Static governance checks", "Release graph without signing or APK assembly"}),
-        ("a13-full-ci.yml", "full", {"Full verifier", "R8 without APK assembly or signing", "Python tool tests", "Release graph without signing or APK assembly"}),
-    ):
-        workflow = api(f"repos/{REPO}/actions/workflows/{filename}")
-        require(workflow["path"] == f".github/workflows/{filename}" and workflow.get("state") == "active", "Wrong CI workflow")
-        endpoint = f"repos/{REPO}/actions/workflows/{filename}/runs?head_sha={sha}&branch=main&per_page=100"
-        deadline = time.monotonic() + 420 if wait_for_fast and job == "fast" else 0
-        while True:
-            records = api(endpoint)["workflow_runs"]
-            if (time.monotonic() >= deadline or any(record.get("conclusion") == "success" for record in records)
-                    or (records and all(record.get("status") == "completed" for record in records))):
-                break
-            time.sleep(15)
-        found = None
-        for record in records:
-            try:
-                # Re-read instead of trusting a workflow_run event or list entry.
-                fresh = api(f"repos/{REPO}/actions/runs/{record['id']}")
-                check_run(fresh, workflow, sha, {"push", "workflow_dispatch"})
-                successful_jobs(fresh, {job: required_steps})
-            except ValueError:
-                continue
-            found = fresh
-            break
-        require(found is not None, f"No fully successful {filename} on the exact main SHA")
-        receipts[filename] = {"run_id": found["id"], "run_attempt": found["run_attempt"]}
-    return receipts
+def main_ci(sha: str) -> dict:
+    filename = "a13-ci.yml"
+    workflow = api(f"repos/{REPO}/actions/workflows/{filename}")
+    require(workflow["path"] == f".github/workflows/{filename}" and workflow.get("state") == "active", "Wrong CI workflow")
+    expected = {"fast": {"Full verifier", "Python tool tests", "Static governance checks", "CI portability",
+                         "Release graph without signing or APK assembly", "Develop build and fatal lint",
+                         "Require optimized inspection files", "Upload CI artifacts"}}
+    records = api(f"repos/{REPO}/actions/workflows/{filename}/runs?head_sha={sha}&branch=main&per_page=100")
+    for record in records["workflow_runs"]:
+        try:
+            fresh = api(f"repos/{REPO}/actions/runs/{record['id']}")
+            check_run(fresh, workflow, sha, {"push", "workflow_dispatch"})
+            successful_jobs(fresh, expected)
+        except ValueError:
+            continue
+        return {filename: {"run_id": fresh["id"], "run_attempt": fresh["run_attempt"]}}
+    raise ValueError(f"No fully successful {filename} on the exact main SHA")
 
 
-def source_version(text: str) -> tuple[str, int]:
-    code = re.search(r"val\s+lastVersion\s*=\s*(\d+)", text)
-    name = re.search(r'val\s+lastVersionName\s*=\s*"(r13\.\d+\.\d+)"', text)
-    require(code is not None and name is not None, "Missing A13 version metadata")
-    return name[1], int(code[1])
+def check_version_advance(name: str, code: int) -> None:
+    latest = api(f"repos/{REPO}/releases/latest")
+    previous, previous_code = source_version(source_file("app/build.gradle.kts", latest["target_commitish"]))
+    require(latest["tag_name"] == previous, "Latest stable tag differs from its source")
+    require(code > previous_code, "versionCode must increase from the latest release")
+    expected = next_release(previous, datetime.now(timezone.utc).date())
+    require(name == expected, f"Expected {expected} for the current UTC release month")
 
 
-def preflight(*, wait_for_fast: bool = False) -> str | None:
+def preflight() -> str | None:
     sha = native_source()
     automatic = os.environ["GITHUB_EVENT_NAME"] == "workflow_run"
     if not automatic:
@@ -223,7 +213,7 @@ def preflight(*, wait_for_fast: bool = False) -> str | None:
         require(event.get("inputs", {}).get("source_sha") == sha, "Confirmed source SHA differs from native main SHA")
     current_main(sha)
     environment_policy("release-signing")
-    main_ci(sha, wait_for_fast=wait_for_fast and automatic)
+    main_ci(sha)
     name, code = source_version((ROOT / "app/build.gradle.kts").read_text(encoding="utf-8"))
     require(code > POLICY["baseline_version_code"] and name != POLICY["baseline_version"], "Bump version before signing a new candidate")
     existing = find_release(REPO, name, {"version_name": name, "version_code": code}, dict(os.environ))
@@ -243,6 +233,7 @@ def preflight(*, wait_for_fast: bool = False) -> str | None:
         output(ready="false")
         summary(f"A signed candidate already exists for `{sha}`. Use original build {run_id} to recover publication.")
         return None
+    check_version_advance(name, code)
     current_main(sha)
     output(source_sha=sha, ready="true")
     summary(f"Signing request: {name} ({code}), exact main `{sha}`. Native Fast/Full CI, certificate and main-only Environment policy will be enforced.")
@@ -353,7 +344,7 @@ def sdk_tool(name: str) -> str:
     base = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     require(bool(base), "Android SDK is required for APK verification")
     suffix = ".bat" if os.name == "nt" and name == "apksigner" else ".exe" if os.name == "nt" else ""
-    tool = Path(base) / "build-tools/36.0.0" / (name + suffix)
+    tool = Path(base) / "build-tools/37.0.0" / (name + suffix)
     require(tool.is_file(), f"Missing pinned Android tool: {name}")
     return str(tool)
 
@@ -478,7 +469,7 @@ def extract_candidate(data: bytes, folder: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
         names = [entry.filename for entry in entries]
-        apk_names = [name for name in names if re.fullmatch(r"CustoMIUIzer-A13-r13\.\d+\.\d+\.apk", name)]
+        apk_names = [name for name in names if re.fullmatch(rf"CustoMIUIzer-A13-{VERSION.pattern}\.apk", name)]
         require(len(apk_names) == 1 and len(names) == 5 and set(names) == CANDIDATE_FILES | set(apk_names), "Unexpected candidate files")
         require(sum(entry.file_size for entry in entries) < 64 * 1024 * 1024
                 and all((entry.external_attr >> 16) & 0o170000 != 0o120000 for entry in entries), "Unsafe candidate archive")
@@ -577,11 +568,11 @@ def find_release(repository: str, tag: str, metadata: dict, env: dict):
             elif not record["draft"]:
                 existing = record["tag_name"]
                 if repository == DOWNLOAD:
-                    match = re.fullmatch(r"(\d+)-r13\.\d+\.\d+", existing)
+                    match = re.fullmatch(r"([0-9]+)-.+", existing)
                     require(match is None or int(match[1]) < metadata["version_code"], "Xposed has a newer/equal versionCode")
                 elif VERSION.fullmatch(existing):
-                    require(tuple(map(int, VERSION.fullmatch(existing).groups())) <
-                            tuple(map(int, VERSION.fullmatch(metadata["version_name"]).groups())), "Source has a newer/equal version")
+                    require(version_order(existing) < version_order(metadata["version_name"]),
+                            "Source has a newer/equal version")
         if len(records) < 100:
             return found
     raise ValueError("Release history exceeds bounded scan")
@@ -665,9 +656,7 @@ def publish(metadata: dict, folder: Path, destination: str) -> None:
     source = existing[REPO]
     if source is None or source["draft"]:
         current_main(metadata["source_sha"])
-        latest = api(f"repos/{REPO}/releases/latest")
-        _, previous_code = source_version(source_file("app/build.gradle.kts", latest["target_commitish"]))
-        require(metadata["version_code"] > previous_code, "versionCode must increase from the latest release")
+        check_version_advance(metadata["version_name"], metadata["version_code"])
     # Old main is accepted only for recovery after its unchanged source Release
     # has been fully verified. Exact successful CI is always required.
     main_ci(metadata["source_sha"])
@@ -687,7 +676,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "preflight":
-            preflight(wait_for_fast=True)
+            preflight()
         elif args.command == "build":
             build()
         elif args.command == "cleanup":
