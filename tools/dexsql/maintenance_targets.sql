@@ -111,6 +111,30 @@ WHERE f.field_descriptor IN (
     'Lcom/android/systemui/statusbar/notification/collection/NotificationEntry;->row:Lcom/android/systemui/statusbar/notification/row/ExpandableNotificationRow;'
 ) ORDER BY f.field_descriptor;
 
+-- MIUI gestures: status bar and control center share the display controller, not touch state.
+SELECT d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE m.method_descriptor IN (
+    'Lcom/android/systemui/statusbar/phone/CentralSurfacesImpl;->onTouchEvent(Landroid/view/MotionEvent;)V',
+    'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessController;->setBrightness(F)V'
+) ORDER BY m.method_descriptor;
+
+SELECT d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE (f.class_descriptor = 'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessController;'
+       AND f.field_name IN ('mDisplayId', 'mDisplayManager', 'mMinimumBacklight', 'mMaximumBacklight'))
+   OR (f.class_descriptor = 'Lcom/android/systemui/controlcenter/policy/ControlCenterControllerImpl;'
+       AND f.field_name = 'brightnessController')
+ORDER BY f.field_descriptor;
+
+SELECT DISTINCT d.entry_name, method, callee
+FROM method_calls JOIN dex_files d USING (file_id)
+WHERE method LIKE 'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessController;->%'
+  AND callee IN ('Landroid/hardware/display/DisplayManager;->getBrightness(I)F',
+                 'Landroid/hardware/display/DisplayManager;->setTemporaryBrightness(IF)V',
+                 'Landroid/hardware/display/DisplayManager;->setBrightness(IF)V')
+ORDER BY method, callee;
+
 -- Host SystemUI APK: confirm the factory declaration and its real caller.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)

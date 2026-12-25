@@ -42,6 +42,7 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 | 桌面布局 → iOS Dock | A13_COMPAT_VARIANT | 由 MIUI Home 的 HotSeats 管理图标范围、全宽背景和编辑态。原生模糊不可用时退回半透明面板。 |
 | 系统 → 最近任务 → iOS Deck | A13_COMPAT_VARIANT | 适配 MIUI 14 横向布局的 TaskViewTransform。保留原生滑动和任务操作，纵向布局不变。 |
 | 系统 → 截图 → 截图配置 | A13_COMPAT_VARIANT | 对照 [A14 r2612.10](https://github.com/thetvplus/customiuizer-a14/commit/9ebc06c85a1916ae05186561c65eda9893714d99) 的截图格式和质量修复。xaga 的 MIUIScreenshot 10400034 通过 v3 校验，DEX 头摘要不匹配，目录工具仍拒绝输入。单独用 [DexSQL](../tools/dexsql/screenshot_candidates.sql) 定位 `x0.e$a.a`，保存方法同步对传入的位图执行 `compress`。仅在匹配保存方法时成组安装，关闭时沿用系统保存行为。veux 的 10400113 未通过签名校验，不能证明设备兼容。 |
+| 系统 → 状态栏 → 手势控制 | A13_COMPAT_VARIANT | 由状态栏和控制中心各自处理手势。亮度预览与松手提交使用同一显示器，取消或回到原值时清除预览。音量和点按不查亮度控制器。 |
 | 系统 → 声音 → iOS 音量 | A13_COMPAT_VARIANT | 使用 MIUI 14 插件的音量列与原生滑杆。保留音频控制、展开和安全音量提示。 |
 
 这些功能独立关闭。[A13 宿主证据](rom-intelligence/A13_SAMPLES.md#外观与截图的宿主入口)记录方法声明、写入和重载路径。xaga MIUI 14 的 SystemUI、桌面与控制中心插件已核对实际类和方法。静态结果不替代设备上的触摸、动画与生命周期验收。
