@@ -292,16 +292,28 @@ class ArtifactAndProvenanceTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         verify_apk_provenance(apk, SOURCE, "r13.14.1", 142)
 
-    def test_signature_rejects_wrong_or_additional_signers(self):
-        valid = f"Verified using v2 scheme (APK Signature Scheme v2): true\nSigner #1 certificate SHA-256 digest: {release.CERT}"
-        release.check_signature(valid)
-        for text in (valid.replace(release.CERT, "0" * 64), valid.replace("true", "false"), valid + "\nSigner #2 certificate SHA-256 digest: " + release.CERT):
-            with self.assertRaises(ValueError):
+    def test_signature_requires_one_pinned_v2_signer_across_build_tools(self):
+        valid = ("Verified using v2 scheme (APK Signature Scheme v2): true\n"
+                 "Number of signers: 1\n"
+                 f"V2 Signer: certificate SHA-256 digest: {release.CERT}\n")
+        release.check_signature(valid.replace("V2 Signer:", "Signer #1"))
+        release.check_signature(valid + "V2 Signer: public key SHA-256 digest: " + "0" * 64 + "\n")
+        for text in (
+            valid.replace(release.CERT, "0" * 64),
+            valid.replace("true", "false"),
+            valid.replace("Number of signers: 1\n", ""),
+            valid.replace("signers: 1", "signers: 2"),
+            valid.replace("V2 Signer:", "V3 Signer:"),
+            valid + f"V2 Signer: certificate SHA-256 digest: {release.CERT}\n",
+            valid + f"Signer #2 certificate SHA-256 digest: {release.CERT}\n",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
                 release.check_signature(text)
 
     def test_badging_rejects_wrong_version_package_sdk_abi_or_debug(self):
         valid = "package: name='tv.withaibuild.customiuizer.r13' versionCode='142' versionName='r13.14.1'\nsdkVersion:'33'\ntargetSdkVersion:'34'\nnative-code: 'arm64-v8a'"
         release.check_badging(valid, "r13.14.1", 142)
+        release.check_badging(valid.replace("\n", "\r\n") + "\r\n", "r13.14.1", 142)
         release.check_badging(valid.replace("sdkVersion:", "minSdkVersion:").replace("\nnative-code: 'arm64-v8a'", ""), "r13.14.1", 142)
         for text in (valid.replace("142", "141"), valid.replace(".r13", ".r14"), valid.replace("'33'", "'34'"), valid.replace("'arm64-v8a'", "'x86'"), valid + "\napplication-debuggable"):
             with self.assertRaises(ValueError):

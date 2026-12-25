@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Protected A13 signing and promotion. Ordinary CI never invokes signing.
 
-Successful main Full CI triggers signing after exact Fast/Full CI checks.
+Successful A13 CI on the exact main commit triggers signing.
 A separate promotion verifies and publishes the original attested candidate.
 """
 from __future__ import annotations
@@ -350,18 +350,25 @@ def sdk_tool(name: str) -> str:
 
 
 def check_signature(text: str) -> None:
-    signers = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)", text)
-    require(signers == [CERT] and "Verified using v2 scheme (APK Signature Scheme v2): true" in text,
-            "APK must have the one expected certificate and a valid v2 signature")
+    lines = text.splitlines()
+    require("Verified using v2 scheme (APK Signature Scheme v2): true" in lines, "APK v2 signature verification failed")
+    counts = [line for line in lines if line.startswith("Number of signers:")]
+    require(counts == ["Number of signers: 1"], "APK must have exactly one signer")
+    # Build Tools 37 identifies the signer by scheme instead of numbering it.
+    certificates = [line for line in lines if "certificate SHA-256 digest:" in line]
+    require(len(certificates) == 1 and certificates[0] in (
+        f"V2 Signer: certificate SHA-256 digest: {CERT}",
+        f"Signer #1 certificate SHA-256 digest: {CERT}",
+    ), "APK must have exactly the historical A13 certificate")
 
 
 def check_badging(text: str, name: str, code: int) -> None:
     match = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", text)
     require(match is not None and match.groups() == ("tv.withaibuild.customiuizer.r13", str(code), name), "APK package/version mismatch")
-    # Current A13 has no native libraries. If libraries are added, only the
-    # declared arm64-v8a ABI is allowed. New aapt2 uses minSdkVersion.
+    # Older A13 builds shipped without native libraries. Compose adds arm64-v8a.
+    native = [line for line in text.splitlines() if line.startswith("native-code:")]
     require(re.search(r"(?:sdkVersion|minSdkVersion):'33'", text) is not None and "targetSdkVersion:'34'" in text
-            and re.findall(r"native-code: (.+)", text) in ([], ["'arm64-v8a'"])
+            and native in ([], ["native-code: 'arm64-v8a'"])
             and "application-debuggable" not in text and "application-testOnly" not in text,
             "APK SDK, ABI or release flags differ")
 

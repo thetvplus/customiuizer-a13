@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full current main SHA with successful Fast and Full CI
+        description: Full current main SHA with successful A13 CI
         type: string
         required: true
   workflow_run:
