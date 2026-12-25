@@ -14,13 +14,19 @@ class AudioVisualizerLifecycleTest {
     fun bandLimitsArePrecomputedWithinTheAvailableFftBins() {
         val bands = floatArrayOf(60f, 250f, 500f, 2_000f, 8_000f, 22_050f)
 
-        val limits = audioVisualizerBandBinLimits(bands, 1_024)
+        val limits = IntArray(bands.size)
+        computeBandBinLimits(bands, 1_024, 44_100_000, limits)
 
         assertArrayEquals(intArrayOf(2, 6, 12, 47, 186, 512), limits)
         for (index in 1 until limits.size) {
             assertTrue(limits[index - 1] <= limits[index])
         }
         assertTrue(limits.all { it in 1..512 })
+
+        computeBandBinLimits(bands, 1_024, 48_000_000, limits)
+        assertArrayEquals(intArrayOf(2, 6, 11, 43, 171, 471), limits)
+        computeBandBinLimits(bands, 512, 0, limits)
+        assertArrayEquals(intArrayOf(1, 3, 6, 24, 93, 256), limits)
     }
 
     @Test
