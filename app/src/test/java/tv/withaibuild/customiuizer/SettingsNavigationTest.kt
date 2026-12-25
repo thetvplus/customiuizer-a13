@@ -18,6 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 import tv.withaibuild.customiuizer.settings.searchIndex
 import tv.withaibuild.customiuizer.subs.CategorySelector
 import tv.withaibuild.customiuizer.subs.System_AutoBrightness
+import tv.withaibuild.customiuizer.subs.System_ScreenshotConfig
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.matching
@@ -89,6 +90,33 @@ class SettingsNavigationTest {
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun screenshotControlsFollowTheSelectedFormatAndFolder() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            compose.runOnIdle {
+                val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+                home.openSubFragment(System_ScreenshotConfig(), null, Helpers.SettingsType.Preference,
+                    Helpers.ActionBarType.HomeUp, R.string.system_screenshot_title, R.xml.prefs_system_screenshot)
+            }
+            val quality = compose.onNodeWithTag("pref_key_system_screenshot_quality")
+            val format = compose.onNodeWithTag("pref_key_system_screenshot_format")
+            val directory = compose.onNodeWithTag("pref_key_system_screenshot_mypath")
+            quality.assertIsNotEnabled()
+            compose.onNodeWithTag("pref_key_system_screenshot").performClick()
+            quality.assertIsEnabled()
+            format.performClick()
+            compose.onNodeWithText("PNG").performClick()
+            quality.assertIsNotEnabled()
+            format.performClick()
+            compose.onNodeWithText("WEBP").performClick()
+            quality.assertIsEnabled()
+            directory.assertIsNotEnabled()
+            compose.onNodeWithTag("pref_key_system_screenshot_path").performClick()
+            compose.onNode(hasText(activity.getString(R.string.array_path)) and isSelectable()).performClick()
+            directory.assertIsEnabled()
+        }
+    }
+
     @Test fun brightnessEditorRespectsDependenciesAndCommitsOnlyValidValues() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()

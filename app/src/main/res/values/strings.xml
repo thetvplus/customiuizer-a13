@@ -220,6 +220,7 @@
     <string name="system_screenshot_format_title">Format</string>
     <string name="system_screenshot_quality_title">Quality</string>
     <string name="system_screenshot_path_title">Save folder</string>
+    <string name="screenshot_directory_invalid">Choose a local folder under Pictures or DCIM</string>
     <string name="system_gallery_screenshots_path_title">Gallery screenshots folder</string>
     <string name="system_screenshot_overlay_title">Hide overlays on screenshots</string>
     <string name="system_screenshot_overlay_summ">Temporarily hide overlays while taking a screenshot</string>

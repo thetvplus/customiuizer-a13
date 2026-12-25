@@ -195,6 +195,7 @@
     <string name="system_screenshot_format_title">تنسيق</string>
     <string name="system_screenshot_quality_title">الجودة</string>
     <string name="system_screenshot_path_title">مجلّد الحفظ</string>
+    <string name="screenshot_directory_invalid">اختر مجلداً متوفراً على التخزين المحلي (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">مجلد لقطات الشاشة</string>
     <string name="system_screenshot_overlay_title">إخفاء على لقطات الشاشة</string>
     <string name="system_screenshot_overlay_summ">يختبئ مؤقتاً بينما يلتقط لقطة</string>

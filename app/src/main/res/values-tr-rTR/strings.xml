@@ -174,6 +174,7 @@ ss - iki basamaklı saniye(09)</string>
     <string name="system_screenshot_format_title">Biçim</string>
     <string name="system_screenshot_quality_title">Kalite</string>
     <string name="system_screenshot_path_title">Klasörü kaydet</string>
+    <string name="screenshot_directory_invalid">Yerel depolamada kullanılabilir bir klasör seçin (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Galeri ekran görüntüleri klasörü</string>
     <string name="system_screenshot_overlay_title">Ekran görüntülerindeki kaplamaları gizle</string>
     <string name="system_screenshot_overlay_summ">Ekran görüntüsü alırken kaplamaları geçici olarak gizle</string>

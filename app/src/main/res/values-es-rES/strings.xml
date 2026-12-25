@@ -192,6 +192,7 @@
     <string name="system_screenshot_format_title">Formato</string>
     <string name="system_screenshot_quality_title">Calidad</string>
     <string name="system_screenshot_path_title">Carpeta de almacenamiento</string>
+    <string name="screenshot_directory_invalid">Elige una carpeta disponible en el almacenamiento local (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Carpeta de la galería para capturas de pantalla</string>
     <string name="system_screenshot_overlay_title">Ocultar ventanas sobrepuestas en capturas de pantalla</string>
     <string name="system_screenshot_overlay_summ">Ocultar ventanas sobrepuestas temporalmente mientras se toma una captura de pantalla</string>

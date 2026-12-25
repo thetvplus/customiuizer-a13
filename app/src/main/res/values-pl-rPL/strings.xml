@@ -173,6 +173,7 @@
     <string name="system_screenshot_format_title">Format</string>
     <string name="system_screenshot_quality_title">Jakość</string>
     <string name="system_screenshot_path_title">Zapisz folder</string>
+    <string name="screenshot_directory_invalid">Wybierz dostępny folder w pamięci lokalnej (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Folder zrzutów ekranu galerii</string>
     <string name="system_screenshot_overlay_title">Ukryj nakładki na zrzutach ekranu</string>
     <string name="system_screenshot_overlay_summ">Tymczasowo ukryj nakładki podczas robienia zrzutu ekranu (najpierw dodaj aplikacje z nakładkami do LSPosed Scope)</string>

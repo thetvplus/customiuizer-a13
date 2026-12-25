@@ -34,8 +34,8 @@
 	<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 		android:key="pref_key_system_screenshot_path"
 		android:title="@string/system_screenshot_path_title"
-		android:entries="@array/screenshotpath"
-		android:entryValues="@array/screenshotpath_val"
+		android:entries="@array/screenshot_save_path"
+		android:entryValues="@array/screenshot_save_path_val"
 		android:defaultValue="1"
 		miuizer:valueAsSummary="true" />
 

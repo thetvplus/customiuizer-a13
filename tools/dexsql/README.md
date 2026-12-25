@@ -8,17 +8,19 @@
 
 ```sh
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
+python -m tools.rom_catalog "$ROM" screenshot --query screenshot_candidates
 python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract
 python -m tools.rom_catalog "$ROM" services --definitions 'Lcom/android/server/TelephonyRegistry$Record;'
 python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/SystemUIApplication;->onCreate()V'
 ```
 
-只传目录和作用域即可检查文件。支持 `framework`、`services`、`miui-services`、`systemui`、`plugin`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，并逐个核对 classes DEX 的 ZIP CRC、SHA-1 头摘要及 Adler-32。任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
+只传目录和作用域即可检查文件。支持 `framework`、`services`、`miui-services`、`systemui`、`plugin`、`screenshot`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，并逐个核对 classes DEX 的 ZIP CRC、SHA-1 头摘要及 Adler-32。任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
 
 ## 查询清单
 
 | 查询 | 输入与用途 |
 | --- | --- |
+| `screenshot_candidates.sql` | 截图保存方法候选。用 `decode` 核对位图、流、压缩格式与质量的调用关系。 |
 | `definition_sources.sql` | 宿主、插件 / split、必要 framework 的 DEX 来源。 |
 | `bootstrap_contract.sql` | A13 Application.attach / SystemUIApplication.onCreate 声明与来源。 |
 | `apk_hook_api_definitions.sql` | R8 模块 APK 或 DEX；Hook API 为 compileOnly，结果应为零行。 |

@@ -2,7 +2,7 @@
 
 ## 范围与基线
 
-最新 `main` 非纯 Markdown 推送通过 A13 CI 后进入自动签名预检。预检核对同一 SHA 的 必需检查步骤、无签名 develop 包与 R8 映射上传和发行状态。已有正式版或候选时复用原件，新候选的 versionCode 必须高于最近正式版。发布前再次检查递增关系，签名产物经证明验证后同步源码与 Xposed 两仓。
+最新 `main` 非纯 Markdown 推送通过 A13 CI 后进入自动签名预检。预检核对同一 SHA 的必需检查步骤、无签名 develop 包与 R8 映射上传和发行状态。已有正式版或候选时复用原件，新候选的 versionCode 必须高于最近正式版。发布前再次检查递增关系，签名产物经证明验证后同步源码与 Xposed 两仓。
 每个正式版通过一次 Squash PR 合入 main，合并前复审核心变更和 Actions 记录。
 人工 `workflow_dispatch` 保留为恢复入口，要求精确 SHA/原始 Run ID。两个 Environment 继续隔离签名与跨仓发布 Secrets，但不配置 required reviewers；仅允许 `main`。
 候选验证检查工作流、来源、证书、Artifact 与原始 attempt。

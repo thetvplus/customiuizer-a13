@@ -193,6 +193,7 @@
     <string name="system_screenshot_format_title">格式</string>
     <string name="system_screenshot_quality_title">品質</string>
     <string name="system_screenshot_path_title">存放目錄</string>
+    <string name="screenshot_directory_invalid">請選擇本機 Pictures 或 DCIM 下的資料夾</string>
     <string name="system_gallery_screenshots_path_title">相簿截圖目錄</string>
     <string name="system_screenshot_overlay_title">截圖時隱藏疊加層</string>
     <string name="system_screenshot_overlay_summ">進行截圖時臨時隱藏疊加層</string>

@@ -193,6 +193,7 @@
     <string name="system_screenshot_format_title">Định dạng</string>
     <string name="system_screenshot_quality_title">Chất lượng</string>
     <string name="system_screenshot_path_title">Lưu thư mục</string>
+    <string name="screenshot_directory_invalid">Chọn thư mục khả dụng trên bộ nhớ cục bộ (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Thư mục lưu ảnh chụp màn hình</string>
     <string name="system_screenshot_overlay_title">Ẩn lớp phủ khi chụp ảnh màn hình</string>
     <string name="system_screenshot_overlay_summ">Tạm thời ẩn lớp phủ khi chụp ảnh màn hình (Trước tiên, hãy thêm các ứng dụng có lớp phủ vào LSPosed)</string>

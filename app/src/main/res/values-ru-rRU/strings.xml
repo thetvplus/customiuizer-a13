@@ -192,6 +192,7 @@
     <string name="system_screenshot_format_title">Формат</string>
     <string name="system_screenshot_quality_title">Качество</string>
     <string name="system_screenshot_path_title">Папка для сохранения</string>
+    <string name="screenshot_directory_invalid">Выберите доступную папку в локальном хранилище (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Папка со скриншотами галереи</string>
     <string name="system_screenshot_overlay_title">Скрыть оверлеи на скриншотах</string>
     <string name="system_screenshot_overlay_summ">Временно скрыть слои при создании скриншота</string>

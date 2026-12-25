@@ -34,17 +34,18 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 
 旧的逐阶段论证可追溯至固定提交的 [核心维护](https://github.com/thetvplus/customiuizer-a13/blob/78fe48b3ea1f7fa8637215a26025ff464ad25708/docs/A13_CORE_MAINTENANCE.md) 和 [RC 记录](https://github.com/thetvplus/customiuizer-a13/blob/78fe48b3ea1f7fa8637215a26025ff464ad25708/docs/A13_RC.md)。
 
-## A14 外观功能的 A13 合同
+## A14 功能的 A13 合同
 
 | 位置 | 分类 | A13 所有者与回退 |
 | --- | --- | --- |
 | 系统 → 状态栏 → 电量图标样式 → Duo | A13_COMPAT_VARIANT | SystemUI 复用电量、网络、耳机状态和原生图标生命周期。MIUI 14 的蓝牙回调为 updateConnected，有线走 updateHeadsetPlug。可选提示不可用时保留电量和网络。 |
 | 桌面布局 → iOS Dock | A13_COMPAT_VARIANT | 由 MIUI Home 的 HotSeats 管理图标范围、全宽背景和编辑态。原生模糊不可用时退回半透明面板。 |
 | 系统 → 最近任务 → iOS Deck | A13_COMPAT_VARIANT | 适配 MIUI 14 横向布局的 TaskViewTransform。保留原生滑动和任务操作，纵向布局不变。 |
+| 系统 → 截图 → 截图配置 | A13_COMPAT_VARIANT | 对照 [A14 r2612.10](https://github.com/thetvplus/customiuizer-a14/commit/9ebc06c85a1916ae05186561c65eda9893714d99) 的截图格式和质量修复。xaga 的 MIUIScreenshot 10400034 通过 v3 校验，DEX 头摘要不匹配，目录工具仍拒绝输入。单独用 [DexSQL](../tools/dexsql/screenshot_candidates.sql) 定位 `x0.e$a.a`，保存方法同步对传入的位图执行 `compress`。仅在匹配保存方法时成组安装，关闭时沿用系统保存行为。veux 的 10400113 未通过签名校验，不能证明设备兼容。 |
 | 系统 → 声音 → iOS 音量 | A13_COMPAT_VARIANT | 使用 MIUI 14 插件的音量列与原生滑杆。保留音频控制、展开和安全音量提示。 |
 
 这些功能独立关闭。xaga MIUI 14 的 SystemUI、桌面与控制中心插件已核对实际类和方法。静态结果不替代设备上的触摸、动画与生命周期验收。
 
 依据 xaga MIUI 14 样本核对 SystemUI、MIUI Home、MIUISystemUIPlugin 的 APK v3 签名，三者签名证书 SHA-256 均为 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`。后两者的 DEX 头摘要不匹配，单独检查签名覆盖的类定义与调用。原始 DexSQL 目录检查仍拒绝摘要不符的输入。veux 样本三包未通过相同签名校验，不能据此推断 HyperOS 1 的运行行为。
 
-A14 主线至 `29b42e6e` 的阿拉伯语数字、亮度延迟读取、备份覆盖、提示归属与自动化修复适用于本项目。A14 桌面分支至 `9a5fff6f` 的方向切换和小窗经验用于检查 MIUI 14 自有的布局与触摸路径。宿主差异使新版控制中心、NFC 和更新服务的行为不能直接类推。
+A14 主线至 `9ebc06c8` 的截图保存、音乐频谱停帧、阿拉伯语数字、亮度延迟读取、备份覆盖、提示归属与自动化修复适用于本项目。A14 桌面分支至 `9a5fff6f` 的方向切换和小窗经验用于检查 MIUI 14 自有的布局与触摸路径。宿主差异使新版控制中心、NFC 和更新服务的行为不能直接类推。

@@ -685,13 +685,24 @@
 		<item>@string/array_default</item>
 		<item>Pictures</item>
 		<item>DCIM</item>
-<!--		<item>@string/array_path</item>-->
 	</string-array>
 	<string-array name="screenshotpath_val">
 		<item>1</item>
 		<item>2</item>
 		<item>3</item>
-<!--		<item>4</item>-->
+	</string-array>
+
+	<string-array name="screenshot_save_path">
+		<item>@string/array_default</item>
+		<item>Pictures</item>
+		<item>DCIM</item>
+		<item>@string/array_path</item>
+	</string-array>
+	<string-array name="screenshot_save_path_val">
+		<item>1</item>
+		<item>2</item>
+		<item>3</item>
+		<item>4</item>
 	</string-array>
 
     <string-array name="inactivebrightness">

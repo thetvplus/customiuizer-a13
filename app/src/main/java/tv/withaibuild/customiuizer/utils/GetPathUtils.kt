@@ -3,86 +3,50 @@ package tv.withaibuild.customiuizer.utils
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import java.io.File
+import java.nio.file.InvalidPathException
 
 object GetPathUtils {
-
-    private const val PATH_TREE = "tree"
-    private const val PRIMARY_TYPE = "primary"
-    private const val RAW_TYPE = "raw"
-
-    /**
-     * @param uri DocumentsUI URI
-     * @return file path of Uri
-     */
-    @JvmStatic
+    // Cloud providers can return local-looking IDs without filesystem semantics.
     fun getDirectoryPathFromUri(context: Context, uri: Uri?): String? {
-        if (uri == null) return null
+        if (uri?.scheme == "file") return uri.path
+        if (uri?.scheme != "content" || uri.authority !in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents") ||
+            !DocumentsContract.isTreeUri(uri)) return null
+        val id = try { DocumentsContract.getTreeDocumentId(uri) } catch (_: IllegalArgumentException) { return null }
+        if (id.startsWith("raw:")) return id.substring(4)
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val parts = id.split(":", limit = 2)
+        if (parts.size != 2) return null
+        val root = if (parts[0].equals("primary", true)) Environment.getExternalStorageDirectory()
+            else context.getSystemService(StorageManager::class.java).storageVolumes
+                .firstOrNull { it.uuid.equals(parts[0], true) }?.directory ?: return null
+        val relative = parts[1]
+        if (File(relative).isAbsolute || relative.split('/').any { it == ".." || it == "." }) return null
+        return File(root, relative).path
+    }
 
-        if ("file" == uri.scheme) return uri.path
-
-        if (isTreeUri(uri)) {
-            val treeId = getTreeDocumentId(uri) ?: return null
-
-            val paths = treeId.split(":")
-            val type = paths[0]
-            val subPath = if (paths.size == 2) paths[1] else ""
-
-            return when {
-                RAW_TYPE.equals(type, ignoreCase = true) -> {
-                    treeId.substring(treeId.indexOf(File.separator))
-                }
-                PRIMARY_TYPE.equals(type, ignoreCase = true) -> {
-                    Environment.getExternalStorageDirectory().toString() + File.separator + subPath
-                }
-                else -> {
-                    val pathSegment = treeId.split(":")
-                    val rootPath = getRemovableStorageRootPath(context, paths[0])
-                    if (pathSegment.size == 1) {
-                        rootPath
-                    } else {
-                        rootPath + File.separator + pathSegment[1]
-                    }
-                }
-            }
+    fun imageLocation(context: Context, directory: String): Pair<Uri, String>? {
+        val path = try { File(directory).toPath() } catch (_: InvalidPathException) { return null }
+        if (!path.isAbsolute || path != path.normalize()) return null
+        val primary = Environment.getExternalStorageDirectory().toPath().normalize()
+        val root: java.nio.file.Path
+        val collection: Uri
+        if (path.startsWith(primary)) {
+            root = primary
+            collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        } else {
+            val volume = context.getSystemService(StorageManager::class.java).storageVolumes.firstOrNull {
+                it.directory?.toPath()?.normalize()?.let(path::startsWith) == true
+            } ?: return null
+            root = volume.directory?.toPath()?.normalize() ?: return null
+            collection = MediaStore.Images.Media.getContentUri(volume.mediaStoreVolumeName ?: return null)
         }
-        return null
-    }
-
-    private fun getRemovableStorageRootPath(context: Context, storageId: String): String {
-        val rootPath = StringBuilder()
-        val externalFilesDirs = context.getExternalFilesDirs(null)
-        for (fileDir in externalFilesDirs) {
-            if (fileDir.path.contains(storageId)) {
-                val pathSegment = fileDir.path.split(File.separator)
-                for (segment in pathSegment) {
-                    if (segment == storageId) {
-                        rootPath.append(storageId)
-                        break
-                    }
-                    rootPath.append(segment).append(File.separator)
-                }
-                break
-            }
-        }
-        return rootPath.toString()
-    }
-
-    // https://github.com/rcketscientist/DocumentActivity/blob/master/library/src/main/java/com/anthonymandra/framework/DocumentUtil.java#L56
-    /**
-     * Extract the via [DocumentsContract.Document.COLUMN_DOCUMENT_ID] from the given URI.
-     * From [DocumentsContract] but return null instead of throw
-     */
-    private fun getTreeDocumentId(uri: Uri): String? {
-        val paths = uri.pathSegments
-        return if (paths.size >= 2 && PATH_TREE == paths[0]) {
-            paths[1]
-        } else null
-    }
-
-    private fun isTreeUri(uri: Uri): Boolean {
-        val paths = uri.pathSegments
-        return paths.size == 2 && PATH_TREE == paths[0]
+        val relative = root.relativize(path).toString().replace(File.separatorChar, '/')
+        val topLevel = relative.substringBefore('/')
+        if (topLevel != Environment.DIRECTORY_PICTURES && topLevel != Environment.DIRECTORY_DCIM) return null
+        return collection to "$relative/"
     }
 }

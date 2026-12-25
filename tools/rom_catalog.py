@@ -20,13 +20,14 @@ SCOPES = {
     "miui-services": ("system_ext/framework/miui-services.jar",),
     "systemui": ("system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk",),
     "plugin": ("product/app/MIUISystemUIPlugin/MIUISystemUIPlugin.apk",),
+    "screenshot": ("product/app/MIUIScreenshot/MIUIScreenshot.apk",),
     "settings": ("system_ext/priv-app/Settings/Settings.apk",),
     "home": ("product/priv-app/MiuiHomeT/MiuiHomeT.apk",),
     "security": ("product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk",
                  "product/priv-app/MIUISecurityCenterGlobal/MIUISecurityCenterGlobal.apk"),
 }
 QUERIES = ("definition_sources", "bootstrap_contract", "telephony_contract", "telephony_callers",
-           "notification_channel_contract", "maintenance_targets")
+           "notification_channel_contract", "maintenance_targets", "screenshot_candidates")
 SQL = Path(__file__).with_name("dexsql")
 
 

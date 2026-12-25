@@ -193,6 +193,7 @@
     <string name="system_screenshot_format_title">Formát</string>
     <string name="system_screenshot_quality_title">Kvalita</string>
     <string name="system_screenshot_path_title">Umístění složky</string>
+    <string name="screenshot_directory_invalid">Vyberte dostupnou složku v místním úložišti (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Složka snímků obrazovky galerie</string>
     <string name="system_screenshot_overlay_title">Skrytí překryvných prvků na snímcích obrazovky</string>
     <string name="system_screenshot_overlay_summ">Dočasně skrýt potahy při pořízení snímku obrazovky</string>

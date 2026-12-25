@@ -215,6 +215,7 @@
     <string name="system_screenshot_format_title">格式</string>
     <string name="system_screenshot_quality_title">质量</string>
     <string name="system_screenshot_path_title">存放目录</string>
+    <string name="screenshot_directory_invalid">请选择本机 Pictures 或 DCIM 下的文件夹</string>
     <string name="system_gallery_screenshots_path_title">相册截图目录</string>
     <string name="system_screenshot_overlay_title">截图时隐藏叠加层</string>
     <string name="system_screenshot_overlay_summ">当截图时临时隐藏叠加层(请对自己行为负责)</string>

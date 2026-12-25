@@ -193,6 +193,7 @@
     <string name="system_screenshot_format_title">Formato</string>
     <string name="system_screenshot_quality_title">Qualidade</string>
     <string name="system_screenshot_path_title">Salvar pasta</string>
+    <string name="screenshot_directory_invalid">Escolha uma pasta disponível no armazenamento local (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">Pasta de capturas de tela da galeria</string>
     <string name="system_screenshot_overlay_title">Ocultar sobreposições nas capturas de tela</string>
     <string name="system_screenshot_overlay_summ">Ocultar sobreposições temporariamente ao fazer uma captura de tela</string>

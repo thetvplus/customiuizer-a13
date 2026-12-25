@@ -193,6 +193,7 @@
     <string name="system_screenshot_format_title">フォーマット</string>
     <string name="system_screenshot_quality_title">品質</string>
     <string name="system_screenshot_path_title">保存先のフォルダ</string>
+    <string name="screenshot_directory_invalid">ローカルストレージの利用可能なフォルダを選択してください (Pictures / DCIM)</string>
     <string name="system_gallery_screenshots_path_title">ギャラリーのスクリーンショットフォルダ</string>
     <string name="system_screenshot_overlay_title">スクリーンショットのオーバーレイ表示を非表示</string>
     <string name="system_screenshot_overlay_summ">スクリーンショットの撮影時にオーバーレイを一時的に非表示にします</string>
