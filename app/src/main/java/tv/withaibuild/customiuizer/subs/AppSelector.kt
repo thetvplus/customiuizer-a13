@@ -3,28 +3,32 @@ package tv.withaibuild.customiuizer.subs
 
 import android.app.Activity
 import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.text.TextUtils
 import android.view.View
-import android.widget.AdapterView
-import androidx.appcompat.app.AlertDialog
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import tv.withaibuild.customiuizer.settings.SettingsInputDialog
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import tv.withaibuild.customiuizer.AppSelectionRow
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragmentWithSearch
-import tv.withaibuild.customiuizer.utils.AppData
-import tv.withaibuild.customiuizer.utils.AppDataAdapter
-import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.Helpers
-import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
-import tv.withaibuild.customiuizer.utils.LockedAppAdapter
-import tv.withaibuild.customiuizer.utils.PrivacyAppAdapter
-import java.lang.ref.WeakReference
+import tv.withaibuild.customiuizer.utils.*
 
 class AppSelector : SubFragmentWithSearch() {
-
-    private var initialized = false
+    override val showAppTypeFilter = true
+    private var security: SecuritySelection? = null
     private var standalone = false
     private var multi = false
     private var bwlist = false
@@ -34,16 +38,12 @@ class AppSelector : SubFragmentWithSearch() {
     private var share = false
     private var openwith = false
     private var isActivity = false
-    private var key: String? = null
-    private var process: Runnable? = null
-    private var pendingAppLoadStart: Runnable? = null
-    private var appLoadInFlight = false
-    private var retryAppLoadAfterInFlight = false
+    private lateinit var key: String
+    private var editingId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        this.padded = false
         super.onCreate(savedInstanceState)
-
+        editingId = savedInstanceState?.getString("selector.editor")
         val args = arguments ?: Bundle()
         standalone = args.getBoolean("standalone")
         multi = args.getBoolean("multi")
@@ -54,295 +54,170 @@ class AppSelector : SubFragmentWithSearch() {
         share = args.getBoolean("share")
         openwith = args.getBoolean("openwith")
         isActivity = args.getBoolean("activity")
-        key = args.getString("key")
+        key = args.getString("key").orEmpty()
+    }
 
-        process = Runnable {
-            val context = getValidContext()
-            if (!isAdded) return@Runnable
-            when {
-                multi && key != null -> {
-                    val list = when {
-                        openwith -> Helpers.openWithAppsList
-                        share -> Helpers.shareAppsList
-                        else -> Helpers.installedAppsList
-                    } ?: return@Runnable
-                    listView?.adapter = AppDataAdapter(
-                        context,
-                        list,
-                        Helpers.AppAdapterType.Mutli,
-                        key,
-                        bwlist
-                    )
-                }
-                privacy -> {
-                    val list = Helpers.installedAppsList ?: return@Runnable
-                    listView?.adapter = PrivacyAppAdapter(context, list)
-                }
-                applock -> {
-                    val list = Helpers.installedAppsList ?: return@Runnable
-                    listView?.adapter = LockedAppAdapter(context, list)
-                }
-                customTitles -> {
-                    val list = Helpers.launchableAppsList ?: return@Runnable
-                    listView?.adapter = AppDataAdapter(context, list, Helpers.AppAdapterType.CustomTitles, key)
-                }
-                standalone && key != null -> {
-                    val list = Helpers.launchableAppsList ?: return@Runnable
-                    listView?.adapter = AppDataAdapter(context, list, Helpers.AppAdapterType.Standalone, key)
-                }
-                isActivity -> {
-                    val list = Helpers.installedAppsList ?: return@Runnable
-                    listView?.adapter = AppDataAdapter(context, list, Helpers.AppAdapterType.Default, key)
-                }
-                else -> {
-                    val list = Helpers.launchableAppsList ?: return@Runnable
-                    listView?.adapter = AppDataAdapter(context, list)
+    @Suppress("WrongConstant")
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val source = when {
+            openwith -> AppSource.OPEN_WITH
+            share -> AppSource.SHARE
+            multi || isActivity || privacy || applock -> AppSource.INSTALLED
+            else -> AppSource.LAUNCHABLE
+        }
+        loadRows("AppSelector.loadApps") { context ->
+            val apps = Helpers.apps(context, source)
+            val service = if (privacy || applock) {
+                SecuritySelection(checkNotNull(context.getSystemService("security")), privacy)
+            } else null
+            val selected = if (multi) choices(key) else emptySet()
+            val blocked = if (bwlist) choices(key + "_black") else emptySet()
+            val current = if (standalone) AppHelper.getStringOfAppPrefs(key, "") else null
+            val user = if (standalone) AppHelper.getIntOfAppPrefs(key + "_user", 0) else 0
+            val primaryOnly = multi && !share && !openwith || key.contains("pref_key_system_applock_skip_activities")
+            val rows = ArrayList<AppSelectionRow>(apps.size)
+            val job = currentCoroutineContext()
+            for (app in apps) {
+                job.ensureActive()
+                if (app.user != 0 && primaryOnly) continue
+                rows += when {
+                    service != null -> {
+                        val checked = service.checked(app)
+                        AppSelectionRow(app, app.pkgName, checked,
+                            enabled = checked != null && !(applock && app.pkgName == "com.miui.securitycenter"))
+                    }
+                    multi -> multiRow(context, app, selected, blocked)
+                    customTitles -> titleRow(app)
+                    standalone -> AppSelectionRow(app, app.pkgName, current == app.iconKey && app.user == user)
+                    else -> AppSelectionRow(app, app.pkgName)
                 }
             }
-            listView?.onItemClickListener = AdapterView.OnItemClickListener { parent, _, position, _ ->
-                val key = this@AppSelector.key ?: ""
-                if (multi && key.isNotEmpty()) {
-                    val app = (parent.adapter as? AppDataAdapter)?.getItem(position) ?: return@OnItemClickListener
-                    val selectedApps = java.util.LinkedHashSet(
-                        AppHelper.getStringSetOfAppPrefs(key, emptySet()) ?: emptySet()
-                    )
-                    var selectedAppsBlack: java.util.LinkedHashSet<String>? = null
-                    if (bwlist) {
-                        selectedAppsBlack = java.util.LinkedHashSet(
-                            AppHelper.getStringSetOfAppPrefs(key + "_black", emptySet()) ?: emptySet()
-                        )
-                        val pkg = app.pkgName.orEmpty()
-                        when {
-                            selectedApps.contains(pkg) -> {
-                                selectedApps.remove(pkg)
-                                selectedAppsBlack?.add(pkg)
-                            }
-                            (selectedAppsBlack?.contains(pkg) ?: false) -> {
-                                selectedApps.remove(pkg)
-                                selectedAppsBlack?.remove(pkg)
-                            }
-                            else -> {
-                                selectedApps.add(pkg)
-                                selectedAppsBlack?.remove(pkg)
+            val ordered = selectedAppsFirst(rows) { it.selected == true || it.state.isNotEmpty() }
+            if (standalone) {
+                val reset = AppData(context.getString(R.string.array_default), "", "", true, false)
+                ordered.add(0, AppSelectionRow(reset, selected = current.isNullOrEmpty()))
+            }
+            job.ensureActive()
+            security = service
+            ordered
+        }
+    }
+
+    private fun choices(key: String) = AppHelper.getStringSetOfAppPrefs(key, emptySet()).orEmpty()
+
+    private fun multiRow(context: Context, app: AppData, selected: Set<String>, blocked: Set<String>): AppSelectionRow {
+        val checked = app.isChosen(selected)
+        if (!bwlist) return AppSelectionRow(app, app.pkgName, checked)
+        val state = when {
+            checked -> context.getString(R.string.selection_allow)
+            app.pkgName in blocked -> context.getString(R.string.selection_block)
+            else -> ""
+        }
+        return AppSelectionRow(app, app.pkgName, state = state)
+    }
+
+    private fun titleKey(app: AppData) = "$key:${app.iconKey}|${app.user}"
+
+    private fun titleRow(app: AppData): AppSelectionRow {
+        val title = AppHelper.getStringOfAppPrefs(titleKey(app), "").orEmpty()
+        return AppSelectionRow(app, app.pkgName, state = title)
+    }
+
+    private fun update(row: AppSelectionRow) {
+        val index = appRows.indexOfFirst { it.id == row.id }
+        if (index >= 0 && appRows[index] != row) appRows = appRows.toMutableList().also { it[index] = row }
+    }
+
+    override fun selectApp(row: AppSelectionRow) {
+        val app = row.app
+        when {
+            multi && key.isNotEmpty() -> {
+                val selected = choices(key).toMutableSet()
+                val blocked = if (bwlist) choices(key + "_black").toMutableSet() else null
+                val added = app.changeChoice(selected, blocked, share || openwith)
+                AppHelper.appPrefs?.edit()?.apply {
+                    putStringSet(key, selected)
+                    if (blocked != null) putStringSet(key + "_black", blocked)
+                }?.apply()
+                update(multiRow(requireContext(), app, selected, blocked.orEmpty()))
+                if (added && openwith) editingId = row.id
+            }
+            isActivity -> {
+                val args = Bundle().apply {
+                    putString("key", key)
+                    putString("package", app.pkgName)
+                    putInt("user", app.user)
+                }
+                val selector = ActivitySelector().apply { setTargetFragment(this@AppSelector, this@AppSelector.targetRequestCode) }
+                openSubFragment(selector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_activity)
+            }
+            privacy || applock -> try {
+                val checked = security?.toggle(app) ?: return
+                update(row.copy(selected = checked))
+                if (privacy) requireContext().contentResolver.notifyChange(
+                    Uri.parse("content://com.miui.securitycenter.provider/update_privacyapps_icon"), null
+                )
+            } catch (error: Throwable) {
+                ReflectionFatality.rethrowIfFatal(error)
+                SettingsDiagnostics.failure(if (privacy) "AppSelector.privacy.toggle" else "AppSelector.applock.toggle", error)
+            }
+            customTitles -> editingId = row.id
+            SelectorResultDelivery.canDeliverFromSource(isAdded, targetFragment != null) -> {
+                val result = Intent().putExtra("app", app.iconKey).putExtra("user", app.user)
+                targetFragment?.onActivityResult(targetRequestCode, Activity.RESULT_OK, result)
+                finish()
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        editingId?.let { outState.putString("selector.editor", it) }
+        super.onSaveInstanceState(outState)
+    }
+
+    @Composable
+    override fun SelectionDialog() {
+        val id = editingId ?: return
+        val app = appRows.firstOrNull { it.id == id }?.app ?: return
+        val dismiss = { editingId = null }
+        if (customTitles) {
+            val titleKey = titleKey(app)
+            var name by rememberSaveable(id) { mutableStateOf(AppHelper.getStringOfAppPrefs(titleKey, "").orEmpty()) }
+            SettingsInputDialog(stringResource(R.string.launcher_renameapps_modified), dismiss,
+                confirmButton = {
+                    TextButton(onClick = {
+                        AppHelper.appPrefs?.edit()?.putString(titleKey, name.ifEmpty { null })?.apply()
+                        update(titleRow(app))
+                        dismiss()
+                    }) { Text(stringResource(android.R.string.ok)) }
+                },
+                text = { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true) })
+        } else if (openwith) {
+            val mimeKey = "${key}_${app.pkgName}|${app.user}"
+            var flags by rememberSaveable(id) { mutableIntStateOf(AppHelper.getIntOfAppPrefs(mimeKey, Helpers.MimeType.ALL)) }
+            SettingsInputDialog(stringResource(R.string.system_cleanopenwith_datatype), dismiss,
+                confirmButton = {
+                    TextButton(onClick = {
+                        AppHelper.appPrefs?.edit()?.putInt(mimeKey, flags)?.apply()
+                        dismiss()
+                    }) { Text(stringResource(android.R.string.ok)) }
+                },
+                text = {
+                    Column {
+                        stringArrayResource(R.array.mimetypes).forEachIndexed { index, label ->
+                            val bit = 1 shl index
+                            val checked = flags and bit != 0
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .toggleable(checked, role = Role.Checkbox) { flags = flags xor bit },
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked, null)
+                                Text(label, Modifier.padding(start = 12.dp))
                             }
                         }
-                    } else if (selectedApps.contains(if (share || openwith) "${app.pkgName}|${app.user}" else app.pkgName)) {
-                        selectedApps.remove(if (share || openwith) "${app.pkgName}|${app.user}" else app.pkgName)
-                    } else {
-                        selectedApps.add(if (share || openwith) "${app.pkgName}|${app.user}" else app.pkgName)
-                        if (openwith) {
-                            val mimeKey = key + "_" + app.pkgName + "|" + app.user
-                            val mimeFlags = AppHelper.getIntOfAppPrefs(mimeKey, Helpers.MimeType.ALL)
-                            val checkedTypes = booleanArrayOf(
-                                (mimeFlags and Helpers.MimeType.IMAGE) == Helpers.MimeType.IMAGE,
-                                (mimeFlags and Helpers.MimeType.AUDIO) == Helpers.MimeType.AUDIO,
-                                (mimeFlags and Helpers.MimeType.VIDEO) == Helpers.MimeType.VIDEO,
-                                (mimeFlags and Helpers.MimeType.DOCUMENT) == Helpers.MimeType.DOCUMENT,
-                                (mimeFlags and Helpers.MimeType.ARCHIVE) == Helpers.MimeType.ARCHIVE,
-                                (mimeFlags and Helpers.MimeType.LINK) == Helpers.MimeType.LINK,
-                                (mimeFlags and Helpers.MimeType.OTHERS) == Helpers.MimeType.OTHERS
-                            )
-                            val builder = AlertDialog.Builder(activity ?: return@OnItemClickListener)
-                            builder.setTitle(R.string.system_cleanopenwith_datatype)
-                            builder.setMultiChoiceItems(R.array.mimetypes, checkedTypes) { _, which, isChecked ->
-                                checkedTypes[which] = isChecked
-                            }
-                            builder.setCancelable(true)
-                            builder.setPositiveButton(android.R.string.ok) { _, _ ->
-                                var sum = 0
-                                for (i in checkedTypes.indices) {
-                                    if (checkedTypes[i]) sum += 1 shl i
-                                }
-                                AppHelper.appPrefs?.edit()?.putInt(mimeKey, sum)?.apply()
-                            }
-                            builder.show()
-                        }
                     }
-
-                    val adapter = parent.adapter as? AppDataAdapter
-                    val editor = AppHelper.appPrefs?.edit()
-                    if (bwlist) {
-                        editor?.putStringSet(key + "_black", selectedAppsBlack ?: emptySet())
-                    }
-                    editor?.putStringSet(key, selectedApps)?.apply()
-                    adapter?.updateSelectedApps(selectedApps, selectedAppsBlack)
-                } else if (isActivity) {
-                    val app = (parent.adapter as? AppDataAdapter)?.getItem(position) ?: return@OnItemClickListener
-                    val args2 = Bundle().apply {
-                        putString("key", key)
-                        putString("package", app.pkgName)
-                        putInt("user", app.user)
-                    }
-                    val activitySelect = ActivitySelector()
-                    @Suppress("DEPRECATION")
-                    activitySelect.setTargetFragment(this@AppSelector, targetRequestCode)
-                    openSubFragment(
-                        activitySelect,
-                        args2,
-                        Helpers.SettingsType.Edit,
-                        Helpers.ActionBarType.HomeUp,
-                        R.string.select_activity,
-                        R.layout.prefs_app_selector
-                    )
-                } else if (privacy) {
-                    val app = (parent.adapter as? PrivacyAppAdapter)?.getItem(position) ?: return@OnItemClickListener
-                    try {
-                        @Suppress("WrongConstant")
-                        val mSecurityManager = activity?.getSystemService("security") ?: return@OnItemClickListener
-                        val isPrivacyApp = mSecurityManager::class.java.getDeclaredMethod("isPrivacyApp", String::class.java, Int::class.javaPrimitiveType)
-                        isPrivacyApp.isAccessible = true
-                        val setPrivacyApp = mSecurityManager::class.java.getDeclaredMethod("setPrivacyApp", String::class.java, Int::class.javaPrimitiveType, java.lang.Boolean.TYPE)
-                        setPrivacyApp.isAccessible = true
-                        setPrivacyApp.invoke(mSecurityManager, app.pkgName, app.user, !(isPrivacyApp.invoke(mSecurityManager, app.pkgName, app.user) as? Boolean ?: false))
-                        (parent.adapter as? PrivacyAppAdapter)?.refresh(app)
-                        activity?.contentResolver?.notifyChange(
-                            Uri.parse("content://com.miui.securitycenter.provider/update_privacyapps_icon"),
-                            null
-                        )
-                    } catch (t: Throwable) {
-                        if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                        SettingsDiagnostics.failure("AppSelector.privacy.toggle", t)
-                    }
-                } else if (applock) {
-                    val app = (parent.adapter as? LockedAppAdapter)?.getItem(position) ?: return@OnItemClickListener
-                    try {
-                        @Suppress("WrongConstant")
-                        val mSecurityManager = activity?.getSystemService("security") ?: return@OnItemClickListener
-                        val getApplicationAccessControlEnabledAsUser = mSecurityManager::class.java.getDeclaredMethod(
-                            "getApplicationAccessControlEnabledAsUser",
-                            String::class.java,
-                            Int::class.javaPrimitiveType
-                        )
-                        getApplicationAccessControlEnabledAsUser.isAccessible = true
-                        val setApplicationAccessControlEnabledForUser = mSecurityManager::class.java.getDeclaredMethod(
-                            "setApplicationAccessControlEnabledForUser",
-                            String::class.java,
-                            java.lang.Boolean.TYPE,
-                            Int::class.javaPrimitiveType
-                        )
-                        setApplicationAccessControlEnabledForUser.isAccessible = true
-                        val currentEnabled = getApplicationAccessControlEnabledAsUser.invoke(mSecurityManager, app.pkgName, app.user) as? Boolean ?: false
-                        setApplicationAccessControlEnabledForUser.invoke(mSecurityManager, app.pkgName, !currentEnabled, app.user)
-                        (parent.adapter as? LockedAppAdapter)?.refresh(app)
-                    } catch (t: Throwable) {
-                        if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                        SettingsDiagnostics.failure("AppSelector.applock.toggle", t)
-                    }
-                } else if (customTitles) {
-                    val app = (parent.adapter as? AppDataAdapter)?.getItem(position) ?: return@OnItemClickListener
-                    AppHelper.showInputDialog(
-                        activity ?: return@OnItemClickListener,
-                        key + ":" + app.pkgName + "|" + app.actName + "|" + app.user,
-                        R.string.launcher_renameapps_modified,
-                        0,
-                        1,
-                        object : Helpers.InputCallback {
-                            override fun onInputFinished(key: String, text: String) {
-                                if (TextUtils.isEmpty(text)) {
-                                    AppHelper.appPrefs?.edit()?.remove(key)?.apply()
-                                } else {
-                                    AppHelper.appPrefs?.edit()?.putString(key, text)?.apply()
-                                }
-                                (parent.adapter as? AppDataAdapter)?.notifyDataSetChanged()
-                            }
-                        }
-                    )
-                } else {
-                    val intent = Intent(activity ?: return@OnItemClickListener, this@AppSelector::class.java)
-                    val app = (parent.adapter as? AppDataAdapter)?.getItem(position) ?: return@OnItemClickListener
-                    if (app.pkgName == "" && app.actName == "") {
-                        intent.putExtra("app", "")
-                    } else {
-                        intent.putExtra("app", app.pkgName + "|" + app.actName)
-                    }
-                    intent.putExtra("user", app.user)
-                    @Suppress("DEPRECATION")
-                    if (SelectorResultDelivery.canDeliverFromSource(isAdded, targetFragment != null)) {
-                        targetFragment?.onActivityResult(targetRequestCode, Activity.RESULT_OK, intent)
-                        finish()
-                    }
-                }
-            }
-            view?.findViewById<View>(R.id.am_progressBar)?.visibility = View.GONE
+                })
         }
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
-
-        if (initialized) {
-            process?.run()
-        } else if (appLoadInFlight) {
-            retryAppLoadAfterInFlight = true
-        } else {
-            scheduleAppLoad()
-        }
-    }
-
-    private fun scheduleAppLoad() {
-        val postView = view ?: return
-        pendingAppLoadStart?.let { previous ->
-            postView.removeCallbacks(previous)
-        }
-        val appContext = requireContext().applicationContext
-        val fragmentRef = WeakReference(this)
-        val loadIsActivity = isActivity
-        val loadPrivacy = privacy
-        val loadApplock = applock
-        val loadMulti = multi
-        val loadKey = key
-        val loadOpenwith = openwith
-        val loadShare = share
-        val runnable = object : Runnable {
-            override fun run() {
-                try {
-                    if (pendingAppLoadStart === this) {
-                        pendingAppLoadStart = null
-                    }
-                    appLoadInFlight = true
-                    startAppLoadWorker(
-                        appContext, fragmentRef,
-                        loadIsActivity, loadPrivacy, loadApplock,
-                        loadMulti, loadKey, loadOpenwith, loadShare
-                    )
-                } catch (e: Throwable) {
-                    if (e is OutOfMemoryError || e is ThreadDeath || e is VirtualMachineError) throw e
-                    SettingsDiagnostics.failure("AppSelector.loadApps.start", e)
-                    appLoadInFlight = false
-                    retryAppLoadAfterInFlight = false
-                }
-            }
-        }
-        pendingAppLoadStart = runnable
-        if (!postView.postDelayed(runnable, animDur.toLong())) {
-            if (pendingAppLoadStart === runnable) {
-                pendingAppLoadStart = null
-            }
-        }
-    }
-
-    private fun onAppLoadFinished(success: Boolean) {
-        val retry = retryAppLoadAfterInFlight
-        appLoadInFlight = false
-        retryAppLoadAfterInFlight = false
-        if (success) {
-            initialized = true
-            if (isAdded && view != null) {
-                process?.run()
-            }
-        } else if (retry && isAdded && view != null) {
-            scheduleAppLoad()
-        }
-    }
-
-    override fun onDestroyView() {
-        pendingAppLoadStart?.let { pending ->
-            view?.removeCallbacks(pending)
-        }
-        pendingAppLoadStart = null
-        retryAppLoadAfterInFlight = false
-        super.onDestroyView()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -356,41 +231,18 @@ class AppSelector : SubFragmentWithSearch() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    companion object {
-        private fun startAppLoadWorker(
-            appContext: Context,
-            fragmentRef: WeakReference<AppSelector>,
-            loadIsActivity: Boolean,
-            loadPrivacy: Boolean,
-            loadApplock: Boolean,
-            loadMulti: Boolean,
-            loadKey: String?,
-            loadOpenwith: Boolean,
-            loadShare: Boolean
-        ) {
-            Thread {
-                var success = false
-                try {
-                    if (loadIsActivity || loadPrivacy || loadApplock || (loadMulti && loadKey != null)) {
-                        if (loadOpenwith) {
-                            if (Helpers.openWithAppsList == null) Helpers.getOpenWithApps(appContext)
-                        } else if (loadShare) {
-                            if (Helpers.shareAppsList == null) Helpers.getShareApps(appContext)
-                        } else {
-                            if (Helpers.installedAppsList == null) Helpers.getInstalledApps(appContext)
-                        }
-                    } else {
-                        if (Helpers.launchableAppsList == null) Helpers.getLaunchableApps(appContext)
-                    }
-                    success = true
-                } catch (e: Throwable) {
-                    if (e is OutOfMemoryError || e is ThreadDeath || e is VirtualMachineError) throw e
-                    SettingsDiagnostics.failure("AppSelector.loadApps", e)
-                }
-                appContext.mainExecutor.execute {
-                    fragmentRef.get()?.onAppLoadFinished(success)
-                }
-            }.start()
-        }
+}
+
+// Earlier releases stored primary-user entries both with and without the |0 suffix.
+internal fun AppData.isChosen(selected: Set<String>) = "$pkgName|$user" in selected || user == 0 && pkgName in selected
+
+internal fun AppData.changeChoice(selected: MutableSet<String>, blocked: MutableSet<String>?, perUser: Boolean): Boolean {
+    if (isChosen(selected)) {
+        selected.remove("$pkgName|$user")
+        if (user == 0) selected.remove(pkgName)
+        blocked?.add(pkgName)
+        return false
     }
+    if (blocked?.remove(pkgName) == true) return false
+    return selected.add(if (perUser) "$pkgName|$user" else pkgName)
 }

@@ -12,8 +12,8 @@ import tv.withaibuild.customiuizer.utils.Helpers
 
 class System_NoScreenLock : SubFragment() {
 
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
+    override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
 
         val noscreenlockValue = AppHelper.getStringOfAppPrefs("pref_key_system_noscreenlock", "1")
         findPreference<Preference>("pref_key_system_noscreenlock_wifi")?.isEnabled = noscreenlockValue == "3"
@@ -49,12 +49,12 @@ class System_NoScreenLock : SubFragment() {
     private fun openWifiNetworks() {
         val args = Bundle()
         args.putString("key", "pref_key_system_noscreenlock_wifi")
-        openSubFragment(WiFiList(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.wifi_networks, R.layout.prefs_wifi_networks)
+        openSubFragment(WiFiList(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.wifi_networks)
     }
 
     private fun openBtNetworks() {
         val args = Bundle()
         args.putString("key", "pref_key_system_noscreenlock_bt")
-        openSubFragment(BTList(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.bt_devices, R.layout.prefs_bt_networks)
+        openSubFragment(BTList(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.bt_devices)
     }
 }

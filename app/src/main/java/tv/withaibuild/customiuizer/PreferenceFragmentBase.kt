@@ -6,18 +6,21 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuInflater
-import android.view.MenuItem
 import android.view.View
-import android.view.ViewStub
-import androidx.appcompat.app.ActionBar
+import android.animation.Animator
+import android.animation.ObjectAnimator
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import androidx.compose.runtime.*
+import androidx.preference.Preference
+import androidx.preference.PreferenceScreen
+import tv.withaibuild.customiuizer.settings.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
-import androidx.preference.PreferenceFragmentCompat
+import androidx.fragment.app.FragmentTransaction
 import androidx.preference.PreferenceManager
-import androidx.recyclerview.widget.RecyclerView
 import java.io.InputStream
 import java.io.OutputStream
 import tv.withaibuild.customiuizer.mods.GlobalActions
@@ -27,7 +30,8 @@ import tv.withaibuild.customiuizer.utils.BackupRestore
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
 
-open class PreferenceFragmentBase : PreferenceFragmentCompat() {
+@SuppressLint("RestrictedApi")
+open class PreferenceFragmentBase : Fragment() {
 
     companion object {
         const val PICK_BACKFILE = 11
@@ -35,118 +39,65 @@ open class PreferenceFragmentBase : PreferenceFragmentCompat() {
     }
 
     private var actContext: Context? = null
-    private var cardList: RecyclerView? = null
-    private var cardDecoration: PreferenceCardDecoration? = null
+    private var manager: PreferenceManager? = null
+    protected val preferenceScreen: PreferenceScreen? get() = manager?.preferenceScreen
+    private var dialogPreference by mutableStateOf<Preference?>(null)
+    protected var scrollTarget by mutableStateOf<String?>(null)
     private var navigationPending = false
 
-    @JvmField
-    protected var toolbarMenu = false
-
-    @JvmField
-    protected var animDur = 350
-
-    @JvmField
     protected var activeMenus = ""
+    internal open val searching get() = false
+    internal open val pageTitle: String get() = getString(R.string.app_name)
 
-    @JvmField
-    protected var isCustomActionBar = false
-
-    @JvmField
-    protected var headLayoutId = 0
-
-    @JvmField
-    protected var tailLayoutId = 0
-
-    @JvmField
-    protected val mapKeys = HashMap<Int, String>().apply {
-        put(R.id.search_btn, "search")
-        put(R.id.restartlauncher, "launcher")
-        put(R.id.restartsystemui, "systemui")
-        put(R.id.restartsecuritycenter, "securitycenter")
-        put(R.id.edit_confirm, "edit")
-        put(R.id.softreboot, "reboot")
-        put(R.id.backuprestore, "settings")
-        put(R.id.resetsettings, "reset")
-        put(R.id.about, "about")
-    }
-
-    protected fun getActionBar(): ActionBar? {
-        val act = activity as? AppCompatActivity
-        return act?.supportActionBar
-    }
-
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
-        if (toolbarMenu) {
-            inflater.inflate(R.menu.menu_mods, menu)
-        }
-        if (isCustomActionBar) {
-            for (i in 0 until menu.size()) {
-                val item = menu.getItem(i)
-                item.isVisible = item.itemId == R.id.edit_confirm
-            }
-        } else {
-            for (i in 0 until menu.size()) {
-                val item = menu.getItem(i)
-                val menuId = item.itemId
-                val menuKey = mapKeys[menuId]
-                when {
-                    activeMenus == "all" && menuId == R.id.edit_confirm -> item.isVisible = false
-                    activeMenus == "all" -> item.isVisible = true
-                    menuKey != null && activeMenus.contains(menuKey) -> item.isVisible = true
-                    else -> item.isVisible = false
-                }
-                if (menuId == R.id.restart_menu) item.isVisible = this is MainFragment
-            }
-        }
+    @Composable
+    internal fun Toolbar() {
+        if (searching) return
+        val back = this !is MainFragment || requireActivity().intent.getBooleanExtra("from.settings", false)
+        SettingsToolbar(pageTitle, back, activeMenus, this is SubFragment && abType == Helpers.ActionBarType.Edit,
+            onBack = { requireActivity().onBackPressedDispatcher.onBackPressed() }, onAction = ::onToolbarAction)
     }
 
     open fun confirmEdit() {}
 
-    @Suppress("DEPRECATION")
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        preferenceManager.sharedPreferencesName = AppHelper.prefsName
-        preferenceManager.sharedPreferencesMode = Context.MODE_PRIVATE
-    }
+    open fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) = Unit
 
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            R.id.edit_confirm -> {
+    fun <T : Preference> findPreference(key: CharSequence): T? = manager?.findPreference(key)
+
+    open fun onPreferenceTreeClick(preference: Preference): Boolean = false
+
+    internal open fun onToolbarAction(action: Int) {
+        when (action) {
+            R.string.reset_settings -> (activity as? MainActivity)?.showResetSettingsDialog()
+            android.R.string.ok -> {
                 confirmEdit()
-                return true
             }
-            R.id.restartlauncher -> {
+            R.string.restart_launcher -> {
                 if (!AppHelper.moduleActive) {
                     showXposedDialog(activity as? AppCompatActivity)
-                    return true
+                    return
                 }
                 val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartLauncher")
                 actionIntent.setPackage("com.android.systemui")
                 getValidContext().sendBroadcast(actionIntent)
-                return true
             }
-            R.id.restartsystemui -> {
+            R.string.restart_systemui -> {
                 if (!AppHelper.moduleActive) {
                     showXposedDialog(activity as? AppCompatActivity)
-                    return true
+                    return
                 }
                 val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartSystemUI")
                 actionIntent.setPackage("com.android.systemui")
                 getValidContext().sendBroadcast(actionIntent)
-                return true
             }
-            R.id.restartsecuritycenter -> {
+            R.string.restart_securitycenter -> {
                 val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartSecurityCenter")
                 actionIntent.setPackage("com.android.systemui")
                 getValidContext().sendBroadcast(actionIntent)
-                return true
             }
-            R.id.backuprestore -> {
+            R.string.backup_restore -> {
                 showBackupRestoreDialog()
-                return true
             }
-            R.id.softreboot -> {
+            R.string.soft_reboot -> {
                 val ctx = getValidContext()
                 AlertDialog.Builder(ctx)
                     .setTitle(R.string.soft_reboot)
@@ -175,9 +126,8 @@ open class PreferenceFragmentBase : PreferenceFragmentCompat() {
                     }
                     .setNegativeButton(android.R.string.cancel) { _, _ -> }
                     .show()
-                return true
             }
-            R.id.about -> {
+            R.string.app_about -> {
                 openSubFragment(
                     AboutFragment(),
                     null,
@@ -186,10 +136,8 @@ open class PreferenceFragmentBase : PreferenceFragmentCompat() {
                     R.string.app_about,
                     R.xml.prefs_about
                 )
-                return true
             }
         }
-        return false
     }
 
     fun showXposedDialog(act: AppCompatActivity?) {
@@ -217,60 +165,54 @@ open class PreferenceFragmentBase : PreferenceFragmentCompat() {
             .show()
     }
 
-    @Suppress("DEPRECATION")
-    private fun initFragment() {
-        setHasOptionsMenu(toolbarMenu)
-        val actionBar = getActionBar()
-
-        val showBack = if (this is MainFragment) {
-            val act = activity as? AppCompatActivity
-            act?.intent?.getBooleanExtra("from.settings", false) ?: false
-        } else {
-            true
+    // Only preference pages own a manager. Editors never inflate an unused hierarchy.
+    protected fun createSettings(savedInstanceState: Bundle?, xml: Int) {
+        val prefs = PreferenceManager(requireContext()).apply {
+            sharedPreferencesName = AppHelper.prefsName
+            onPreferenceTreeClickListener = PreferenceManager.OnPreferenceTreeClickListener { onPreferenceTreeClick(it) }
+            onDisplayPreferenceDialogListener = PreferenceManager.OnDisplayPreferenceDialogListener { dialogPreference = it }
         }
-
-        actionBar?.setDisplayHomeAsUpEnabled(showBack)
+        manager = prefs
+        val screen = prefs.inflateFromResource(requireContext(), xml, null)
+        prefs.setPreferences(screen)
+        onCreatePreferences(savedInstanceState, null)
+        savedInstanceState?.getBundle("android:preferences")?.let(screen::restoreHierarchyState)
+        savedInstanceState?.getString("settings.dialog")?.let { dialogPreference = findPreference(it) }
     }
 
-    @Suppress("DEPRECATION")
-    @SuppressLint("WorldReadableFiles")
-    open fun onCreate(savedInstanceState: Bundle?, pref_defaults: Int) {
-        super.onCreate(savedInstanceState)
-        try {
-            PreferenceManager.setDefaultValues(getValidContext(), pref_defaults, false)
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            SettingsDiagnostics.failure("PreferenceFragmentBase.setDefaultValues", t)
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
+        settingsView {
+            val screen = requireNotNull(preferenceScreen)
+            val model = remember(screen) { SettingsPreferenceList(screen) }
+            DisposableEffect(model) { onDispose { model.close() } }
+            SettingsContent(model)
+            dialogPreference?.let { pref ->
+                val row = model.rows.firstOrNull { it.preference === pref }
+                row?.revision?.intValue
+                if (row == null || !pref.isEnabled || !pref.isVisible) {
+                    LaunchedEffect(pref) { dialogPreference = null }
+                } else SettingsPreferenceEditor(pref) { dialogPreference = null }
+            }
         }
+
+    @Composable
+    internal open fun SettingsContent(model: SettingsPreferenceList) {
+        SettingsPreferencePage(model, scrollTarget, { scrollTarget = null }, { dialogPreference = it }, header())
     }
 
-    protected open fun fixStubLayout(view: View, position: Int) {}
+    internal open fun header(): (@Composable () -> Unit)? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        preferenceScreen?.let { screen ->
+            outState.putBundle("android:preferences", Bundle().also(screen::saveHierarchyState))
+            dialogPreference?.key?.let { outState.putString("settings.dialog", it) }
+        }
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        if (headLayoutId > 0) {
-            val vs = view.findViewById<ViewStub>(R.id.head_stub)
-            vs?.setLayoutResource(headLayoutId)
-            val renderView = vs?.inflate()
-            if (renderView != null) fixStubLayout(renderView, 1)
-        }
-        if (tailLayoutId > 0) {
-            val vs = view.findViewById<ViewStub>(R.id.tail_stub)
-            vs?.setLayoutResource(tailLayoutId)
-            val renderView = vs?.inflate()
-            if (renderView != null) fixStubLayout(renderView, 2)
-        }
-        initFragment()
-        if (preferenceScreen != null) {
-            listView?.let { list ->
-                setDivider(null)
-                setDividerHeight(0)
-                val decoration = PreferenceCardDecoration { preferenceScreen }
-                cardList = list
-                cardDecoration = decoration
-                list.addItemDecoration(decoration)
-            }
-        }
+        preferenceScreen?.onAttached()
     }
 
     override fun onResume() {
@@ -279,34 +221,24 @@ open class PreferenceFragmentBase : PreferenceFragmentCompat() {
     }
 
     override fun onDestroyView() {
-        cardDecoration?.let { decoration ->
-            cardList?.removeItemDecoration(decoration)
-            decoration.dispose()
-        }
-        cardDecoration = null
-        cardList = null
+        dialogPreference = null
+        preferenceScreen?.onDetached()
         navigationPending = false
         super.onDestroyView()
     }
 
-    fun openSubFragment(fragment: Fragment, args: Bundle?, settingsType: Helpers.SettingsType, abType: Helpers.ActionBarType, titleResId: Int, contentResId: Int) {
+    fun openSubFragment(fragment: Fragment, args: Bundle?, settingsType: Helpers.SettingsType, abType: Helpers.ActionBarType, titleResId: Int, contentResId: Int = 0) {
         openSubFragment(fragment, args, settingsType, abType, getString(titleResId), contentResId)
     }
 
-    fun openSubFragment(fragment: Fragment, args: Bundle?, settingsType: Helpers.SettingsType, abType: Helpers.ActionBarType, title: String, contentResId: Int) {
+    fun openSubFragment(fragment: Fragment, args: Bundle?, settingsType: Helpers.SettingsType, abType: Helpers.ActionBarType, title: String, contentResId: Int = 0) {
         if (!isAdded || parentFragmentManager.isStateSaved || navigationPending) return
         val bundle = args ?: Bundle()
         bundle.putInt("settingsType", settingsType.ordinal)
         bundle.putInt("abType", abType.ordinal)
         bundle.putString("titleResId", title)
         bundle.putInt("contentResId", contentResId)
-        var order = 100.0f
-        try {
-            order = (view?.translationZ ?: 100.0f) + 0.0f
-        } catch (fatal: Throwable) {
-            if (fatal is OutOfMemoryError || fatal is ThreadDeath || fatal is VirtualMachineError) throw fatal
-}
-        bundle.putFloat("order", order)
+        bundle.putFloat("order", view?.translationZ ?: 100f)
         if (fragment.arguments == null) {
             fragment.arguments = bundle
         } else {
@@ -316,15 +248,28 @@ open class PreferenceFragmentBase : PreferenceFragmentCompat() {
         navigationPending = true
         parentFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
-            .setCustomAnimations(
-                R.animator.fragment_open_enter,
-                R.animator.fragment_open_exit,
-                R.animator.fragment_close_enter,
-                R.animator.fragment_close_exit
-            )
+            .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_OPEN)
             .replace(R.id.fragment_container, fragment)
             .addToBackStack(null)
             .commit()
+    }
+
+    override fun onCreateAnimator(transit: Int, enter: Boolean, nextAnim: Int): Animator? {
+        val forward = when (transit) {
+            FragmentTransaction.TRANSIT_FRAGMENT_OPEN -> true
+            FragmentTransaction.TRANSIT_FRAGMENT_CLOSE -> false
+            else -> return null
+        }
+        val page = view ?: return null
+        val width = (page.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val distance = if ((enter == forward) != rtl) width.toFloat() else -width.toFloat()
+        // FragmentManager owns visibility. ObjectAnimator applies the system scale once.
+        return ObjectAnimator.ofFloat(page, View.TRANSLATION_X,
+            if (enter) distance else 0f, if (enter) 0f else distance).apply {
+            duration = 350L
+            interpolator = DecelerateInterpolator(1.2f)
+        }
     }
 
     override fun onAttach(context: Context) {

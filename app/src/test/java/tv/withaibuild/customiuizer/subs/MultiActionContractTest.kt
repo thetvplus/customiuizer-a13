@@ -6,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import tv.withaibuild.customiuizer.prefs.SpinnerSelection
 import java.io.File
 
 class MultiActionContractTest {
@@ -39,7 +38,7 @@ class MultiActionContractTest {
 
     @Test
     fun saveThenReopenKeepsNormalizedValue() {
-        val first = MultiActionContract.persistSelection(0, launcherValues)
+        val first = MultiActionContract.normalize(0, launcherValues)
         assertEquals(1, first)
         assertEquals(1, MultiActionContract.normalize(first, launcherValues))
     }
@@ -56,15 +55,6 @@ class MultiActionContractTest {
         assertTrue(launcherValues.contains(MultiActionContract.TOGGLE_ACTION))
     }
 
-    @Test
-    fun spinnerSelectionRejectsInvalidIndex() {
-        assertEquals(null, SpinnerSelection.valueAt(launcherValues, -1))
-        assertEquals(null, SpinnerSelection.valueAt(launcherValues, launcherValues.size))
-        assertEquals(1, SpinnerSelection.valueAt(launcherValues, 0))
-        assertEquals(-1, SpinnerSelection.indexOfValue(0, launcherValues))
-        assertEquals(-1, SpinnerSelection.indexOfValue(99, launcherValues))
-        assertEquals(0, SpinnerSelection.indexOfValue(1, launcherValues))
-    }
 }
 
 class MultiActionArrayContractTest {
@@ -150,37 +140,6 @@ class MultiActionArrayContractTest {
         for (value in values) {
             assertTrue("toggle $value has no toggleThis path", handled.contains(value))
         }
-    }
-}
-
-class LauncherGestureRestartScopeTest {
-
-    private fun repoFile(rel: String): File {
-        val fromRoot = File(rel)
-        if (fromRoot.isFile) return fromRoot
-        return File("..", rel)
-    }
-
-    @Test
-    fun launcherGesturesRestartLauncherNotSystemServer() {
-        assertEquals("launcher", LauncherGestureRestartScope.RESTART_MENU)
-        assertEquals("launcher", LauncherGestureRestartScope.HOOK_PROCESS)
-        assertFalse(LauncherGestureRestartScope.SYSTEM_SERVER_RESTART)
-        for (key in LauncherGestureRestartScope.GESTURE_PREF_KEYS) {
-            assertEquals("launcher", LauncherGestureRestartScope.restartMenuForGestureKey(key))
-            assertEquals("launcher", LauncherGestureRestartScope.restartMenuForGestureKey("pref_key_$key"))
-        }
-    }
-
-    @Test
-    fun gesturePageEnablesLauncherRestartMenu() {
-        val src = repoFile("app/src/main/java/tv/withaibuild/customiuizer/subs/Launcher.kt").readText()
-        assertTrue(src.contains("pref_key_launcher_cat_gestures"))
-        assertTrue(src.contains("LauncherGestureRestartScope.RESTART_MENU"))
-        assertFalse(src.contains("activeMenus = \"systemui\""))
-        val installer = repoFile("app/src/main/java/tv/withaibuild/customiuizer/installers/LauncherInstaller.java").readText()
-        assertTrue(installer.contains("HomescreenSwipesHook"))
-        assertTrue(installer.contains("launcher_swipedown_action"))
     }
 }
 
@@ -298,7 +257,7 @@ class MultiActionSelectorResultRegressionTest {
         assertEquals(0, state.activityUser)
 
         val values = intArrayOf(1, 8, 9, 10, 20)
-        assertEquals(8, MultiActionContract.persistSelection(8, values))
-        assertEquals(1, MultiActionContract.persistSelection(0, values))
+        assertEquals(8, MultiActionContract.normalize(8, values))
+        assertEquals(1, MultiActionContract.normalize(0, values))
     }
 }

@@ -2,16 +2,10 @@ package tv.withaibuild.customiuizer.utils
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.content.res.Configuration
-import android.text.InputType
 import android.util.Log
 import android.util.Pair
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.mods.GlobalActions
@@ -41,12 +35,6 @@ object AppHelper {
         moduleConnectionObserved && !moduleActive
 
     private const val TAG = "LSPosed-Bridge"
-
-    @JvmField
-    var silentSync: Boolean = false
-
-    @JvmField
-    var RESTORED_FROM_BACKUP: String = "restored_from_backup"
 
     @JvmField
     var mirrorIgnoreKeys: Set<String> = hashSetOf(
@@ -188,16 +176,6 @@ object AppHelper {
     }
 
     @JvmStatic
-    fun log(t: Throwable) {
-        Log.e(TAG, "[CustoMIUIzer] ${Log.getStackTraceString(t)}")
-    }
-
-    @JvmStatic
-    fun log(mod: String, line: String) {
-        Log.i(TAG, "[CustoMIUIzer][$mod] $line")
-    }
-
-    @JvmStatic
     fun log(mod: String, t: Throwable) {
         Log.e(TAG, "[CustoMIUIzer][$mod] ${Log.getStackTraceString(t)}")
     }
@@ -234,12 +212,6 @@ object AppHelper {
     }
 
     @JvmStatic
-    @JvmOverloads
-    fun getBooleanOfAppPrefs(key: String, defValue: Boolean = false): Boolean {
-        return appPrefs?.getBoolean(normalizeKey(key), defValue) ?: defValue
-    }
-
-    @JvmStatic
     @Synchronized
     @Throws(Throwable::class)
     fun getLocaleContext(context: Context): Context {
@@ -262,51 +234,6 @@ object AppHelper {
             if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
             context
         }
-    }
-
-    @JvmStatic
-    @JvmOverloads
-    fun showInputDialog(
-        context: Context,
-        key: String,
-        titleRes: Int,
-        summRes: Int,
-        maxLines: Int,
-        callback: Helpers.InputCallback,
-        prefDefault: Boolean = true
-    ) {
-        val builder = AlertDialog.Builder(context)
-        builder.setTitle(titleRes)
-        val input = EditText(context)
-        input.setText(if (prefDefault) getStringOfAppPrefs(key, "") else key)
-
-        if (maxLines > 1) {
-            input.isSingleLine = false
-            input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        } else {
-            input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
-        }
-
-        val container = LinearLayout(context)
-        val horizPadding = context.resources.getDimensionPixelSize(R.dimen.preference_item_child_padding)
-        container.setPadding(horizPadding, 0, horizPadding, 0)
-        container.orientation = LinearLayout.VERTICAL
-        if (summRes > 0) {
-            val msg = TextView(context)
-            msg.setText(summRes)
-            msg.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            container.addView(msg)
-        }
-        container.addView(input)
-
-        builder.setView(container)
-        builder.setPositiveButton(android.R.string.ok) { _, _ ->
-            callback.onInputFinished(key, input.text.toString())
-        }
-        builder.setNegativeButton(android.R.string.cancel) { dialog, _ ->
-            dialog.cancel()
-        }
-        builder.show()
     }
 
     @JvmStatic
@@ -368,46 +295,6 @@ object AppHelper {
             if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
             SettingsDiagnostics.failure("AppHelper.resolveActionName", t)
             null
-        }
-    }
-
-    @JvmStatic
-    @Suppress("UNCHECKED_CAST")
-    fun syncPrefsToAnother(
-        entries: Map<String, *>?,
-        prefs: SharedPreferences,
-        clearType: Int,
-        ignoreKeys: Set<String>?,
-        commitAction: Boolean
-    ) {
-        if (entries.isNullOrEmpty()) return
-        val prefEdit = prefs.edit()
-        if (clearType == 1) {
-            prefEdit.clear()
-        } else if (clearType == 2) {
-            for (key in prefs.all.keys) {
-                if (!entries.containsKey(key)) {
-                    prefEdit.remove(key)
-                }
-            }
-        }
-
-        for ((key, value) in entries) {
-            if (ignoreKeys != null && ignoreKeys.contains(key)) continue
-            when (value) {
-                is Boolean -> prefEdit.putBoolean(key, value)
-                is Float -> prefEdit.putFloat(key, value)
-                is Int -> prefEdit.putInt(key, value)
-                is Long -> prefEdit.putLong(key, value)
-                is String -> prefEdit.putString(key, value)
-                is Set<*> -> prefEdit.putStringSet(key, value as Set<String>)
-            }
-        }
-
-        if (commitAction) {
-            prefEdit.commit()
-        } else {
-            prefEdit.apply()
         }
     }
 }

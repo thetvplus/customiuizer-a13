@@ -2,7 +2,8 @@
 
 ## 范围与基线
 
-正式版默认自动发布：最新 `main` 的 Full CI 成功后自动签名，签名构建成功后自动同步源码与 Xposed 两仓。
+最新 `main` 非纯 Markdown 推送通过 Full CI 后进入自动签名预检。预检核对同一 SHA 的 Fast 和 Full 成功步骤、R8 检查文件上传和发行状态。已有正式版或候选时复用原件，新候选的 versionCode 必须高于最近正式版。发布前再次检查递增关系，签名产物经证明验证后同步源码与 Xposed 两仓。
+每个正式版通过一次 Squash PR 合入 main，合并前复审核心变更和 Actions 记录。
 人工 `workflow_dispatch` 保留为恢复入口，要求精确 SHA/原始 Run ID。两个 Environment 继续隔离签名与跨仓发布 Secrets，但不配置 required reviewers；仅允许 `main`。
 候选验证检查工作流、来源、证书、Artifact 与原始 attempt。
 用户安装与签名迁移见 [兼容说明](../COMPATIBILITY.md#签名与升级)。
@@ -19,6 +20,12 @@ r13.14.1 的封版与单次授权属于 [历史交接](https://github.com/thetvp
 `c0eff2dc4e662717195490da78b12a984c6f2e6bd38acf4edad14d53e3d22e70`
 
 公开指纹及基线固定在 `tools/release-policy.json`。不生成替代私钥，不更改包名或 SDK 绕过校验。
+
+## 版本号
+
+新正式版使用 `rYYMM.N`。以源码仓库首次公开发布时的 UTC 年月为准，当月从 1 开始，同月依次加一，跨月重置。例如 `r2612.1`、`r2701.1`、`r2701.2`。Android 的 `versionCode` 独立递增，不随月份重置。两个项目即使版本名相同，也各自保留应用 ID、签名、版本序列和发布仓库。
+
+从上一正式版运行 `python tools/check_release_metadata.py --next` 预览。发行授权后同步 Gradle 与双语更新日志，再运行 `python tools/check_release_metadata.py`。签名前和首次公开前都按源码仓库最新正式版核验。跨月尚未公开的候选需按新月份重新准备。已公开源码版补发 Xposed 时只使用原始候选。旧 `r13.x.y` 仍可核验与恢复。
 
 ## Environment 与权限
 
@@ -38,7 +45,7 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
 ## 操作顺序
 
 1. PR 通过 Fast CI 后，在获得当前合并授权并完成检查的前提下 Squash merge。普通 CI 始终无签名。
-2. 等待最终 main 的 Fast 和 Full 均成功。Full CI 对每次 main push 执行。
+2. 等待最终 main 的 Fast 和 Full 均成功。Full CI 跳过仅改 Markdown 的 main 推送。
    签名脚本独立核对仓库 ID、workflow ID/path、原生 main、完整 SHA、当前 attempt、job 及必要步骤，
    不接受 PR Merge SHA、历史 SHA、Fork、取消、失败或 skipped job。Fast 与 Full 独立运行，自动预检可等待同一 SHA 的 Fast 完成。
 3. 默认由 **A13 Full CI** 在 main 成功后通过 `workflow_run` 自动触发 **A13 Signed Build**。无密钥 validate 校验事件源、原生 main/CI、版本及环境；只有新版本才进入签名。可选从 main 手动运行 Signed Build，提供最终 main 的完整 SHA。

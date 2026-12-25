@@ -14,11 +14,15 @@ A = "{http://schemas.android.com/apk/res/android}"
 APP = "{http://schemas.android.com/apk/res-auto}"
 ROOT_PAGES = {"prefs_system", "prefs_launcher", "prefs_controls", "prefs_various"}
 OTHER_PAGES = {"prefs_main", "prefs_about", "prefs_system_cat", "prefs_launcher_cat", "prefs_controls_cat"}
-PRESENTATION = {"title", "summary", "icon", "layout_width", "layout_height", "layout", "order", "indentLevel"}
+PRESENTATION = {"title", "summary", "icon", "layout_width", "layout_height", "layout", "order", "indentLevel", "searchKeywords"}
 
 
 def is_group(node: ET.Element) -> bool:
     return node.tag.endswith(("PreferenceScreen", "PreferenceCategoryEx", "PreferenceCategory"))
+
+
+def directory_setting(node: ET.Element) -> bool:
+    return node.tag.endswith("ListPreferenceEx")
 
 
 def visible_keys(tree: ET.Element) -> set[str]:
@@ -43,6 +47,10 @@ def value_contract(tree: ET.Element, added_navigation: tuple[str, ...] = ()) -> 
     return hashlib.sha256(encoded).hexdigest()
 
 
+def detail_routes(source: str) -> list[tuple[str, str, str]]:
+    return re.findall(r'Page\(R\.xml\.(\w+),\s*"([^"]+)",\s*::(\w+)', source)
+
+
 def audit(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
     xml_dir = root / "app/src/main/res/xml"
     code_dir = root / "app/src/main/java/tv/withaibuild/customiuizer"
@@ -50,7 +58,7 @@ def audit(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
     strings = {n.get("name") for n in ET.parse(root / "app/src/main/res/values/strings.xml").getroot()}
     arrays = {n.get("name") for n in ET.parse(root / "app/src/main/res/values/arrays.xml").getroot()}
     routes = (code_dir / "SettingsPages.kt").read_text(encoding="utf-8")
-    details = re.findall(r'Page\(R\.xml\.(\w+),\s*"([^"]+)",\s*::(\w+)', routes)
+    details = detail_routes(routes)
     errors = []
     expected = ROOT_PAGES | OTHER_PAGES | {page for page, _, _ in details}
     if set(trees) != expected:
@@ -86,7 +94,9 @@ def audit(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
                 informational = node.tag.endswith("PreferenceEx") and (node.get(A + "summary") or node.get(APP + "isPreferenceVisible") == "false")
                 if not title and not informational:
                     errors.append(f"{page}: {key} has no title")
-                if title and key in visible and node.get(APP + "child") != "true" and page not in OTHER_PAGES:
+                if title and key in visible and node.get(APP + "child") != "true" and (
+                    page not in OTHER_PAGES or page.endswith("_cat") and directory_setting(node)
+                ):
                     searchable += 1
                 for name in ("entries", "entryValues"):
                     value = node.get(A + name) or node.get(APP + name)
@@ -95,8 +105,7 @@ def audit(root: Path = ROOT) -> tuple[list[str], dict[str, int]]:
     for family in ("system", "launcher", "controls"):
         tree = trees[f"prefs_{family}"]
         sections = {n.get(A + "key") for n in tree if is_group(n)}
-        selector = {n.get(A + "key") for n in trees[f"prefs_{family}_cat"] if not is_group(n)}
-        selector.discard("pref_key_launcher_mods")
+        selector = {n.get(A + "key") for n in trees[f"prefs_{family}_cat"].iter() if not is_group(n) and not directory_setting(n)}
         if sections != selector:
             errors.append(f"{family}: category navigation mismatch {sorted(sections ^ selector)}")
     contract = json.loads((root / "tools/settings_value_contract.json").read_text(encoding="utf-8"))

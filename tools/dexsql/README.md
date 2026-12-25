@@ -2,6 +2,21 @@
 
 使用现有 [DexSQL](https://github.com/LSPosed/dexsql-release) CLI 或 MCP 做离线开发取证。查询已在 0.1.1 的表结构上使用，先以已安装版本的 `tables` 或 MCP `describe_table` 确认。ROM、DEX、私有索引和 mapping 留在仓库外。
 
+## 从解包目录查询
+
+在仓库根目录运行。将 DexSQL 放入 PATH 或设置 `DEXSQL_EXE`。每次传入一个 ROM 根目录，可重复 `--query`，让多个语句复用同一次输入解析。
+
+```sh
+python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
+python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract
+python -m tools.rom_catalog "$ROM" services --definitions 'Lcom/android/server/TelephonyRegistry$Record;'
+python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/SystemUIApplication;->onCreate()V'
+```
+
+只传目录和作用域即可检查文件。支持 `framework`、`services`、`miui-services`、`systemui`、`plugin`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，并逐个核对 classes DEX 的 ZIP CRC、SHA-1 头摘要及 Adler-32。任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
+
+## 查询清单
+
 | 查询 | 输入与用途 |
 | --- | --- |
 | `definition_sources.sql` | 宿主、插件 / split、必要 framework 的 DEX 来源。 |
@@ -16,7 +31,7 @@
 
 1. 先查 [A13 样本](../../docs/rom-intelligence/A13_SAMPLES.md) 与 Hook 调用者。输入、范围和结果已确认则直接复用。来源更换或缺失的 DEX 影响结论时，核对 SHA-256、ZIP 条目 CRC 和有关 DEX 的头摘要。输出成功仍可能来自损坏条目。
 2. 先找定义，记录宿主、split 和 `dex_files.entry_name`；已知描述符直接筛选。发现候选可搜名称或具体调用者，再按完整成员描述符及 ClassLoader 绑定。依赖关系按 `file_id` 连接。比较不同 ROM 只用完整描述符与输入身份。
-3. 同一输入批量查询。CLI 每个 `--sql` 一条语句，MCP 复用 `dataset_id` 后关闭。只在调用、字段访问或常量仍不明确时 decode 选中的方法。Manifest 和资源用对应 DexSQL 接口。
+3. 同一输入批量查询。CLI 每个 `--sql=` 一条语句，同次调用可多次指定，MCP 复用 `dataset_id` 后关闭。只在调用、字段访问或常量仍不明确时 decode 选中的方法。Manifest 和资源用对应 DexSQL 接口。
 4. 只保存复查所需的依据，包含输入、定义 DEX、完整成员、用来确认语义的调用或字段、A13 Hook 和样本覆盖。损坏范围的正命中仅作线索，零结果仍未知。运行时结论依照 [证据等级](../../COMPATIBILITY.md#证据等级)。
 
 资源表、Manifest 和产物类归属需要对应的 APK 或独立输入。裸 R8 DEX 可核对定义与直接引用。

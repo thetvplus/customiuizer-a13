@@ -21,8 +21,4 @@ object MultiActionContract {
         }
         return if (legalValues.isNotEmpty()) legalValues[0] else default
     }
-
-    fun persistSelection(selected: Int?, legalValues: IntArray, default: Int = NO_ACTION): Int {
-        return normalize(selected ?: default, legalValues, default)
-    }
 }

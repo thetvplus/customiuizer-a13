@@ -6,6 +6,10 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
+abstract class GenerateSettings : Exec() {
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+}
+
 abstract class GenerateA13ReleaseProvenance : DefaultTask() {
     @get:Input abstract val sourceCommit: Property<String>
     @get:Input abstract val versionName: Property<String>
@@ -28,12 +32,13 @@ abstract class GenerateA13ReleaseProvenance : DefaultTask() {
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.compose.compiler)
 }
 
 kotlin {
     compilerOptions {
-        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4)
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4)
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_5)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_5)
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("25"))
     }
 }
@@ -78,9 +83,9 @@ val supportedLocales = setOf(
 
 android {
     namespace = "tv.withaibuild.customiuizer"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     // Keep the pinned SDK package aligned with tools/ci_install_android_sdk.sh.
-    buildToolsVersion = "36.0.0"
+    buildToolsVersion = "37.0.0"
 
     signingConfigs {
         create("v2") {
@@ -173,6 +178,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     dependenciesInfo {
@@ -187,12 +193,29 @@ android {
     testOptions {
         unitTests {
             isReturnDefaultValues = true
+            isIncludeAndroidResources = true
+            all {
+                it.jvmArgs("--enable-native-access=ALL-UNNAMED",
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens=java.base/java.util=ALL-UNNAMED")
+            }
         }
     }
 }
 
+val generateSettings = tasks.register<GenerateSettings>("generateSettings") {
+    workingDir(rootDir)
+    inputs.files(rootProject.file("tools/generate_settings.py"), rootProject.file("tools/check_settings_coverage.py"),
+        file("src/main/java/tv/withaibuild/customiuizer/SettingsPages.kt"),
+        fileTree("src/main/res/xml") { include("prefs*.xml") }).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputDirectory.set(layout.buildDirectory.dir("generated/source/settings"))
+    commandLine(providers.environmentVariable("PYTHON").orElse("python").get(), "-m", "tools.generate_settings",
+        outputDirectory.get().asFile.relativeTo(rootDir).invariantSeparatorsPath)
+}
+
 androidComponents {
     onVariants(selector().all()) { variant ->
+        variant.sources.kotlin!!.addGeneratedSourceDirectory(generateSettings, GenerateSettings::outputDirectory)
         variant.androidResources.localeFilters.addAll(supportedLocales)
         variant.outputs.forEach { output ->
             val suffix = when (variant.name) {
@@ -265,11 +288,23 @@ dependencies {
     implementation(libs.androidx.preference)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.fragment)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test)
+    debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.libxposed.api)
 
     constraints {
+        testImplementation(libs.host.guava)
+        testImplementation(libs.host.bcprov)
         // AGP resolves lint's host dependencies separately from the buildscript.
         listOf(libs.host.guava, libs.commons.lang3, libs.host.bcprov, libs.host.bcpkix,
             libs.host.bcutil, libs.host.httpclient).forEach {

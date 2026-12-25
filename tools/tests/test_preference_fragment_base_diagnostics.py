@@ -52,9 +52,8 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("Log.e(TAG, operation, throwable)", self.sd_text)
         self.assertNotIn("PreferenceFragmentBase", self.sd_text)
 
-    def test_all_five_operations_present_and_unique(self):
+    def test_all_operations_present_and_unique(self):
         operations = [
-            "PreferenceFragmentBase.setDefaultValues",
             "PreferenceFragmentBase.backup.write",
             "PreferenceFragmentBase.backup.close",
             "PreferenceFragmentBase.restore.read",
@@ -65,12 +64,11 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
                 self.assertIn(f'SettingsDiagnostics.failure("{op}",', self.pf_text)
 
         found = re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', self.pf_text)
-        self.assertEqual(5, len(found))
+        self.assertCountEqual(operations, found)
         self.assertEqual(len(found), len(set(found)), "operation names must be unique")
 
     def test_fatal_guards_preserved_per_operation(self):
         operations = [
-            "PreferenceFragmentBase.setDefaultValues",
             "PreferenceFragmentBase.backup.write",
             "PreferenceFragmentBase.backup.close",
             "PreferenceFragmentBase.restore.read",
@@ -84,15 +82,6 @@ class PreferenceFragmentBaseDiagnosticsContractTest(unittest.TestCase):
                 self.assertIn("is ThreadDeath", body)
                 self.assertIn("is VirtualMachineError", body)
                 self.assertIn("throw", body)
-
-    def test_setDefaultValues_no_throw_or_dialog_after_call(self):
-        op = "PreferenceFragmentBase.setDefaultValues"
-        body = self._extract_catch_body_after_call(op)
-        self.assertIsNotNone(body)
-        self.assertNotIn("AlertDialog", body)
-        # Fatal re-throw is checked by test_fatal_guards_preserved_per_operation.
-        # After the fatal guard there must not be another throw for non-fatal t.
-        self.assertNotIn('throw t', body.split('throw t')[1] if 'throw t' in body else body)
 
     def test_backup_write_catch_preserves_ui_and_message(self):
         op = "PreferenceFragmentBase.backup.write"

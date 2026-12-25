@@ -1,16 +1,23 @@
 package tv.withaibuild.customiuizer.prefs
 
 import android.content.SharedPreferences
-import androidx.preference.Preference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
-import sun.misc.Unsafe
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.FakeSharedPreferences
 
 /** Exercises the production value path with no row bound, as when it is off screen. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
 class SeekBarPreferenceStateTest {
     private val prefs = FakeSharedPreferences()
     private val previousPrefs = AppHelper.appPrefs
@@ -19,16 +26,12 @@ class SeekBarPreferenceStateTest {
     @After fun tearDown() { AppHelper.appPrefs = previousPrefs }
 
     private fun preference(step: Int = 1): SeekBarPreference {
-        // Android View inflation is outside this JVM test; initialize only the value fields.
-        val field = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        val result = (field.get(null) as Unsafe).allocateInstance(SeekBarPreference::class.java) as SeekBarPreference
-        Preference::class.java.getDeclaredField("mKey").apply { isAccessible = true }.set(result, "pref_key_slider")
-        for ((name, value) in mapOf("mDefaultValue" to 10, "mMinValue" to 0,
-            "mMaxValue" to 100, "mStepValue" to step, "mSteppedMinValue" to 0,
-            "mSteppedMaxValue" to 100 / step)) {
-            SeekBarPreference::class.java.getDeclaredField(name).apply { isAccessible = true }.setInt(result, value)
-        }
-        return result
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.defaultValue, "10")
+            .addAttribute(R.attr.maxValue, "100")
+            .addAttribute(R.attr.stepValue, step.toString())
+            .build()
+        return SeekBarPreference(RuntimeEnvironment.getApplication(), attrs).apply { key = "pref_key_slider" }
     }
 
     @Test fun unboundValueReadsTheSavedPreference() {
@@ -94,19 +97,12 @@ class SeekBarPreferenceStateTest {
         assertEquals(81, preference().getValue())
     }
 
-    @Test fun stepChangesPreserveThePreviousValueBeforeRebounding() {
-        prefs.put("pref_key_slider", 40)
-        val slider = preference(5)
-        slider.setStepValue(10)
-        assertEquals(40, slider.getValue())
-        slider.setMaxValue(30)
-        assertEquals(30, slider.getValue())
-        slider.setStepValue(0)
-        assertEquals(1, slider.getStepValue())
-        assertEquals(30, slider.getValue())
-        slider.setStepValue(-5)
-        assertEquals(1, slider.getStepValue())
-        assertEquals(40, prefs.getInt("pref_key_slider", -1))
+    @Test fun invalidXmlStepFallsBackToSingleUnits() {
+        for (step in listOf(0, -5)) {
+            val slider = preference(step)
+            slider.setValue(27, true)
+            assertEquals(27, prefs.getInt("pref_key_slider", -1))
+        }
     }
 
     @Test fun failedOrUnavailableWriterDoesNotRetainTheAttemptedValue() {

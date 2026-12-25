@@ -10,6 +10,8 @@
 veux 的 SystemUI `classes2.dex` / `classes3.dex`、Settings DEX、framework 部分 DEX 校验失败，
 已排除受影响条目。DexSQL 仍可能返回这些条目的定义，命中只作线索，零行结果保持未知。
 Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作完整原厂包或资源证据。
+
+按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入只作线索。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
 
 ## 修复依据

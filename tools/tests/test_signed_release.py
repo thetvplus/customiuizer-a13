@@ -23,6 +23,11 @@ BUILD_RUN = {"id": 123, "run_attempt": 2, "workflow_id": 9, "path": release.WORK
              "event": "workflow_dispatch", "status": "completed", "conclusion": "success"}
 
 
+def environment(values, *, clear=False):
+    # Restoring os.environ in place can drop empty Git configuration values on Windows.
+    return patch.object(os, "environ", values if clear else {**os.environ, **values})
+
+
 def metadata():
     return {"schema": 2, "repository": release.REPO, "repository_id": release.POLICY["repository_id"],
             "source_sha": SOURCE, "source_ref": "refs/heads/main", "workflow": release.WORKFLOW,
@@ -103,8 +108,26 @@ class SourceAndCITest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             event = Path(td) / "event.json"
             event.write_text(json.dumps({"inputs": {"source_sha": "b" * 40}}))
-            with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": str(event)}), patch.object(release, "native_source", return_value=SOURCE), self.assertRaisesRegex(ValueError, "Confirmed source"):
+            with environment({"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": str(event)}), patch.object(release, "native_source", return_value=SOURCE), self.assertRaisesRegex(ValueError, "Confirmed source"):
                 release.preflight()
+
+    def test_new_signatures_require_the_next_utc_release_and_increasing_code(self):
+        latest = {"tag_name": "r13.14.3", "target_commitish": SOURCE}
+        with patch.object(release, "api", return_value=latest), patch.object(
+            release, "source_file", return_value='val lastVersion = 144\nval lastVersionName = "r13.14.3"'
+        ), patch.object(release, "datetime") as clock:
+            from datetime import date
+            clock.now.return_value.date.return_value = date(2026, 12, 15)
+            for code in (143, 144):
+                with self.assertRaisesRegex(ValueError, "versionCode must increase"):
+                    release.check_version_advance("r2612.1", code)
+            release.check_version_advance("r2612.1", 145)
+            for stale in ("r13.14.4", "r2612.2", "r2701.1"):
+                with self.assertRaisesRegex(ValueError, "Expected r2612.1"):
+                    release.check_version_advance(stale, 145)
+            clock.now.return_value.date.return_value = date(2027, 1, 1)
+            with self.assertRaisesRegex(ValueError, "Expected r2701.1"):
+                release.check_version_advance("r2612.1", 145)
 
     def test_missing_and_failed_ci_cannot_pass(self):
         workflow = {"id": 9, "path": ".github/workflows/a13-fast-ci.yml", "state": "active"}
@@ -116,11 +139,14 @@ class SourceAndCITest(unittest.TestCase):
             event = Path(td) / "event.json"
             event.write_text(json.dumps({"inputs": {"source_sha": SOURCE}}))
             for existing, previous in ((None, None), (None, 123), ({"id": 10}, None)):
-                with self.subTest(existing=existing, previous=previous), patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": str(event)}), patch.object(release, "native_source", return_value=SOURCE), patch.object(release, "current_main"), patch.object(release, "environment_policy"), patch.object(release, "main_ci"), patch.object(release, "find_release", return_value=existing), patch.object(release, "optional_api", return_value=None), patch.object(release, "previous_candidate", return_value=previous), patch.object(release, "summary"), patch.object(release, "output") as output:
+                with self.subTest(existing=existing, previous=previous), environment({"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": str(event)}), patch.object(release, "native_source", return_value=SOURCE), patch.object(release, "current_main"), patch.object(release, "environment_policy"), patch.object(release, "main_ci"), patch.object(release, "find_release", return_value=existing), patch.object(release, "optional_api", return_value=None), patch.object(release, "previous_candidate", return_value=previous), patch.object(release, "check_version_advance") as advance, patch.object(release, "summary"), patch.object(release, "output") as output:
                     if existing is None:
                         self.assertEqual(None if previous else SOURCE, release.preflight())
                         if previous:
                             output.assert_called_once_with(ready="false")
+                            advance.assert_not_called()
+                        else:
+                            advance.assert_called_once()
                     else:
                         with self.assertRaisesRegex(ValueError, "original signed candidate"):
                             release.preflight()
@@ -166,7 +192,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
         env = {key: "test-only-private-value" for key in release.SECRETS}
         env["A13_KEYSTORE_BASE64"] = base64.b64encode(b"\x30test-only-pkcs12").decode()
         for result in (b"wrong-public-certificate", ValueError("keytool failed")):
-            with self.subTest(result=str(result)), tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"RUNNER_TEMP": td}), patch.object(release, "command", **({"side_effect": result} if isinstance(result, Exception) else {"return_value": result})):
+            with self.subTest(result=str(result)), tempfile.TemporaryDirectory() as td, environment({"RUNNER_TEMP": td}), patch.object(release, "command", **({"side_effect": result} if isinstance(result, Exception) else {"return_value": result})):
                 with self.assertRaises(ValueError) as failure:
                     release.prepare_signing(env)
                 self.assertNotIn("test-only-private-value", str(failure.exception))
@@ -176,7 +202,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
         certificate = b"test-only-public-certificate"
         env = {"A13_KEYSTORE_BASE64": base64.b64encode(b"\x30test-only-pkcs12").decode(),
                "A13_STORE_PASSWORD": " test:=\\\n密碼 ", "A13_KEY_ALIAS": "test-only-alias", "A13_KEY_PASSWORD": " test-only "}
-        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"RUNNER_TEMP": td}), patch.object(release, "CERT", hashlib.sha256(certificate).hexdigest()), patch.object(release, "command", return_value=certificate) as command:
+        with tempfile.TemporaryDirectory() as td, environment({"RUNNER_TEMP": td}), patch.object(release, "CERT", hashlib.sha256(certificate).hexdigest()), patch.object(release, "command", return_value=certificate) as command:
             config = release.prepare_signing(env)
             self.assertTrue(config.is_file())
             self.assertTrue((config.parent / "release.p12").is_file())
@@ -190,7 +216,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
     def test_jks_or_corrupt_base64_never_reaches_keytool(self):
         for encoded in (base64.b64encode(b"\xfe\xed\xfe\xedjks").decode(), "not valid base64!"):
             env = {key: "test-only" for key in release.SECRETS} | {"A13_KEYSTORE_BASE64": encoded}
-            with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"RUNNER_TEMP": td}), patch.object(release, "command") as command, self.assertRaises(ValueError):
+            with tempfile.TemporaryDirectory() as td, environment({"RUNNER_TEMP": td}), patch.object(release, "command") as command, self.assertRaises(ValueError):
                 release.prepare_signing(env)
             command.assert_not_called()
 
@@ -200,7 +226,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
             folder.mkdir()
             config = folder / "keystore.properties"
             config.write_text("test-only")
-            with patch.dict(os.environ, {"RUNNER_TEMP": td, "GH_TOKEN": "test-only", "GITHUB_TOKEN": "test-only", **{key: "test-only" for key in release.SECRETS}}), patch.object(release, "preflight", return_value=SOURCE), patch.object(release, "prepare_signing", return_value=config), patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as bootstrap, patch.object(release, "command", side_effect=ValueError("build stopped")) as command:
+            with environment({"RUNNER_TEMP": td, "GH_TOKEN": "test-only", "GITHUB_TOKEN": "test-only", **{key: "test-only" for key in release.SECRETS}}), patch.object(release, "preflight", return_value=SOURCE), patch.object(release, "prepare_signing", return_value=config), patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as bootstrap, patch.object(release, "command", side_effect=ValueError("build stopped")) as command:
                 with self.assertRaises(ValueError):
                     release.build()
                 child_env = command.call_args.kwargs["env"]
@@ -215,7 +241,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
                 self.assertFalse(folder.exists())
 
     def test_failed_unsigned_bootstrap_never_loads_the_signing_material(self):
-        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"RUNNER_TEMP": td}), patch.object(release, "preflight", return_value=SOURCE), patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as bootstrap, patch.object(release, "prepare_signing") as signing, patch.object(release, "command") as command:
+        with tempfile.TemporaryDirectory() as td, environment({"RUNNER_TEMP": td}), patch.object(release, "preflight", return_value=SOURCE), patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as bootstrap, patch.object(release, "prepare_signing") as signing, patch.object(release, "command") as command:
             with self.assertRaisesRegex(ValueError, "Unsigned Gradle bootstrap failed"):
                 release.build()
             signing.assert_not_called()
@@ -223,7 +249,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
             self.assertFalse(Path(bootstrap.call_args.kwargs["env"]["GRADLE_USER_HOME"]).parent.exists())
 
     def test_bootstrap_completes_before_any_signing_file_is_prepared(self):
-        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"RUNNER_TEMP": td}), patch.object(release, "preflight", return_value=SOURCE):
+        with tempfile.TemporaryDirectory() as td, environment({"RUNNER_TEMP": td}), patch.object(release, "preflight", return_value=SOURCE):
             events = []
             def unsigned(*args, **kwargs):
                 self.assertFalse(release.signing_directory().exists())
@@ -237,7 +263,7 @@ class EnvironmentAndSigningTest(unittest.TestCase):
             self.assertEqual(["unsigned", "signing", "official"], events)
 
     def test_main_must_still_pass_after_the_cold_bootstrap(self):
-        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"RUNNER_TEMP": td}), patch.object(release, "preflight", side_effect=[SOURCE, ValueError("main moved")]), patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(release, "prepare_signing") as signing:
+        with tempfile.TemporaryDirectory() as td, environment({"RUNNER_TEMP": td}), patch.object(release, "preflight", side_effect=[SOURCE, ValueError("main moved")]), patch.object(release.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(release, "prepare_signing") as signing:
             with self.assertRaisesRegex(ValueError, "main moved"):
                 release.build()
             signing.assert_not_called()
@@ -400,7 +426,7 @@ class PublishingTest(unittest.TestCase):
             path.write_text(json.dumps(incoming), encoding="utf-8")
             env = {"GITHUB_EVENT_NAME": "workflow_run", "GITHUB_WORKFLOW": "A13 Stable Release",
                    "GITHUB_EVENT_PATH": str(path), "GITHUB_SHA": SOURCE}
-            with patch.dict(os.environ, env):
+            with environment(env):
                 release.authorize(self.meta, "both", "")
                 for change in ({"id": 124}, {"head_sha": "b" * 40}, {"conclusion": "failure"}, {"run_attempt": 3},
                                {"event": "workflow_dispatch"}, {"path": ".github/workflows/other.yml"}):
@@ -474,7 +500,7 @@ class PublishingTest(unittest.TestCase):
                 release.find_release(release.REPO, "r13.14.1", self.meta, {})
 
     def test_missing_cross_token_blocks_before_source_mutation(self):
-        with patch.dict(os.environ, {"RELEASE_AUTHORIZATION": "publish r13.14.1 from 123"}, clear=True), patch.object(release, "check_receipt"), patch.object(release, "environment_policy"), patch.object(release, "publish_one") as publish, self.assertRaisesRegex(ValueError, "A13_XPOSED_RELEASE_TOKEN"):
+        with environment({"RELEASE_AUTHORIZATION": "publish r13.14.1 from 123"}, clear=True), patch.object(release, "check_receipt"), patch.object(release, "environment_policy"), patch.object(release, "publish_one") as publish, self.assertRaisesRegex(ValueError, "A13_XPOSED_RELEASE_TOKEN"):
             release.publish(self.meta, self.folder, "both")
         publish.assert_not_called()
 
@@ -487,7 +513,7 @@ class PublishingTest(unittest.TestCase):
             if repository == release.DOWNLOAD:
                 raise ValueError("interrupted Xposed upload")
 
-        with patch.dict(os.environ, env), patch.object(release, "check_receipt"), patch.object(release, "environment_policy"), patch.object(release, "api", return_value={"permissions": {"push": True}}), patch.object(release, "check_tag"), patch.object(release, "find_release", side_effect=[self.record, None]), patch.object(release, "check_release"), patch.object(release, "main_ci"), patch.object(release, "current_main") as main, patch.object(release, "publish_one", side_effect=publish), patch.object(release, "build") as build, patch.object(release, "summary") as summary:
+        with environment(env), patch.object(release, "check_receipt"), patch.object(release, "environment_policy"), patch.object(release, "api", return_value={"permissions": {"push": True}}), patch.object(release, "check_tag"), patch.object(release, "find_release", side_effect=[self.record, None]), patch.object(release, "check_release"), patch.object(release, "main_ci"), patch.object(release, "current_main") as main, patch.object(release, "publish_one", side_effect=publish), patch.object(release, "build") as build, patch.object(release, "summary") as summary:
             with self.assertRaisesRegex(ValueError, "interrupted"):
                 release.publish(self.meta, self.folder, "both")
             self.assertEqual([release.REPO, release.DOWNLOAD], order)

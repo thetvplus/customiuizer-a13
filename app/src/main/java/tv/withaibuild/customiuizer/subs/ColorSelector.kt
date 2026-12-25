@@ -1,162 +1,101 @@
 package tv.withaibuild.customiuizer.subs
 
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
-import android.widget.SeekBar
-import android.widget.TextView
+import android.view.ViewGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
+import tv.withaibuild.customiuizer.settings.SettingsInputDialog
+import tv.withaibuild.customiuizer.settings.SettingsSection
+import tv.withaibuild.customiuizer.settings.SettingsSlider
+import tv.withaibuild.customiuizer.settings.settingsView
 import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.ColorCircle
-import tv.withaibuild.customiuizer.utils.Helpers
 import java.util.Locale
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 class ColorSelector : SubFragment() {
-
-    private var key: String? = null
-    private var colorCircle: ColorCircle? = null
-    private var white: TextView? = null
-    private var black: TextView? = null
-    private var auto: TextView? = null
-    private var selectedColorHint: TextView? = null
-    private var selectedColorView: View? = null
+    private lateinit var key: String
+    private var hue by mutableFloatStateOf(0f)
+    private var saturation by mutableFloatStateOf(0f)
+    private var brightness by mutableFloatStateOf(1f)
+    private var opacity by mutableIntStateOf(255)
+    private val automaticBatteryColor get() = key.startsWith("pref_key_system_batteryindicator")
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        padded = false
         super.onCreate(savedInstanceState)
+        key = requireNotNull(requireArguments().getString("key"))
+        val saved = savedInstanceState?.getFloatArray("color.hsv")
+        if (saved != null && saved.size == 3) {
+            hue = saved[0]; saturation = saved[1]; brightness = saved[2]
+            opacity = savedInstanceState.getInt("color.alpha", 255)
+        } else setColor(AppHelper.getIntOfAppPrefs(key, Color.WHITE))
     }
 
-    private fun updateSelColor(color: Int) {
-        val view = selectedColorView ?: return
-        val background = view.background as? GradientDrawable ?: return
-        background.colors = if (color == Color.TRANSPARENT) {
-            intArrayOf(Color.WHITE, Color.BLACK)
-        } else {
-            intArrayOf(color, color)
-        }
-        selectedColorHint?.text = String.format(Locale.US, "#%08X", color)
-    }
-
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
-
-        key = arguments?.getString("key")
-        val view = view ?: return
-
-        selectedColorView = view.findViewById(R.id.selected_color)
-        selectedColorView?.setBackgroundResource(R.drawable.rounded_corners)
-        selectedColorHint = view.findViewById(R.id.selected_color_hint)
-        colorCircle = view.findViewById(R.id.color_circle)
-        colorCircle?.tag = key
-
-        val prefColor = key?.let { AppHelper.getIntOfAppPrefs(it, Color.WHITE) } ?: Color.WHITE
-        colorCircle?.init(prefColor)
-        colorCircle?.setListener(object : ColorCircle.ColorListener {
-            override fun onColorSelected(color: Int) = updateSelColor(color)
-        })
-
-        if (savedInstanceState != null) {
-            val savedColor = savedInstanceState.getInt("colorCircleColor")
-            colorCircle?.setColor(savedColor, true)
-        }
-
-        val currentColor = colorCircle?.color ?: prefColor
-        updateSelColor(currentColor)
-
-        val hsvBar = view.findViewById<SeekBar>(R.id.hsv_value)
-        hsvBar?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                colorCircle?.setValue(progress / 100f)
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar) {}
-        })
+    private fun setColor(color: Int) {
         val hsv = FloatArray(3)
-        Color.RGBToHSV(Color.red(currentColor), Color.green(currentColor), Color.blue(currentColor), hsv)
-        hsvBar?.setProgress((hsv[2] * 100).toInt(), false)
+        Color.colorToHSV(color, hsv)
+        hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]; opacity = Color.alpha(color)
+    }
+    private fun color() = Color.HSVToColor(opacity, floatArrayOf(hue, saturation, brightness))
 
-        val alphaBar = view.findViewById<SeekBar>(R.id.alpha_value)
-        alphaBar?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                colorCircle?.setAlphaVal(progress)
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View = settingsView {
+        var hexOpen by rememberSaveable { mutableStateOf(false) }
+        val selected = color()
+        val formatted = String.format(Locale.US, "#%08X", selected)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth().height(88.dp).background(Brush.linearGradient(
+                listOf(ComposeColor.White, ComposeColor.Black)))) {
+                Box(Modifier.fillMaxSize().background(ComposeColor(selected)))
             }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar) {}
-        })
-        alphaBar?.setProgress(Color.alpha(currentColor), false)
-
-        white = view.findViewById(R.id.white_color)
-        black = view.findViewById(R.id.black_color)
-        auto = view.findViewById(R.id.auto_color)
-
-        // Original Java re-finds white before setting listeners; keep the same order.
-        white = view.findViewById(R.id.white_color)
-        white?.isSelected = currentColor == Color.WHITE
-        white?.setOnClickListener {
-            setSelected(1)
-            colorCircle?.setColor(Color.WHITE)
-            hsvBar?.setProgress(100, false)
+            TextButton(onClick = { hexOpen = true }) { Text(formatted, style = MaterialTheme.typography.titleMedium) }
+            SettingsSection(stringResource(R.string.settings_color_hue) + " · " + hue.roundToInt() + "°")
+            SettingsSlider(hue, { hue = it }, valueRange = 0f..360f)
+            SettingsSection(stringResource(R.string.settings_color_saturation) + " · " + (saturation * 100).roundToInt() + "%")
+            SettingsSlider(saturation, { saturation = it })
+            SettingsSection(stringResource(R.string.settings_color_brightness) + " · " + (brightness * 100).roundToInt() + "%")
+            SettingsSlider(brightness, { brightness = it })
+            SettingsSection(stringResource(R.string.settings_color_opacity) + " · " + (opacity * 100 / 255) + "%")
+            SettingsSlider(opacity.toFloat(), { opacity = it.roundToInt() }, valueRange = 0f..255f)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { setColor(Color.WHITE) }) { Text(stringResource(R.string.white_color)) }
+                OutlinedButton(onClick = { setColor(Color.BLACK) }) { Text(stringResource(R.string.black_color)) }
+                if (automaticBatteryColor)
+                    OutlinedButton(onClick = { setColor(Color.TRANSPARENT) }) { Text(stringResource(R.string.auto_color)) }
+            }
         }
-
-        black = view.findViewById(R.id.black_color)
-        black?.isSelected = currentColor == Color.BLACK
-        black?.setOnClickListener {
-            setSelected(2)
-            colorCircle?.setColor(Color.BLACK)
-            hsvBar?.setProgress(0, false)
-        }
-
-        auto = view.findViewById(R.id.auto_color)
-        if (key?.contains("pref_key_system_batteryindicator") == true) auto?.visibility = View.VISIBLE
-        auto?.isSelected = currentColor == Color.TRANSPARENT
-        auto?.setOnClickListener {
-            setSelected(3)
-            colorCircle?.setColor(Color.TRANSPARENT)
-            hsvBar?.setProgress(0, false)
-        }
-
-        selectedColorHint?.setOnClickListener {
-            AppHelper.showInputDialog(
-                requireActivity(),
-                selectedColorHint?.text?.toString().orEmpty(),
-                R.string.array_static,
-                0,
-                1,
-                object : Helpers.InputCallback {
-                    override fun onInputFinished(key: String, text: String) {
-                        if (text.isNotBlank()) {
-                            try {
-                                text.let { colorCircle?.setColor(Color.parseColor(it), true) }
-                            } catch (_: IllegalArgumentException) {
-                                /* invalid color string, keep existing color */
-                            }
-                        }
-                    }
-                },
-                false
-            )
+        if (hexOpen) {
+            var input by rememberSaveable { mutableStateOf(formatted) }
+            var invalid by remember { mutableStateOf(false) }
+            SettingsInputDialog(title = settingTitle, onDismissRequest = { hexOpen = false }, text = {
+                OutlinedTextField(input, { input = it; invalid = false }, singleLine = true,
+                    isError = invalid, supportingText = { if (invalid) Text(stringResource(R.string.settings_color_invalid)) })
+            }, confirmButton = { TextButton(onClick = {
+                try { setColor(Color.parseColor(input.trim())); hexOpen = false }
+                catch (_: IllegalArgumentException) { invalid = true }
+            }) { Text(stringResource(android.R.string.ok)) } })
         }
     }
 
-    override fun onSaveInstanceState(savedInstanceState: Bundle) {
-        colorCircle?.let { savedInstanceState.putInt("colorCircleColor", it.color) }
-        super.onSaveInstanceState(savedInstanceState)
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putFloatArray("color.hsv", floatArrayOf(hue, saturation, brightness))
+        outState.putInt("color.alpha", opacity)
+        super.onSaveInstanceState(outState)
     }
-
-    private fun setSelected(btn: Int) {
-        white?.isSelected = false
-        black?.isSelected = false
-        auto?.isSelected = false
-        when (btn) {
-            1 -> white?.isSelected = true
-            2 -> black?.isSelected = true
-            3 -> auto?.isSelected = true
-        }
-    }
+    override fun saveSharedPrefs() { AppHelper.appPrefs?.edit()?.putInt(key, color())?.apply() }
 }

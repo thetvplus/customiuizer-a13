@@ -1,31 +1,16 @@
 package tv.withaibuild.customiuizer
 
 import android.os.Bundle
-import android.util.Log
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.TextView
-import androidx.appcompat.app.ActionBar
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.preference.Preference
-import androidx.preference.PreferenceGroup
-import androidx.preference.PreferenceScreen
-import androidx.recyclerview.widget.LinearSmoothScroller
-import androidx.recyclerview.widget.RecyclerView
 import tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
-import tv.withaibuild.customiuizer.prefs.PreferenceState
-import tv.withaibuild.customiuizer.prefs.SpinnerEx
-import tv.withaibuild.customiuizer.prefs.SpinnerExFake
 import tv.withaibuild.customiuizer.subs.AppSelector
 import tv.withaibuild.customiuizer.subs.ColorSelector
 import tv.withaibuild.customiuizer.subs.MultiAction
 import tv.withaibuild.customiuizer.subs.SortableList
-import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.ColorCircle
 import tv.withaibuild.customiuizer.utils.Helpers
 
 @Suppress("DEPRECATION")
@@ -46,11 +31,6 @@ open class SubFragment : PreferenceFragmentBase() {
     protected var isStandalone = false
 
     private var order = 100.0f
-    private var highlightKey: String? = null
-    private var pendingHighlightScroll: Runnable? = null
-
-    @JvmField
-    var padded = true
 
     @JvmField
     var settingsType = Helpers.SettingsType.Preference
@@ -144,173 +124,38 @@ open class SubFragment : PreferenceFragmentBase() {
         catInfo = args.getBundle("catInfo")
         sub = args.getString("sub")
         isStandalone = args.getBoolean("isStandalone")
-        highlightKey = args.getString("mod")
 
-        if (abType == Helpers.ActionBarType.Edit) {
-            isCustomActionBar = true
-        }
-        toolbarMenu = toolbarMenu || isCustomActionBar
-
-        if (contentResId == 0) {
+        super.onCreate(savedInstanceState)
+        if (contentResId == 0 && settingsType == Helpers.SettingsType.Preference) {
             activity?.finish()
             return
         }
-
         if (settingsType == Helpers.SettingsType.Preference) {
-            super.onCreate(savedInstanceState, contentResId)
-        } else {
-            super.onCreate(savedInstanceState)
-        }
-    }
-
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
-        loadSharedPrefs()
-        val actionBar: ActionBar? = getActionBar()
-        if (actionBar != null) {
-            if (isStandalone && catInfo?.getBoolean("isDynamic") == true) {
-                actionBar.setTitle(settingTitle + " ⟳")
-            } else if (!isStandalone && sub != null) {
-                val screen = preferenceScreen ?: return
-                val category = screen.getPreference(0) as? PreferenceCategoryEx
-                if (category != null) {
-                    val title = category.title?.toString() ?: ""
-                    actionBar.setTitle(if (category.isDynamic()) title + " ⟳" else title)
+            createSettings(savedInstanceState, contentResId)
+            if (savedInstanceState == null) args.getString("mod")?.let { key ->
+                findPreference<Preference>(key)?.let {
+                    it.extras.putBoolean("ui.highlight", true)
+                    scrollTarget = key
                 }
-            } else {
-                actionBar.setTitle(settingTitle)
             }
         }
     }
 
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        if (settingsType == Helpers.SettingsType.Preference) {
-            super.onCreatePreferences(savedInstanceState, rootKey)
-            setPreferencesFromResource(contentResId, rootKey)
-            val highlightPref = highlightKey?.let { findPreference<Preference>(it) } as? PreferenceState
-            if (highlightPref != null) {
-                highlightPref.applyHighlight()
-            } else {
-                highlightKey = null
-            }
+    internal override val pageTitle: String
+        get() {
+            val category = if (isStandalone || sub == null) null
+                else preferenceScreen?.takeIf { it.preferenceCount > 0 }?.getPreference(0) as? PreferenceCategoryEx
+            val dynamic = if (isStandalone) catInfo?.getBoolean("isDynamic") == true else category?.isDynamic() == true
+            val title = category?.title?.toString() ?: settingTitle
+            return if (dynamic) "$title ⟳" else title
         }
-    }
-
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        val crtInflator = inflater.cloneInContext(requireContext())
-        return if (settingsType == Helpers.SettingsType.Preference) {
-            super.onCreateView(crtInflator, container, savedInstanceState)
-        } else {
-            val view = crtInflator.inflate(
-                if (padded) R.layout.prefs_common_padded else R.layout.prefs_common,
-                container,
-                false
-            )
-            crtInflator.inflate(contentResId, view as FrameLayout)
-            view
-        }
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         view.translationZ = order
     }
 
-    override fun onStart() {
-        super.onStart()
-        val key = highlightKey ?: return
-        val mList = listView ?: return
-        val adapter = mList.adapter as? PreferenceGroup.PreferencePositionCallback ?: return
-        val position = adapter.getPreferenceAdapterPosition(key)
-        highlightKey = null
-        if (position < 9) return
-        val smoothScroller = object : LinearSmoothScroller(mList.context) {
-            override fun getVerticalSnapPreference(): Int {
-                return LinearSmoothScroller.SNAP_TO_START
-            }
-        }
-        smoothScroller.targetPosition = position
-        val postView = view ?: return
-        pendingHighlightScroll?.let { previous ->
-            postView.removeCallbacks(previous)
-        }
-        val runnable = object : Runnable {
-            override fun run() {
-                try {
-                    mList.layoutManager?.startSmoothScroll(smoothScroller)
-                } finally {
-                    if (pendingHighlightScroll === this) {
-                        pendingHighlightScroll = null
-                    }
-                }
-            }
-        }
-        pendingHighlightScroll = runnable
-        if (!postView.postDelayed(runnable, 380)) {
-            if (pendingHighlightScroll === runnable) {
-                pendingHighlightScroll = null
-            }
-        }
-    }
-
-    override fun onDestroyView() {
-        pendingHighlightScroll?.let { pending ->
-            view?.removeCallbacks(pending)
-        }
-        pendingHighlightScroll = null
-        super.onDestroyView()
-    }
-
-    open fun saveSharedPrefs() {
-        val container = view?.findViewById<View>(R.id.container)
-        if (container == null) {
-            Log.e("miuizer", "View not yet ready!")
-            return
-        }
-        val prefs = AppHelper.appPrefs?.edit() ?: return
-        val nViews = Helpers.getChildViewsRecursive(container, false)
-        for (nView in nViews) {
-            if (nView == null) continue
-            try {
-                val tag = nView.tag as? String ?: continue
-                when (nView) {
-                    is TextView -> prefs.putString(tag, nView.text.toString()).apply()
-                    is SpinnerExFake -> {
-                        prefs.putString(tag, nView.getValue()).apply()
-                        nView.applyOthers()
-                    }
-                    is SpinnerEx -> prefs.putInt(tag, nView.getSelectedArrayValue()).apply()
-                    is ColorCircle -> prefs.putInt(tag, nView.color).apply()
-                }
-            } catch (e: Throwable) {
-                if (e is OutOfMemoryError || e is ThreadDeath || e is VirtualMachineError) throw e
-                Log.e("miuizer", "Cannot save sub preference!")
-            }
-        }
-    }
-
-    open fun loadSharedPrefs() {
-        val container = view?.findViewById<View>(R.id.container)
-        if (container == null) {
-            Log.e("miuizer", "View not yet ready!")
-            return
-        }
-        val nViews = Helpers.getChildViewsRecursive(container, false)
-        for (nView in nViews) {
-            if (nView == null) continue
-            try {
-                val tag = nView.tag as? String ?: continue
-                when (nView) {
-                    is TextView -> nView.text = AppHelper.getStringOfAppPrefs(tag, "")
-                }
-            } catch (e: Throwable) {
-                if (e is OutOfMemoryError || e is ThreadDeath || e is VirtualMachineError) throw e
-                Log.e("miuizer", "Cannot load sub preference!")
-            }
-        }
-    }
+    open fun saveSharedPrefs() = Unit
 
     private fun setTargetFragmentDeprecated(fragment: Fragment) {
         fragment.setTargetFragment(this, 0)
@@ -327,7 +172,7 @@ open class SubFragment : PreferenceFragmentBase() {
         }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
     }
 
     protected fun openAppsBW(key: String?) {
@@ -338,7 +183,7 @@ open class SubFragment : PreferenceFragmentBase() {
         }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
     }
 
     protected fun openShare(key: String?) {
@@ -349,7 +194,7 @@ open class SubFragment : PreferenceFragmentBase() {
         }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
     }
 
     protected fun openOpenWith(key: String?) {
@@ -360,7 +205,7 @@ open class SubFragment : PreferenceFragmentBase() {
         }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
     }
 
     protected fun openMultiAction(pref: Preference, actions: MultiAction.Actions) {
@@ -368,7 +213,7 @@ open class SubFragment : PreferenceFragmentBase() {
             putString("key", pref.key)
             putInt("actions", actions.ordinal)
         }
-        openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, pref.title?.toString() ?: "", R.layout.prefs_multiaction)
+        openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, pref.title?.toString() ?: "")
     }
 
     fun openStandaloneApp(pref: Preference, targetFrag: Fragment, resultId: Int) {
@@ -378,21 +223,21 @@ open class SubFragment : PreferenceFragmentBase() {
         }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app)
     }
 
     fun openPrivacyAppEdit(targetFrag: Fragment, resultId: Int) {
         val args = Bundle().apply { putBoolean("privacy", true) }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
     }
 
     fun openLockedAppEdit(targetFrag: Fragment, resultId: Int) {
         val args = Bundle().apply { putBoolean("applock", true) }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
     }
 
     fun openLaunchableList(pref: Preference, targetFrag: Fragment, resultId: Int) {
@@ -402,12 +247,12 @@ open class SubFragment : PreferenceFragmentBase() {
         }
         val appSelector = AppSelector()
         setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.launcher_renameapps_list_title, R.layout.prefs_app_selector)
+        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.launcher_renameapps_list_title)
     }
 
     private fun doOpenColorSelector(pref: Preference) {
         val args = Bundle().apply { putString("key", pref.key) }
-        openSubFragment(ColorSelector(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, pref.title?.toString() ?: "", R.layout.fragment_selectcolor)
+        openSubFragment(ColorSelector(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, pref.title?.toString() ?: "")
     }
 
     fun openActivitiesItemList(pref: Preference) {
@@ -416,7 +261,7 @@ open class SubFragment : PreferenceFragmentBase() {
             putString("key", pref.key)
             putString("titleResId", pref.title?.toString() ?: "")
         }
-        openSubFragment(SortableList(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, pref.title?.toString() ?: "", R.layout.prefs_sortable_list)
+        openSubFragment(SortableList(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, pref.title?.toString() ?: "")
     }
 
     fun selectSub() {
@@ -430,11 +275,6 @@ open class SubFragment : PreferenceFragmentBase() {
                 screen.removePreference(pref)
             } else {
                 val category = pref as? PreferenceCategoryEx
-                val actionBar: ActionBar? = getActionBar()
-                if (category != null && actionBar != null) {
-                    val title = category.title?.toString() ?: ""
-                    actionBar.setTitle(if (category.isDynamic()) title + " ⟳" else title)
-                }
                 category?.hide()
             }
             i--
@@ -443,7 +283,7 @@ open class SubFragment : PreferenceFragmentBase() {
 
     fun finish() {
         val act = activity as? AppCompatActivity
-        Helpers.hideKeyboard(act, view)
+        view?.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
         val fragmentManager: FragmentManager = parentFragmentManager
         if (!isResumed) {
             act?.supportFragmentManager?.popBackStack()

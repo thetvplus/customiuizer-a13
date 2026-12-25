@@ -26,7 +26,7 @@ class ShortcutSelectionStateTest {
     private val store = ViewModelStore()
     private val factory = object : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            modelClass.cast(ShortcutSelector.SelectionState(SavedStateHandle()))
+            requireNotNull(modelClass.cast(ShortcutSelector.SelectionState(SavedStateHandle())))
     }
 
     @Before fun useCallingThreadForLiveData() {

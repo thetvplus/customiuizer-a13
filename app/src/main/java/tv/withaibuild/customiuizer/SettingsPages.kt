@@ -1,10 +1,22 @@
 package tv.withaibuild.customiuizer
 
+import android.os.Bundle
+import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.subs.*
 import tv.withaibuild.customiuizer.subs.System
 
 /** Existing detail destinations, shared by search and the coverage gate. Keys stay unchanged. */
 internal object SettingsPages {
+    class Category(val title: Int, val xml: Int, val create: () -> SubFragment, val directory: Int = 0)
+
+    fun category(key: String) = when (key) {
+        "pref_key_system" -> Category(R.string.system_mods, R.xml.prefs_system, ::System, R.xml.prefs_system_cat)
+        "pref_key_launcher" -> Category(R.string.launcher_title, R.xml.prefs_launcher, ::Launcher, R.xml.prefs_launcher_cat)
+        "pref_key_controls" -> Category(R.string.controls_mods, R.xml.prefs_controls, ::Controls, R.xml.prefs_controls_cat)
+        "pref_key_various" -> Category(R.string.various_mods, R.xml.prefs_various, ::Various)
+        else -> null
+    }
+
     data class Page(val xml: Int, val entry: String, val create: () -> SubFragment,
         val standalone: Boolean = false, val dynamic: Boolean = false)
 
@@ -33,4 +45,21 @@ internal object SettingsPages {
         Page(R.xml.prefs_various_calluibright, "pref_key_various_calluibright_cat", ::Various_CallUIBright),
         Page(R.xml.prefs_various_hiddenfeatures, "pref_key_various_hiddenfeatures_cat", ::Various_HiddenFeatures),
     )
+}
+
+/** Directory clicks and search results must enter the same controller. */
+internal fun PreferenceFragmentBase.openCategory(category: String, sub: String? = null, key: String? = null): Boolean {
+    if (!isAdded || parentFragmentManager.isStateSaved) return false
+    val page = SettingsPages.category(category) ?: return false
+    val section = sub?.takeIf { it.isNotBlank() }
+    val directory = section == null && page.directory != 0
+    val args = Bundle().apply {
+        putString("cat", category)
+        section?.let { putString("sub", it) }
+        key?.let { putString("mod", it) }
+    }
+    openSubFragment(if (directory) CategorySelector() else page.create(), args,
+        Helpers.SettingsType.Preference, Helpers.ActionBarType.HomeUp, page.title,
+        if (directory) page.directory else page.xml)
+    return true
 }

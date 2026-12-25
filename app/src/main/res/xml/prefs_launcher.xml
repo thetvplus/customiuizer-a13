@@ -66,6 +66,7 @@
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_launcher_docktitles"
+			miuizer:searchKeywords="@string/settings_keywords_dock"
 			android:title="@string/launcher_docktitles_title"
 			android:defaultValue="false"
 			android:dependency="pref_key_launcher_hidetitles" />
@@ -333,6 +334,7 @@
 
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_launcher_dock_height"
+			miuizer:searchKeywords="@string/settings_keywords_dock"
 			android:title="@string/launcher_dock_height_title"
 			android:defaultValue="60"
 			miuizer:minValue="60"
@@ -343,6 +345,7 @@
 
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_launcher_dock_topmargin"
+			miuizer:searchKeywords="@string/settings_keywords_dock"
 			android:title="@string/launcher_dock_topmargin_title"
 			android:defaultValue="0"
 			miuizer:minValue="0"
@@ -352,6 +355,7 @@
 
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_launcher_dock_bottommargin"
+			miuizer:searchKeywords="@string/settings_keywords_dock"
 			android:title="@string/launcher_dock_bottommargin_title"
 			android:defaultValue="0"
 			miuizer:minValue="0"

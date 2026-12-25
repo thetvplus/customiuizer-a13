@@ -2,16 +2,18 @@
 
 | 工具 | 当前配置 |
 | --- | --- |
-| Gradle / AGP | 9.9.1 / 9.5.0 |
+| Gradle / AGP | 9.9.4 / 9.5.3 |
 | CI JDK / Java target | Temurin 25.0.5 LTS / 25 |
-| Kotlin compiler / language / API / JVM target | 2.4.21 / 2.4 / 2.4 / 25 |
-| Android compile / min / target SDK | 37 / 33 / 34 |
-| SDK Build Tools | 36.0.0 |
+| Kotlin compiler / language / API / JVM target | 2.5.0 / 2.5 / 2.5 / 25 |
+| Android compile / min / target SDK | 37.2 / 33 / 34 |
+| SDK Build Tools | 37.0.0 |
 | libxposed API / service | 102.0.0 / 102.0.0 |
 
-AGP 管理内置 Kotlin 集成。根构建脚本显式提供 Kotlin 编译器 2.4.21，以保留 JVM 25 支持；
+AGP 管理内置 Kotlin 集成。根构建脚本显式提供 Kotlin 编译器 2.5.0，以保留 JVM 25 支持；
 不再应用 `org.jetbrains.kotlin.android`，不使用 `android.builtInKotlin=false` 或
 `android.newDsl=false`。Kotlin runtime 仍由版本目录与 BOM 管理。
+
+设置端使用 Compose BOM 2026.12.00，Compose 编译器与 Kotlin 同版。构建需要 Python 3.12 或更新版本，默认执行 `python`，可通过 `PYTHON` 指定可执行文件。Gradle 的 `:app:generateSettings` 自动调用 [tools.generate_settings](../tools/generate_settings.py)，生成目录位于 `app/build/generated/source/settings`。只修改 XML 和路由源文件即可。
 
 本地使用仓库 Gradle Wrapper 与 JDK 25.0.5 LTS，将 `ANDROID_HOME` 指向含所需 SDK 的目录。
 构建配置、版本目录和 [CI 安装脚本](../tools/ci_install_android_sdk.sh) 是版本与 SDK 包标识的依据。
@@ -29,7 +31,7 @@ Hook API 为 `compileOnly`，Service 为设置端运行依赖。产品支持范�
 
 版本说明见 [AGP 9.5](https://developer.android.com/build/releases/agp-9-5-0-release-notes)、
 [内置 Kotlin](https://developer.android.com/build/migrate-to-built-in-kotlin)、
-[Gradle 9.9.1](https://docs.gradle.org/9.9.1/release-notes.html) 和
+[Gradle 9.9.4](https://docs.gradle.org/9.9.4/release-notes.html) 和
 [Temurin 25](https://adoptium.net/temurin/releases/?package=jdk&version=25)。
 
 ## Git 与 Actions 维护
@@ -42,6 +44,6 @@ Hook API 为 `compileOnly`，Service 为设置端运行依赖。产品支持范�
 
 - 当前 `main` 的 Fast / Full，以及具备发行或恢复用途的精确 SHA 的构建、测试和 R8 证据；
 - 发布页和元数据引用的 Signed Build、原始 attempt、未过期签名 Artifact、对应 Fast / Full 和 Stable Release；
-- 最新定时验证、仍在运行的任务、开放 PR 检查和未处置故障的代表性记录。
+- 最近一次主线验证、仍在运行的任务、开放 PR 检查和未处置故障的代表性记录。
 
 先按 Run ID 盘点，与发布记录、Artifact 及任务引用对照，再复核要删除的项。GitHub 删除运行时也删除其日志和 Artifact；元数据清单仅用于追溯。清理后读回保留项和删除结果。签名与恢复参见 [A13_RELEASE](A13_RELEASE.md#幂等与失败恢复)。

@@ -3,7 +3,6 @@ package tv.withaibuild.customiuizer.subs
 import android.app.TimePickerDialog
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.widget.TimePicker
 import androidx.preference.Preference
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.prefs.PreferenceEx
@@ -16,8 +15,8 @@ class Various_CallUIBright : SubFragment() {
     private var startTimePicker: TimePickerDialog? = null
     private var endTimePicker: TimePickerDialog? = null
 
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
+    override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
 
         val time = Calendar.getInstance()
         val is24 = DateFormat.is24HourFormat(activity)

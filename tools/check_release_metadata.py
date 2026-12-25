@@ -5,19 +5,45 @@ import argparse
 import os
 import re
 import sys
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
 
-def validate_metadata(gradle: str, changelogs: dict[str, str], tag: str | None = None) -> tuple[str, int]:
-    m_code = re.search(r"val\s+lastVersion\s*=\s*(\d+)", gradle)
-    m_name = re.search(r'val\s+lastVersionName\s*=\s*"(r13\.\d+\.\d+)"', gradle)
-    if not m_code or not m_name or int(m_code[1]) <= 0:
+CALVER = re.compile(r"r([0-9]{2}(?:0[1-9]|1[0-2]))\.([1-9][0-9]*)")
+VERSION = re.compile(rf"(?:{CALVER.pattern}|r13\.[0-9]+\.[0-9]+)")
+
+
+def source_version(text: str) -> tuple[str, int]:
+    names = re.findall(r'^val\s+lastVersionName\s*=\s*"([^"]+)"\s*$', text, re.M)
+    codes = re.findall(r"^val\s+lastVersion\s*=\s*([0-9]+)\s*$", text, re.M)
+    if len(names) != 1 or len(codes) != 1 or not VERSION.fullmatch(names[0]) or not 1 <= int(codes[0]) <= 2_100_000_000:
         raise ValueError("missing or invalid A13 lastVersion/lastVersionName")
-    version_name, version_code = m_name[1], int(m_code[1])
+    return names[0], int(codes[0])
+
+
+def version_order(name: str) -> tuple[int, ...]:
+    if not VERSION.fullmatch(name):
+        raise ValueError(f"Invalid release name {name}")
+    return (int(bool(CALVER.fullmatch(name))), *map(int, name[1:].split(".")))
+
+
+def next_release(previous: str, day: date) -> str:
+    month = day.strftime("%y%m")
+    if not VERSION.fullmatch(previous):
+        raise ValueError("Unrecognized previous A13 release")
+    stable = CALVER.fullmatch(previous)
+    if stable and stable[1] > month:
+        raise ValueError("Release month precedes the latest stable release")
+    sequence = int(stable[2]) + 1 if stable and stable[1] == month else 1
+    return f"r{month}.{sequence}"
+
+
+def validate_metadata(gradle: str, changelogs: dict[str, str], tag: str | None = None) -> tuple[str, int]:
+    version_name, version_code = source_version(gradle)
     for filename, text in changelogs.items():
-        first = re.search(r"(?m)^## (r\d+\.\d+\.\d+)\b", text)
+        first = re.search(r"(?m)^## (r[0-9]\S*)(?=\s|$)", text)
         if not first or first[1] != version_name:
             raise ValueError(f"{filename} top version differs from {version_name}")
         section = re.split(r"(?m)^## ", text[first.end():], maxsplit=1)[0]
@@ -32,6 +58,7 @@ def validate_metadata(gradle: str, changelogs: dict[str, str], tag: str | None =
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--require-tag", action="store_true")
+    p.add_argument("--next", action="store_true", help="preview the next UTC version from the checked-out release")
     args = p.parse_args()
 
     gradle = (REPO / "app" / "build.gradle.kts").read_text(encoding="utf-8")
@@ -44,6 +71,8 @@ def main() -> int:
         return 1
 
     print(f"release metadata OK: {version_name} ({version_code})")
+    if args.next:
+        print("Next from this version:", next_release(version_name, datetime.now(timezone.utc).date()))
     return 0
 
 

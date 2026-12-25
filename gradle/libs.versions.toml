@@ -1,6 +1,6 @@
 [versions]
-agp = "9.5.0"
-kotlin = "2.4.21"
+agp = "9.5.3"
+kotlin = "2.5.0"
 libxposed-api = "102.0.0"
 libxposed-service = "102.0.0"
 commons-lang3 = "3.22.0"
@@ -11,6 +11,12 @@ androidx-preference = "1.2.1"
 androidx-palette = "1.1.0"
 androidx-appcompat = "1.8.0"
 junit = "4.13.2"
+robolectric = "4.18.1"
+
+androidx-fragment = "1.9.2"
+compose-bom = "2026.12.00"
+activity-compose = "1.13.1"
+kotlinx-coroutines = "1.11.0"
 
 [libraries]
 libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposed-api" }
@@ -28,5 +34,19 @@ kotlin-bom = { module = "org.jetbrains.kotlin:kotlin-bom", version.ref = "kotlin
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "androidx-fragment" }
+
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
+
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+
 [plugins]
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "agp" }

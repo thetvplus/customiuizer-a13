@@ -896,6 +896,7 @@
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 		android:key="pref_key_system_cat_recents"
+		miuizer:searchKeywords="@string/settings_keywords_recents"
 		android:title="@string/system_mods_recents">
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
@@ -951,6 +952,7 @@
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 		android:key="pref_key_system_cat_betterpopups"
+		miuizer:searchKeywords="@string/settings_keywords_heads_up"
 		android:title="@string/system_mods_betterpopups">
 
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx

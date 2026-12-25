@@ -37,9 +37,17 @@ git diff --check
 2. 从横屏进入关于页面，再切换方向。检查图标、文字和列表布局，并在较大字体设置下滚动到最后一条说明。
 3. 依次打开源代码、正式版本和 PayPal，核对目标。无可处理链接的应用时应看到提示。返回关于页面后，语言选项仍可用。
 
+## 设置端验证
+
+- `python tools/check_settings_coverage.py` 核对路径可达性和历史存储合同。变更搜索、分组、控件或导航时运行 `:app:testDebugUnitTest`。SDK 33 的 Robolectric 测试使用真实资源，首轮执行需要从 Maven Central 获取 Android 测试运行库。
+- `SettingsNavigationTest` 检查生成结果对应的页面与键，并在 Compose 中执行搜索、跳转和返回。应用分组、分身旧值、黑白名单、隐私和应用锁参数顺序由选择器测试覆盖。真实 ROM 的权限弹窗、系统服务回读、旋转与动画观感需单独验收。
+- 优化产物使用 `./gradlew :app:mergeReleaseComposeMapping`。该任务执行压缩并合并 Compose 映射。检查 `mapping.txt`、`configuration.txt` 和 `usage.txt`，不需要签名或组装 APK。
+
 ## 证据复用与 CI
 
 复用已核实的同输入、环境和范围结果。通过记录至少能定位输入、命令和结果。提交本身不改变输入。新增差异、失败修复、相关环境变化和已知缺口才补验；正式 CI 仍按精确 main SHA。完整审阅 diff、检查受影响合同和 `git diff --check` 后收口，记录各证据的范围及待验。
 
 - [Fast CI](../.github/workflows/a13-fast-ci.yml) 对 main 和任务分支的 PR 检查实际合并树，以 PR base SHA 选择影响。纯文档 PR 保留 Python 和静态门禁，跳过 Android 环境、Gradle 及正式构建图。其他 PR、main push 和手动 Fast 运行 Full 本地验证器与独立正式构建图。
-- [Full CI](../.github/workflows/a13-full-ci.yml) 在 main push、发行 tag、定时或手动触发时独立验证，补正式元数据和 R8。签名预检要求独立的 Fast、Full 和成功步骤回执。
+- [Full CI](../.github/workflows/a13-full-ci.yml) 在 main 非纯 Markdown 推送、发行 tag 或手动触发时独立验证，补正式元数据和 R8。签名预检要求独立的 Fast、Full 和成功步骤回执。
+
+主线仅修改 Markdown 时跳过两条推送 CI，PR 仍按变更范围执行。相同事件和引用上的后续主线推送或 PR 会替换过时任务。手动和发行 tag 检查独立完成。失败时收集已生成的测试及 lint 报告。

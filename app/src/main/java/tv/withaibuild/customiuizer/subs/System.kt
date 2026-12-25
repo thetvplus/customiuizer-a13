@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.SeekBar
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.Preference
@@ -18,6 +17,7 @@ import tv.withaibuild.customiuizer.PrefsProvider
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+import tv.withaibuild.customiuizer.prefs.EditTextPreferenceEx
 import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 import tv.withaibuild.customiuizer.prefs.PreferenceEx
 import tv.withaibuild.customiuizer.prefs.SeekBarPreference
@@ -39,22 +39,20 @@ class System : SubFragment() {
         super.onCreate(savedInstanceState)
         when (sub) {
             "pref_key_system_cat_recents" -> {
-                toolbarMenu = true
                 activeMenus = "launcher"
             }
             "pref_key_system_cat_statusbar",
             "pref_key_system_cat_lockscreen",
             "pref_key_system_cat_qs",
             "pref_key_system_cat_drawer" -> {
-                toolbarMenu = true
                 activeMenus = "systemui"
             }
-            else -> toolbarMenu = false
+            else -> activeMenus = ""
         }
     }
 
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
+    override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         when (sub) {
             "pref_key_system_cat_screen" -> {
                 findPreference<Preference>("pref_key_system_orientationlock")?.setOnPreferenceChangeListener { _, newValue ->
@@ -245,9 +243,8 @@ class System : SubFragment() {
                     true
                 }
 
-                findPreference<SeekBarPreference>("pref_key_system_qqsgridcolumns")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                        if (!fromUser) return
+                findPreference<SeekBarPreference>("pref_key_system_qqsgridcolumns")?.setOnValueChangeListener(
+                    preview = { progress ->
                         var value = progress
                         if (value < 3) value = 5
                         try {
@@ -259,10 +256,7 @@ class System : SubFragment() {
                             SettingsDiagnostics.failure("System.writeQqsCount", t)
                         }
                     }
-
-                    override fun onStartTrackingTouch(seekBar: SeekBar) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar) {}
-                })
+                )
             }
 
             "pref_key_system_cat_recents" -> {
@@ -394,32 +388,13 @@ class System : SubFragment() {
                     }
                 }
 
-                AppHelper.appPrefs?.edit()?.putInt("pref_key_system_animationscale_window", (Helpers.getAnimationScale(0) * 10).roundToInt())?.apply()
-                findPreference<SeekBarPreference>("pref_key_system_animationscale_window")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {}
-                    override fun onStartTrackingTouch(seekBar: SeekBar) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar) {
-                        Helpers.setAnimationScale(0, seekBar.progress / 10f)
-                    }
-                })
-
-                AppHelper.appPrefs?.edit()?.putInt("pref_key_system_animationscale_transition", (Helpers.getAnimationScale(1) * 10).roundToInt())?.apply()
-                findPreference<SeekBarPreference>("pref_key_system_animationscale_transition")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {}
-                    override fun onStartTrackingTouch(seekBar: SeekBar) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar) {
-                        Helpers.setAnimationScale(1, seekBar.progress / 10f)
-                    }
-                })
-
-                AppHelper.appPrefs?.edit()?.putInt("pref_key_system_animationscale_animator", (Helpers.getAnimationScale(2) * 10).roundToInt())?.apply()
-                findPreference<SeekBarPreference>("pref_key_system_animationscale_animator")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {}
-                    override fun onStartTrackingTouch(seekBar: SeekBar) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar) {
-                        Helpers.setAnimationScale(2, seekBar.progress / 10f)
-                    }
-                })
+                for ((index, suffix) in listOf("window", "transition", "animator").withIndex()) {
+                    val key = "pref_key_system_animationscale_$suffix"
+                    val slider = findPreference<SeekBarPreference>(key) ?: continue
+                    val scale = (Helpers.getAnimationScale(index) * 10).roundToInt()
+                    if (AppHelper.getIntOfAppPrefs(key, -1) != scale) slider.setValue(scale, true)
+                    slider.setOnValueChangeListener(commit = { Helpers.setAnimationScale(index, it / 10f) })
+                }
 
                 if (!checkAnimationPermission()) {
                     listOf(
@@ -459,28 +434,15 @@ class System : SubFragment() {
             }
 
             "pref_key_system_statusbar_clocktweak_cat" -> {
-                val pref = findPreference<PreferenceEx>("pref_key_system_statusbar_clock_customformat")
-                val prefKey = pref?.key ?: return
-                val format = AppHelper.getStringOfAppPrefs(prefKey, "") ?: ""
-                pref.setCustomSummary(resources.getString(if (format.isEmpty()) R.string.value_is_empty else R.string.value_is_set))
-                val formatSummId = R.string.system_clock_customformat_help_summ
-                pref.setOnPreferenceClickListener {
-                    val act = activity ?: return@setOnPreferenceClickListener true
-                    AppHelper.showInputDialog(act, prefKey, R.string.system_clock_customformat_setting_title, formatSummId, 2, object : Helpers.InputCallback {
-                        override fun onInputFinished(key: String, text: String) {
-                            val output = if (text.isEmpty()) "" else {
-                                val lines = text.split("\n")
-                                if (lines.size > 2) lines[0] + "\n" + lines[1] else text
-                            }
-                            if (output.isEmpty()) {
-                                AppHelper.appPrefs?.edit()?.remove(key)?.apply()
-                            } else {
-                                AppHelper.appPrefs?.edit()?.putString(key, output)?.apply()
-                            }
-                            pref.setCustomSummary(resources.getString(if (output.isEmpty()) R.string.value_is_empty else R.string.value_is_set))
-                        }
-                    })
-                    true
+                findPreference<EditTextPreferenceEx>("pref_key_system_statusbar_clock_customformat")?.apply {
+                    summaryProvider = Preference.SummaryProvider<EditTextPreferenceEx> {
+                        getString(if (it.text.isNullOrEmpty()) R.string.value_is_empty else R.string.value_is_set)
+                    }
+                    setOnPreferenceChangeListener { _, input ->
+                        val value = (input as String).split('\n', limit = 3).take(2).joinToString("\n")
+                        text = value.ifEmpty { null }
+                        false // Persist only the two lines supported by the clock. Empty removes the override.
+                    }
                 }
 
                 findPreference<Preference>("pref_key_system_statusbar_clock_chip_startcolor")?.setOnPreferenceClickListener(openColorSelector)

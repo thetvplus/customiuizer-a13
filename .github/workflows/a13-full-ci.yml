@@ -1,21 +1,23 @@
 name: A13 Full CI
+run-name: A13 Full CI / ${{ github.ref_name }}
 
 on:
   push:
+    paths-ignore:
+      - '**/*.md'
     branches:
       - main
     tags:
       - 'r13.*'
-  schedule:
-    - cron: '0 0 * * 0'
+      - 'r[0-9][0-9][0-9][0-9].*'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: a13-full-${{ github.ref }}
-  cancel-in-progress: false
+  group: a13-full-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   full:
@@ -23,24 +25,24 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up JDK 25
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25.0.5'
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: ''
           log-accepted-android-sdk-licenses: false
@@ -49,7 +51,7 @@ jobs:
         run: bash tools/ci_install_android_sdk.sh
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v4.4.2
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-cleanup: on-success
 
@@ -70,7 +72,7 @@ jobs:
           python tools/audit_hook_ownership.py --check
 
       - name: Tag release metadata
-        if: startsWith(github.ref, 'refs/tags/r13.')
+        if: github.ref_type == 'tag'
         run: python tools/check_release_metadata.py --require-tag
 
       - name: Release graph without signing or APK assembly
@@ -80,15 +82,32 @@ jobs:
         run: python tools/verify.py full
 
       - name: R8 without APK assembly or signing
-        run: ./gradlew --no-daemon :app:minifyReleaseWithR8
+        run: |
+          ./gradlew --no-daemon :app:mergeReleaseComposeMapping
+          cd app/build/outputs/mapping/release
+          test -s mapping.txt
+          test -s configuration.txt
+          test -f usage.txt
 
       - name: Upload CI artifacts
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: a13-ci-artifacts
           path: |
             app/build/outputs/mapping/release/mapping.txt
             app/build/outputs/mapping/release/usage.txt
             app/build/outputs/mapping/release/configuration.txt
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a13-full-diagnostics
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/lint-results-debug.*
+            app/build/outputs/mapping/release/missing_rules.txt
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,17 +1,17 @@
 package tv.withaibuild.customiuizer.utils
 
-class AppData {
-    @JvmField var label: String? = null
-    @JvmField var pkgName: String? = null
-    @JvmField var actName: String? = null
-    @JvmField var enabled: Boolean = false
-    @JvmField var user: Int = 0
-    @JvmField var iconKey: String = ""
-    @JvmField var labelSearchKey: String = ""
-    @JvmField var activitySearchKey: String = ""
-    @JvmField var selectionKey: String = ""
-    @JvmField var primaryUserSelectionKey: String = ""
-    @JvmField var userSelectionKey: String = ""
-    @JvmField var customTitlePrefKey: String = ""
-    @JvmField var activitySummary: String = ""
+import java.util.Locale
+
+data class AppData(
+    val label: String,
+    val pkgName: String,
+    val actName: String,
+    val enabled: Boolean,
+    val isSystemApp: Boolean,
+    val user: Int = 0,
+) {
+    val iconKey = if (actName.isEmpty()) pkgName else "$pkgName|$actName"
+    val labelLower = label.lowercase(Locale.ROOT)
 }
+
+internal enum class AppSource { INSTALLED, LAUNCHABLE, SHARE, OPEN_WITH }

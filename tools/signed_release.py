@@ -19,12 +19,15 @@ import sys
 import tempfile
 import time
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 try:
+    from .check_release_metadata import VERSION, next_release, source_version, version_order
     from .verify_apk_provenance import verify_apk_provenance
 except ImportError:
+    from check_release_metadata import VERSION, next_release, source_version, version_order
     from verify_apk_provenance import verify_apk_provenance
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +37,6 @@ DOWNLOAD = POLICY["download_repository"]
 CERT = POLICY["certificate_sha256"]
 WORKFLOW = ".github/workflows/a13-signed-build.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
-VERSION = re.compile(r"r13\.(\d+)\.(\d+)")
 SECRETS = ("A13_KEYSTORE_BASE64", "A13_STORE_PASSWORD", "A13_KEY_ALIAS", "A13_KEY_PASSWORD")
 CANDIDATE_FILES = {"build-metadata.json", "SHA256SUMS", "release-notes.md", "attestation.sigstore.json"}
 RELEASE_FILES = {"build-metadata.json"}
@@ -180,7 +182,7 @@ def main_ci(sha: str, *, wait_for_fast: bool = False) -> dict:
     receipts = {}
     for filename, job, required_steps in (
         ("a13-fast-ci.yml", "fast", {"Full local verifier", "Python tool tests", "Static governance checks", "Release graph without signing or APK assembly"}),
-        ("a13-full-ci.yml", "full", {"Full verifier", "R8 without APK assembly or signing", "Python tool tests", "Release graph without signing or APK assembly"}),
+        ("a13-full-ci.yml", "full", {"Full verifier", "R8 without APK assembly or signing", "Upload CI artifacts", "Static governance checks", "Python tool tests", "Release graph without signing or APK assembly"}),
     ):
         workflow = api(f"repos/{REPO}/actions/workflows/{filename}")
         require(workflow["path"] == f".github/workflows/{filename}" and workflow.get("state") == "active", "Wrong CI workflow")
@@ -208,11 +210,13 @@ def main_ci(sha: str, *, wait_for_fast: bool = False) -> dict:
     return receipts
 
 
-def source_version(text: str) -> tuple[str, int]:
-    code = re.search(r"val\s+lastVersion\s*=\s*(\d+)", text)
-    name = re.search(r'val\s+lastVersionName\s*=\s*"(r13\.\d+\.\d+)"', text)
-    require(code is not None and name is not None, "Missing A13 version metadata")
-    return name[1], int(code[1])
+def check_version_advance(name: str, code: int) -> None:
+    latest = api(f"repos/{REPO}/releases/latest")
+    previous, previous_code = source_version(source_file("app/build.gradle.kts", latest["target_commitish"]))
+    require(latest["tag_name"] == previous, "Latest stable tag differs from its source")
+    require(code > previous_code, "versionCode must increase from the latest release")
+    expected = next_release(previous, datetime.now(timezone.utc).date())
+    require(name == expected, f"Expected {expected} for the current UTC release month")
 
 
 def preflight(*, wait_for_fast: bool = False) -> str | None:
@@ -243,6 +247,7 @@ def preflight(*, wait_for_fast: bool = False) -> str | None:
         output(ready="false")
         summary(f"A signed candidate already exists for `{sha}`. Use original build {run_id} to recover publication.")
         return None
+    check_version_advance(name, code)
     current_main(sha)
     output(source_sha=sha, ready="true")
     summary(f"Signing request: {name} ({code}), exact main `{sha}`. Native Fast/Full CI, certificate and main-only Environment policy will be enforced.")
@@ -353,7 +358,7 @@ def sdk_tool(name: str) -> str:
     base = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     require(bool(base), "Android SDK is required for APK verification")
     suffix = ".bat" if os.name == "nt" and name == "apksigner" else ".exe" if os.name == "nt" else ""
-    tool = Path(base) / "build-tools/36.0.0" / (name + suffix)
+    tool = Path(base) / "build-tools/37.0.0" / (name + suffix)
     require(tool.is_file(), f"Missing pinned Android tool: {name}")
     return str(tool)
 
@@ -478,7 +483,7 @@ def extract_candidate(data: bytes, folder: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
         names = [entry.filename for entry in entries]
-        apk_names = [name for name in names if re.fullmatch(r"CustoMIUIzer-A13-r13\.\d+\.\d+\.apk", name)]
+        apk_names = [name for name in names if re.fullmatch(rf"CustoMIUIzer-A13-{VERSION.pattern}\.apk", name)]
         require(len(apk_names) == 1 and len(names) == 5 and set(names) == CANDIDATE_FILES | set(apk_names), "Unexpected candidate files")
         require(sum(entry.file_size for entry in entries) < 64 * 1024 * 1024
                 and all((entry.external_attr >> 16) & 0o170000 != 0o120000 for entry in entries), "Unsafe candidate archive")
@@ -577,11 +582,11 @@ def find_release(repository: str, tag: str, metadata: dict, env: dict):
             elif not record["draft"]:
                 existing = record["tag_name"]
                 if repository == DOWNLOAD:
-                    match = re.fullmatch(r"(\d+)-r13\.\d+\.\d+", existing)
+                    match = re.fullmatch(r"([0-9]+)-.+", existing)
                     require(match is None or int(match[1]) < metadata["version_code"], "Xposed has a newer/equal versionCode")
                 elif VERSION.fullmatch(existing):
-                    require(tuple(map(int, VERSION.fullmatch(existing).groups())) <
-                            tuple(map(int, VERSION.fullmatch(metadata["version_name"]).groups())), "Source has a newer/equal version")
+                    require(version_order(existing) < version_order(metadata["version_name"]),
+                            "Source has a newer/equal version")
         if len(records) < 100:
             return found
     raise ValueError("Release history exceeds bounded scan")
@@ -665,9 +670,7 @@ def publish(metadata: dict, folder: Path, destination: str) -> None:
     source = existing[REPO]
     if source is None or source["draft"]:
         current_main(metadata["source_sha"])
-        latest = api(f"repos/{REPO}/releases/latest")
-        _, previous_code = source_version(source_file("app/build.gradle.kts", latest["target_commitish"]))
-        require(metadata["version_code"] > previous_code, "versionCode must increase from the latest release")
+        check_version_advance(metadata["version_name"], metadata["version_code"])
     # Old main is accepted only for recovery after its unchanged source Release
     # has been fully verified. Exact successful CI is always required.
     main_ci(metadata["source_sha"])

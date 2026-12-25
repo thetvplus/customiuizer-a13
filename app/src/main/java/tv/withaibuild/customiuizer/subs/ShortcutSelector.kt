@@ -5,25 +5,22 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
-import android.widget.AdapterView
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import tv.withaibuild.customiuizer.R
+import tv.withaibuild.customiuizer.AppSelectionRow
 import tv.withaibuild.customiuizer.SubFragmentWithSearch
-import tv.withaibuild.customiuizer.utils.ResolveInfoAdapter
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
 import java.io.File
 import java.io.FileOutputStream
-import java.util.ArrayList
 import java.util.UUID
 
 @Suppress("DEPRECATION")
@@ -34,39 +31,29 @@ class ShortcutSelector : SubFragmentWithSearch() {
     }
     private val deliverResult = Runnable { deliverResultIfReady() }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        this.padded = false
-        super.onCreate(savedInstanceState)
-    }
-
-    override fun onActivityCreated(savedInstanceState: Bundle?) {
-        super.onActivityCreated(savedInstanceState)
-
-        val shortcutIntent = Intent(Intent.ACTION_CREATE_SHORTCUT)
-        val pm = activity?.packageManager ?: return
-        val shortcuts = ArrayList(pm.queryIntentActivities(shortcutIntent, 0))
-
-        val ctx = context ?: return
-        listView?.adapter = ResolveInfoAdapter(ctx, shortcuts)
-        listView?.onItemClickListener = AdapterView.OnItemClickListener { parent, _, position, _ ->
-            if (selection.isBusy) return@OnItemClickListener
-            val app = parent.getItemAtPosition(position) as? ResolveInfo ?: return@OnItemClickListener
-            val cn = ComponentName(app.activityInfo.packageName, app.activityInfo.name)
-            val createShortcutIntent = Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(cn)
-            selection.beginRequest(cn.packageName + "|" + cn.className)
-            try {
-                startActivityForResult(createShortcutIntent, 7350)
-            } catch (failure: ActivityNotFoundException) {
-                selection.cancelRequest()
-                SettingsDiagnostics.failure("ShortcutSelector.launchProvider", failure)
-            }
+    override fun selectApp(row: AppSelectionRow) {
+        if (selection.isBusy) return
+        val cn = ComponentName(row.app.pkgName, row.app.actName)
+        selection.beginRequest(row.app.iconKey)
+        try {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(cn), 7350)
+        } catch (failure: RuntimeException) {
+            if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
+            selection.cancelRequest()
+            SettingsDiagnostics.failure("ShortcutSelector.launchProvider", failure)
         }
-
-        view?.findViewById<View>(R.id.am_progressBar)?.visibility = View.GONE
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        loadRows("ShortcutSelector.loadProviders") { context ->
+            val pm = context.packageManager
+            pm.queryIntentActivities(Intent(Intent.ACTION_CREATE_SHORTCUT), 0).map { match ->
+                val info = match.activityInfo
+                val app = AppData(match.loadLabel(pm).toString(), info.packageName, info.name, info.enabled, false)
+                AppSelectionRow(app, info.packageName)
+            }.distinctBy { it.id }.sortedBy { it.app.labelLower }
+        }
         selection.restore(requireContext())
         selection.ready.observe(viewLifecycleOwner) { result ->
             if (result != null) view.post(deliverResult)
@@ -81,7 +68,6 @@ class ShortcutSelector : SubFragmentWithSearch() {
 
     override fun onDestroyView() {
         view?.removeCallbacks(deliverResult)
-        listView?.onItemClickListener = null
         super.onDestroyView()
     }
 

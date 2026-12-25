@@ -1,26 +1,23 @@
 package tv.withaibuild.customiuizer
 
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.preference.Preference
-import androidx.preference.PreferenceFragmentCompat
 import tv.withaibuild.customiuizer.subs.MultiAction
 import tv.withaibuild.customiuizer.utils.Helpers
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [33], application = android.app.Application::class)
 class B2_5_6_MigrationInteropTest {
 
     @Test
-    fun `PreferenceFragmentBase can be constructed and extends PreferenceFragmentCompat`() {
+    fun `PreferenceFragmentBase can be constructed and extends Fragment`() {
         val clazz = PreferenceFragmentBase::class.java
-        assertTrue(PreferenceFragmentCompat::class.java.isAssignableFrom(clazz))
+        assertTrue(Fragment::class.java.isAssignableFrom(clazz))
 
         val constructor = clazz.getDeclaredConstructor()
         assertTrue(java.lang.reflect.Modifier.isPublic(constructor.modifiers))
@@ -33,9 +30,7 @@ class B2_5_6_MigrationInteropTest {
 
         assertNotNull(clazz.getField("PICK_BACKFILE"))
         assertNotNull(clazz.getField("SAVE_BACKFILE"))
-        assertNotNull(clazz.getDeclaredMethod("getActionBar"))
         assertNotNull(clazz.getDeclaredMethod("confirmEdit"))
-        assertNotNull(clazz.getDeclaredMethod("onOptionsItemSelected", MenuItem::class.java))
         assertNotNull(clazz.getDeclaredMethod("openSubFragment", Fragment::class.java, Bundle::class.java, Helpers.SettingsType::class.java, Helpers.ActionBarType::class.java, String::class.java, Int::class.javaPrimitiveType))
         assertNotNull(clazz.getDeclaredMethod("openSubFragment", Fragment::class.java, Bundle::class.java, Helpers.SettingsType::class.java, Helpers.ActionBarType::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
         assertNotNull(clazz.getDeclaredMethod("showXposedDialog", androidx.appcompat.app.AppCompatActivity::class.java))
@@ -69,7 +64,6 @@ class B2_5_6_MigrationInteropTest {
         }
 
         assertNotNull(clazz.getField("settingTitle"))
-        assertNotNull(clazz.getField("padded"))
         assertNotNull(clazz.getField("settingsType"))
         assertNotNull(clazz.getField("abType"))
     }
@@ -79,13 +73,8 @@ class B2_5_6_MigrationInteropTest {
         val clazz = SubFragment::class.java
 
         assertNotNull(clazz.getDeclaredMethod("onCreate", Bundle::class.java))
-        assertNotNull(clazz.getDeclaredMethod("onCreatePreferences", Bundle::class.java, String::class.java))
-        assertNotNull(clazz.getDeclaredMethod("onCreateView", LayoutInflater::class.java, ViewGroup::class.java, Bundle::class.java))
         assertNotNull(clazz.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java))
-        assertNotNull(clazz.getDeclaredMethod("onActivityCreated", Bundle::class.java))
-        assertNotNull(clazz.getDeclaredMethod("onStart"))
         assertNotNull(clazz.getDeclaredMethod("saveSharedPrefs"))
-        assertNotNull(clazz.getDeclaredMethod("loadSharedPrefs"))
         assertNotNull(clazz.getDeclaredMethod("openApps", String::class.java))
         assertNotNull(clazz.getDeclaredMethod("openAppsBW", String::class.java))
         assertNotNull(clazz.getDeclaredMethod("doOpenColorSelector", Preference::class.java))

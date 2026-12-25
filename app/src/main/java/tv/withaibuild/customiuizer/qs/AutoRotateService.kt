@@ -6,13 +6,11 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
 
 class AutoRotateService : TileService() {
 
     private fun updateTile() {
-        Helpers.withinAppContext = true
         val tile = qsTile ?: return
         val state = getTileState()
 
