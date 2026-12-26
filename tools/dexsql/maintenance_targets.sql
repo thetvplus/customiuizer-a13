@@ -383,3 +383,25 @@ WHERE callee_name IN ('shouldUseLowPriorityView', 'recheckLowPriorityViewAndInfl
    OR (method_class LIKE '%LowPriorityInflationHelper;' AND callee_name IN ('isAmbient', 'isChildInGroup'))
    OR (method_class LIKE '%NotificationContentInflater;' AND callee_name = 'makeLowPriorityContentView')
 ORDER BY method, callee;
+
+-- Clock placement uses the base clock and cutout in both layouts.
+SELECT d.source_path, d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE m.method_descriptor IN (
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->updateLayoutForCutout()V',
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->updateSafeInsets()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->updateNotificationIconAreaInnnerParent()V')
+ORDER BY d.source_path, d.entry_name, m.method_descriptor;
+
+-- Verify the actual bindings. mMiuiClock and the left icon strip are version-specific.
+SELECT DISTINCT d.source_path, d.entry_name, a.method, a.field
+FROM method_field_accesses a JOIN dex_files d USING (file_id)
+WHERE a.method IN (
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->updateNotificationIconAreaInnnerParent()V')
+  AND a.field_name IN ('mClock', 'mMiuiClock', 'mCutoutSpace', 'mSystemIconArea', 'mStatusBarLeftContainer',
+                       'mDripStatusBarLeftStatusIconArea', 'mDripStatusBarNotificationIconArea', 'mCurrentStatusBarType')
+ORDER BY d.source_path, d.entry_name, a.method, a.field;

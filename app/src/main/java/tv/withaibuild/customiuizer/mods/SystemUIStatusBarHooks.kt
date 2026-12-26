@@ -37,6 +37,7 @@ import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.StepCounterController
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.HookUtils
 import tv.withaibuild.customiuizer.utils.PrefMap
 import java.lang.ref.WeakReference
@@ -44,7 +45,6 @@ import java.lang.reflect.Method
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.ArrayList
-import java.util.Arrays
 import java.util.Iterator
 import java.util.Locale
 import java.util.Properties
@@ -145,7 +145,7 @@ object SystemUIStatusBarHooks {
         val moveSignalLeft = MainModule.mPrefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")
         if (swapWifiSignal || moveSignalLeft) {
             val resIconsId = mContext.resources.getIdentifier("config_statusBarIcons", "array", "com.android.systemui")
-            statusbarIconList = Arrays.asList(*mContext.resources.getStringArray(resIconsId))
+            statusbarIconList = mContext.resources.getStringArray(resIconsId).asList()
         }
     }
 
@@ -989,7 +989,7 @@ object SystemUIStatusBarHooks {
                             XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiIconManagerUtils", lpparam.classLoader)
                         }
                         val blockList = ModuleHelper.getStaticObjectFieldSilently(MiuiEndIconManager, "RIGHT_BLOCK_LIST")
-                        val rightBlockList = blockList as? ArrayList<String> ?: return
+                        val rightBlockList = blockList as? ArrayList<*> ?: return
                         if (netspeedRight) rightBlockList.remove("network_speed")
                         if (MainModule.mPrefs.getBoolean("system_statusbar_alarm_atright")) rightBlockList.remove("alarm_clock")
                         if (MainModule.mPrefs.getBoolean("system_statusbar_sound_atright")) rightBlockList.remove("volume")
@@ -998,19 +998,18 @@ object SystemUIStatusBarHooks {
                         if (MainModule.mPrefs.getBoolean("system_statusbar_nfc_atright")) rightBlockList.remove("nfc")
                         if (MainModule.mPrefs.getBoolean("system_statusbar_headset_atright")) rightBlockList.remove("headset")
                         if (MainModule.mPrefs.getBoolean("system_statusbar_vpn_atright")) rightBlockList.remove("vpn")
-                        XposedHelpers.setStaticObjectField(MiuiEndIconManager, "RIGHT_BLOCK_LIST", rightBlockList)
                     }
                 }
             })
         }
-        val dripLeftIcons = ArrayList<String>()
+        val dripLeftIcons = LinkedHashSet<String>()
         if (swapWifiSignal || moveSignalLeft || moveLeft) {
             ModuleHelper.findAndHookConstructor("com.android.systemui.statusbar.phone.StatusBarIconList", lpparam.classLoader, Array<String>::class.java, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
                     val isRightController = "StatusBarIconControllerImpl" == param.getThisObject().javaClass.simpleName
                     if (isRightController) {
                         if (swapWifiSignal || moveSignalLeft) {
-                            val allStatusIcons = ArrayList(Arrays.asList(*(param.getArg(0) as? Array<String> ?: return)))
+                            val allStatusIcons = Array<String>::class.java.cast(param.getArg(0))?.toMutableList() ?: return
                             allStatusIcons.removeAll(signalRelatedIcons)
                             if (swapWifiSignal) {
                                 for (slotName in signalRelatedIcons) {
@@ -1022,7 +1021,7 @@ object SystemUIStatusBarHooks {
                             param.getArgs()[0] = allStatusIcons.toTypedArray()
                         }
                     } else if (moveSignalLeft || moveLeft) {
-                        val allStatusIcons = ArrayList(Arrays.asList(*(param.getArg(0) as? Array<String> ?: return)))
+                        val allStatusIcons = Array<String>::class.java.cast(param.getArg(0))?.toMutableList() ?: return
                         allStatusIcons.addAll(rightOnly2LeftIcons)
                         dripLeftIcons.addAll(allStatusIcons)
                         if (moveSignalLeft) {
@@ -1139,92 +1138,62 @@ object SystemUIStatusBarHooks {
 
     @JvmStatic
     fun StatusBarClockPositionHook(lpparam: PackageReadyParam) {
-        val pos = MainModule.mPrefs.getStringAsInt("system_statusbar_clock_position", 1)
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val sbView = param.getThisObject() as? FrameLayout ?: return
-                val mContext = sbView.context
-                val res = mContext.resources
-                val mClockView = XposedHelpers.getObjectField(param.getThisObject(), "mMiuiClock") as? TextView ?: return
-                val leftIconsContainer = mClockView.parent as? LinearLayout ?: return
-                val clockIndex = leftIconsContainer.indexOfChild(mClockView)
-                leftIconsContainer.removeView(mClockView)
-                val contentId = res.getIdentifier("status_bar_contents", "id", lpparam.packageName)
-                val mContentsContainer = sbView.findViewById<LinearLayout>(contentId) ?: return
-                val spaceView = XposedHelpers.getObjectField(param.getThisObject(), "mCutoutSpace") as? View ?: return
-                val spaceIndex = mContentsContainer.indexOfChild(spaceView)
-                val rightContainer = LinearLayout(mContext)
-                val rightLp = LinearLayout.LayoutParams(0, -1, 1.0f)
-                val mSystemIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mSystemIconArea") as? View ?: return
-                mContentsContainer.removeView(mSystemIconArea)
-                mContentsContainer.addView(rightContainer, spaceIndex + 1, rightLp)
-                rightContainer.addView(mSystemIconArea)
-                val mDripStatusBarLeftStatusIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mDripStatusBarLeftStatusIconArea") as? View ?: return
-                leftIconsContainer.removeView(mDripStatusBarLeftStatusIconArea)
-                leftIconsContainer.addView(mDripStatusBarLeftStatusIconArea, clockIndex)
-
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
-                if (pos == 2) {
-                    lp.gravity = Gravity.CENTER
-                    mContentsContainer.addView(mClockView, spaceIndex, lp)
-                } else {
-                    rightContainer.addView(mClockView, lp)
-                }
-            }
-        })
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.PhoneStatusBarView", lpparam.classLoader, "updateLayoutForCutout", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val sbView = param.getThisObject() as? FrameLayout ?: return
-                val mCurrentStatusBarType = XposedHelpers.getObjectField(param.getThisObject(), "mCurrentStatusBarType") as? Int ?: return
-                val mSystemIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mSystemIconArea") as? View ?: return
-                val mStatusBarLeftContainer = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBarLeftContainer") as? View ?: return
-                if (mCurrentStatusBarType == 0) {
-                    val mSystemIconAreaLp = mSystemIconArea.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(0, -1)
-                    mSystemIconAreaLp.width = 0
-                    mSystemIconAreaLp.weight = 1.0f
-                    if (pos == 2) {
-                        val rightContainer = mSystemIconArea.parent as? LinearLayout
-                        val mDripStatusBarNotificationIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mDripStatusBarNotificationIconArea") as? View
-                        mDripStatusBarNotificationIconArea?.visibility = View.VISIBLE
-                        val mStatusBarLeftContainerLp = mStatusBarLeftContainer.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(0, -1)
-                        mStatusBarLeftContainerLp.width = 0
-                        mStatusBarLeftContainerLp.weight = 1.0f
-                        mStatusBarLeftContainer.layoutParams = mStatusBarLeftContainerLp
-                        val leftPadding = sbView?.paddingStart ?: 0
-                        val rightPadding = sbView?.paddingEnd ?: 0
-                        val topPadding = sbView?.paddingTop ?: 0
-                        val bottomPadding = sbView?.paddingBottom ?: 0
-                        mStatusBarLeftContainer.setPadding(leftPadding, 0, 0, 0)
-                        rightContainer?.setPadding(0, 0, rightPadding, 0)
-                        sbView?.setPadding(0, topPadding, 0, bottomPadding)
-                    }
-                } else {
-                    val mCutoutSpace = XposedHelpers.getObjectField(param.getThisObject(), "mCutoutSpace") as? View ?: return
-                    if (pos == 2) {
-                        mCutoutSpace.visibility = View.GONE
-                        mStatusBarLeftContainer.setPadding(0, 0, 0, 0)
-                        val rightContainer = mSystemIconArea.parent as? LinearLayout ?: return
-                        rightContainer.setPadding(0, 0, 0, 0)
-                    }
-                }
-            }
-        })
-        if (pos == 2) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "updateNotificationIconAreaInnnerParent", object : MethodHook() {
-                private var originType = 0
-
-                override fun before(param: BeforeHookCallback) {
-                    val mCurrentStatusBarType = XposedHelpers.getIntField(param.getThisObject(), "mCurrentStatusBarType")
-                    if (mCurrentStatusBarType == 0) {
-                        XposedHelpers.setObjectField(param.getThisObject(), "mCurrentStatusBarType", 1)
-                    }
-                    originType = mCurrentStatusBarType
-                }
-
+        val position = MainModule.mPrefs.getStringAsInt("system_statusbar_clock_position", 1)
+        if (position !in 2..3) return
+        val center = position == 2
+        ModuleHelper.guarded("status bar clock position") {
+            val base = XposedHelpers.findClass("com.android.systemui.statusbar.phone.PhoneStatusBarView", lpparam.classLoader)
+            val miui = XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader)
+            // Both A13 layouts bind R.id.clock to the base class. Only MIUI 14 also stores mMiuiClock.
+            val clock = XposedHelpers.findField(base, "mClock")
+            val cutout = XposedHelpers.findField(base, "mCutoutSpace")
+            val type = XposedHelpers.findField(miui, "mCurrentStatusBarType")
+            if (type.type != Integer.TYPE) return@guarded
+            val icons = XposedHelpers.findField(miui, "mSystemIconArea")
+            val left = XposedHelpers.findField(miui, "mStatusBarLeftContainer")
+            val drip = XposedHelpers.findFieldIfExists(miui, "mDripStatusBarLeftStatusIconArea")
+            val notifications = XposedHelpers.findFieldIfExists(miui, "mDripStatusBarNotificationIconArea")
+            val hooks = mutableListOf<Pair<Method, MethodHook>>()
+            hooks += base.getDeclaredMethod("updateLayoutForCutout") to object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    XposedHelpers.setObjectField(param.getThisObject(), "mCurrentStatusBarType", originType)
+                    if (param.throwable != null) return
+                    val bar = param.thisObject as? View ?: return
+                    if (!miui.isInstance(bar)) return
+                    val area = icons.get(bar) as? View ?: return
+                    val row = area.parent as? ClockIconRow ?: return
+                    val gap = cutout.get(bar) as? View ?: return
+                    val start = left.get(bar) as? View ?: return
+                    if (row.parent !== gap.parent || start.parent !== row.parent) return
+                    row.align(bar, start, gap, area, type.getInt(bar) == 0, center, notifications?.get(bar) as? View)
                 }
-            })
+            }
+            if (center) {
+                hooks += miui.getDeclaredMethod("updateNotificationIconAreaInnnerParent") to object : MethodHook() {
+                    override fun intercept(chain: XposedInterface.Chain): Any? {
+                        val bar = chain.thisObject
+                        if (type.getInt(bar) != 0 || (icons.get(bar) as? View)?.parent !is ClockIconRow) {
+                            return chain.proceed()
+                        }
+                        // Route notifications to the left only for this call, including on nested updates.
+                        type.setInt(bar, 1)
+                        try {
+                            return chain.proceed()
+                        } finally {
+                            type.setInt(bar, 0)
+                        }
+                    }
+                }
+            }
+            hooks += miui.getDeclaredMethod("onFinishInflate") to object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    val bar = param.thisObject
+                    ClockIconRow.place(clock.get(bar) as? View ?: return,
+                        left.get(bar) as? LinearLayout ?: return, cutout.get(bar) as? View ?: return,
+                        icons.get(bar) as? View ?: return, drip?.get(bar) as? View, center)
+                }
+            }
+            installHookGroup(hooks)
         }
     }
 

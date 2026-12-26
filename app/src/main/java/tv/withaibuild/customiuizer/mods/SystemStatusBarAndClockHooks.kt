@@ -227,9 +227,9 @@ object SystemStatusBarAndClockHooks {
     private fun checkToast(pkgName: String): Boolean {
         return try {
             val opt = MainModule.mPrefs.getStringAsInt("system_blocktoasts", 1)
-            val selectedApps = MainModule.mPrefs.getStringSet("system_blocktoasts_apps")
-            val isSelected = selectedApps != null && selectedApps.contains(pkgName)
-            opt == 2 && !isSelected || opt == 3 && isSelected
+            if (opt != 2 && opt != 3) return false
+            val selected = pkgName in MainModule.mPrefs.getStringSet("system_blocktoasts_apps")
+            if (opt == 2) !selected else selected
         } catch (t: Throwable) {
             if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
             XposedHelpers.log(t)

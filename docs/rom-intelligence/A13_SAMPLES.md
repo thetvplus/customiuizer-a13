@@ -26,6 +26,12 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 | [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表。`findViewAtPoint` 遍历 `getStackTasks()`，`getChildViewForTask` 按对象身份查找 `getTaskViews()` 中的卡片。`isIgnoredTask` 与原生命中判断使用同一忽略集合。`setTouchEnabled(false)` 移除点击监听。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
 | [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法以质量 100 调用 `Bitmap.compress`。JPEG 写入前包装输出流，其他格式使用传入的流或按 URI 打开。质量覆盖限定在同次保存的位图与格式，WebP 传入流时还要匹配流对象。 |
 
+## 状态栏时钟位置
+
+[时钟查询](../../tools/dexsql/maintenance_targets.sql)核对 xaga 的 5 个方法和 8 处字段访问。`PhoneStatusBarView.onFinishInflate` 把 `R.id.clock` 绑定到 `mClock`，子类额外保存 `mMiuiClock`。`updateLayoutForCutout` 调用 `updateSafeInsets` 后才有本次布局的水平边距。居中时把起止边距交给两侧容器，保留根视图的上下边距。
+
+veux 的 `classes2.dex` 只能作线索。局部解码可见基类时钟，子类初始化未见 `mMiuiClock` 和左侧独立图标区的赋值。两份 `res/layout/status_bar.xml` 都能看到左侧容器、开孔占位和系统图标区的相邻关系。移动前核对父子关系，不匹配或已移动时保留原布局。
+
 ## 修复依据
 
 - **来电不中断应用**：两份 services 都有 `TelephonyRegistry$Record.matchTelephonyCallbackEvent(I)Z`、

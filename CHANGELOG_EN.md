@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Check the status bar layout before moving the clock so it stays visible on unsupported layouts. Centered clocks respect start and end insets in both layout directions.
 - Fixed settings headers overlapping the status bar. Updated light and dark themes, menus and groups across settings. Language and restart controls now live on the home page. Removed the releases link from About.
 - Under System → Audio → iOS volume HUD, choose the iOS 12 central HUD and adjust its vertical position. The side bar remains the default. Restart System UI to apply changes.
 - Search prioritizes exact titles and recognizes volume style names, previous launcher names and Deck sizing options. Arabic search accepts localized digits and optional vowel marks.

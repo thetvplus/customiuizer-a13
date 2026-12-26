@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import org.junit.Assert.*
 import org.junit.Test
@@ -163,6 +164,57 @@ class NativeStyleTest {
         assertTrue(hit.contains(card, 30f, 80f, false))
         card.scaleX = 0f
         assertFalse(hit.contains(card, 110f, 70f, false))
+    }
+
+    @Test fun clockChecksAllParentsBeforeMovingAndRespectsRtlInsets() {
+        val app = RuntimeEnvironment.getApplication()
+        val bar = FrameLayout(app)
+        val contents = LinearLayout(app).also { bar.addView(it) }
+        val start = LinearLayout(app).also { contents.addView(it) }
+        val clock = View(app).also { start.addView(it) }
+        val gap = View(app).also { contents.addView(it) }
+        val icons = View(app)
+        fun place(drip: View? = null) = ClockIconRow.place(clock, start, gap, icons, drip, true)
+        place()
+        assertSame(start, clock.parent)
+        contents.addView(icons)
+        place(View(app))
+        assertSame(start, clock.parent)
+        assertSame(contents, icons.parent)
+
+        // HyperOS has no separate left icon strip.
+        place()
+        val row = icons.parent as ClockIconRow
+        place()
+        assertSame(row, icons.parent)
+        assertSame(contents, clock.parent)
+        assertEquals(4, contents.childCount)
+        for (view in listOf(bar, start, row)) view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        bar.setPaddingRelative(32, 8, 12, 6)
+        row.align(bar, start, gap, icons, true, true, null)
+        assertEquals(32, start.paddingStart)
+        assertEquals(12, row.paddingEnd)
+        assertEquals(8, bar.paddingTop)
+        assertEquals(6, bar.paddingBottom)
+        row.align(bar, start, gap, icons, false, true, null)
+        assertEquals(View.GONE, gap.visibility)
+        assertEquals(0, row.paddingEnd)
+        assertEquals(0, start.paddingStart)
+    }
+
+    @Test fun rightClockKeepsTheMiuiIconStripInItsOriginalContainer() {
+        val app = RuntimeEnvironment.getApplication()
+        val contents = LinearLayout(app)
+        val start = LinearLayout(app).also { contents.addView(it) }
+        val clock = View(app).also { start.addView(it) }
+        start.addView(View(app))
+        val drip = View(app).also { start.addView(it) }
+        val gap = View(app).also { contents.addView(it) }
+        val icons = View(app).also { contents.addView(it) }
+        ClockIconRow.place(clock, start, gap, icons, drip, false)
+        assertSame(drip, start.getChildAt(0))
+        assertSame(icons.parent, clock.parent)
+        assertSame(clock, (icons.parent as ClockIconRow).getChildAt(1))
     }
 
     @Test fun lockScreenDoubleTapUsesEventTimeAndLeavesTouchDispatchToTheHost() {
