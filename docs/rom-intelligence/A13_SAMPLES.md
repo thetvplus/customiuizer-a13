@@ -151,6 +151,10 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
 
+## 导航栏附加按键
+
+xaga 的 SystemUI 中，`NavigationBarView.onFinishInflate()` 调用 `updateOrientationViews()` 准备横竖容器。`updateCurrentView()` 按宿主的垂直布局标志选择容器。`updateCurrentRotation()` 从窗口配置更新 `mCurrentRotation`，90° 时反转竖排顺序。附加按键分别在两个容器定位，初次绑定时无需从 Context 获取显示屏。`NavigationBarTransitions.applyDarkIntensity(float)` 通过 `mView` 对应当前导航栏。veux 同形解码只作线索。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
+
 ## 点击通知时以小窗打开
 
 - xaga 的 SystemUI 中，`NotificationEntry.mSbn` 为 `ExpandedNotification`。其 `getPackageName()` 返回 `mPkgName`，`isSubstituteNotification()` 比较此值与 `getOpPkg()`。旧实现将这两个小米成员作为系统基类的安装前提。现在沿用宿主取值，代发通知按实际应用过滤，普通通知按 PendingIntent 创建者过滤。

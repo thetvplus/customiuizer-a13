@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Fixed extra navigation buttons shifting in reverse portrait and when switching landscape orientations. The icons now update only when the tint changes between light and dark.
 - Fixed notification clicks sometimes ignoring the floating window setting. System UI keeps the reply draft and handles lock screen, cross-profile and full-screen notifications as usual.
 - Search apps by name and package together. Search recognizes hyphenated names and Arabic digits. Drag the results to dismiss the keyboard.
 - Check the status bar layout before moving the clock so it stays visible on unsupported layouts. Centered clocks respect start and end insets in both layout directions.

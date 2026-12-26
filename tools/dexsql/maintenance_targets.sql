@@ -233,6 +233,23 @@ WHERE c.callee IN (
  'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeightForRotation(I)I')
 ORDER BY d.source_path, d.entry_name, c.method, c.callee;
 
+-- MiuiSystemUI.apk: both navigation containers exist before attachment. Check rotation and tint owners.
+SELECT d.entry_name, m.descriptor
+FROM methods m JOIN dex_files d USING (file_id)
+WHERE m.method_kind IS NOT NULL AND (
+  (m.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarView;'
+   AND m.name IN ('updateOrientationViews', 'updateCurrentView', 'updateCurrentRotation', 'onConfigurationChanged'))
+  OR (m.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarTransitions;' AND m.name = 'applyDarkIntensity')
+  OR (m.class_descriptor = 'Lcom/android/systemui/statusbar/phone/MiuiKeyButtonRipple;' AND m.name = '<init>')
+) ORDER BY d.entry_name, m.descriptor;
+
+SELECT d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE (f.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarView;'
+       AND f.field_name IN ('mHorizontal', 'mVertical', 'mCurrentRotation'))
+   OR (f.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarTransitions;' AND f.field_name = 'mView')
+ORDER BY d.entry_name, f.field_descriptor;
+
 -- MiuiSystemUI.apk: real status-bar window height uses the framework dimension.
 SELECT DISTINCT method, callee FROM method_calls
 WHERE method_class = 'Lcom/android/systemui/statusbar/window/StatusBarWindowController;'

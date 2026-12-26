@@ -24,6 +24,7 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 
 | 范围 | 分类与 A13 结论 |
 | --- | --- |
+| 导航栏附加按键 | `A13_COMPAT_VARIANT`。沿用 A13 的横竖容器和旋转顺序，参考 [A14 的按键变色处理](https://github.com/thetvplus/customiuizer-a14/blob/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/Controls.kt)，只在跨越深浅阈值时更换图标。[ROM 证据](rom-intelligence/A13_SAMPLES.md#导航栏附加按键) |
 | 构建与 API 102 安装 | 工程参考 [A14 工具链](https://github.com/thetvplus/customiuizer-a14/tree/9feacdc6736de98232958ea24b8f722cfb3eff85) 与 [API 102 迁移](https://github.com/thetvplus/customiuizer-a14/tree/cb89042b0ff9e7ce1e9a8efe31ee696fa0694e06)。A13 入口、作用域与回调合同见 [架构](../ARCHITECTURE.md)。 |
 | 系统与应用 Hook | 来电过滤、通知渠道、熄屏动画、Toast、焦点及安全中心电池温度为 `A13_COMPAT_VARIANT`。按应用振动、即时音量、Dock 取消及滑杆保持 `UPSTREAM_INTENT_EQUIVALENT`。振幅 / 定时调整为 `DEAD_UPSTREAM_PATH`，限两份 services 样本，旧备份仍兼容。 |
 | 点击通知时以小窗打开 | `A13_COMPAT_VARIANT`。参考 [A14 的点击范围](https://github.com/thetvplus/customiuizer-a14/tree/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/NotificationClickOptionsHook.kt)。A13 在七参 `startNotificationIntent` 内补充宿主的小窗选项。锁屏、跨用户、全屏和非 Activity 通知沿用系统处理。两份 A13 样本的代发包名由 `ExpandedNotification` 提供。[ROM 证据](rom-intelligence/A13_SAMPLES.md#点击通知时以小窗打开) |

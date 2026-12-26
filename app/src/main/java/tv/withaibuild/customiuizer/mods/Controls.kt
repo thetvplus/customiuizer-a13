@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -21,10 +22,11 @@ import android.view.Surface
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.Toast
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
@@ -38,6 +40,7 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
 import tv.withaibuild.customiuizer.utils.HookUtils
+import java.lang.reflect.Constructor
 
 @Suppress("UNUSED_PARAMETER")
 // sScreenOnContext/sPowerContext/sVolumeContext are the system_server-process
@@ -294,7 +297,7 @@ object Controls {
         }
         ModuleHelper.findAndHookMethod(mediaPlayerCls, "pause", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = ModuleHelper.findContext(lpparam) as? Context ?: return
+                val mContext = ModuleHelper.findContext(lpparam) ?: return
                 val mStreamType = (getAudioStreamType.invoke(param.getThisObject()) as? Number)?.toInt() ?: 0
                 if (mStreamType == AudioManager.STREAM_MUSIC || mStreamType == 0x80000000.toInt()) {
                     val intent = Intent(GlobalActions.ACTION_PREFIX + "SaveLastMusicPausedTime")
@@ -355,204 +358,123 @@ object Controls {
         }
     }
 
-    private fun reposNavBarButtons(navbar: FrameLayout) {
-        val mContext = navbar.context
-        val displayRotation = navbar.context.display?.rotation ?: Surface.ROTATION_0
-        val density = mContext.resources.displayMetrics.density
-        val margin = Math.round(MainModule.mPrefs.getInt("controls_navbarmargin", 0) * density)
-        if (displayRotation == Surface.ROTATION_0) {
-            val hleft = navbar.findViewWithTag<ImageView>("custom_left_horiz")
-            if (hleft != null) {
-                val leftbtn = hleft.parent as? LinearLayout
-                val lpl = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                lpl.leftMargin += margin
-                lpl.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                leftbtn?.layoutParams = lpl
+    private const val NAV_ICON = "customiuizer.nav.icon"
+    private const val LEFT_HORIZONTAL = "custom_left_horiz"
+    private const val RIGHT_HORIZONTAL = "custom_right_horiz"
+    private const val LEFT_VERTICAL = "custom_left_vert"
+    private const val RIGHT_VERTICAL = "custom_right_vert"
+
+    private fun navButtonIcon(bar: View): Int =
+        XposedHelpers.getAdditionalInstanceField(bar, NAV_ICON) as? Int ?: R.drawable.ic_sysbar_dot_bottomleft
+
+    internal fun bindNavBarButtons(
+        buttons: FrameLayout, vertical: Boolean, rotation: Int, margin: Int,
+        module: Context, icon: Int, ripple: Constructor<*>?
+    ) {
+        fun bind(left: Boolean, tag: String, key: String) {
+            val prefs = MainModule.mPrefs
+            val existing = buttons.findViewWithTag<View>(tag) as? ImageView
+            if (prefs.getInt("${key}_action", 1) <= 1 && prefs.getInt("${key}long_action", 1) <= 1) {
+                if (existing != null) buttons.removeView(existing)
+                return
             }
-
-            val hright = navbar.findViewWithTag<ImageView>("custom_right_horiz")
-            if (hright != null) {
-                val rightbtn = hright.parent as? LinearLayout
-                val lpr = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                lpr.rightMargin += margin
-                lpr.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                rightbtn?.layoutParams = lpr
+            val top = left != (rotation == Surface.ROTATION_90)
+            val gravity = if (vertical) {
+                Gravity.CENTER_HORIZONTAL or if (top) Gravity.TOP else Gravity.BOTTOM
+            } else {
+                Gravity.CENTER_VERTICAL or if (left) Gravity.START else Gravity.END
             }
-        } else {
-            val vleft = navbar.findViewWithTag<ImageView>("custom_left_vert")
-            val vright = navbar.findViewWithTag<ImageView>("custom_right_vert")
-
-            val leftbtn = if (vleft != null) vleft.parent as? LinearLayout else null
-            val lpl = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-
-            val rightbtn = if (vright != null) vright.parent as? LinearLayout else null
-            val lpr = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-            if (displayRotation == Surface.ROTATION_270) {
-                lpl.topMargin += margin
-                lpl.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-
-                lpr.bottomMargin += margin
-                lpr.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            } else if (displayRotation == Surface.ROTATION_90) {
-                lpr.topMargin += margin
-                lpr.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-
-                lpl.bottomMargin += margin
-                lpl.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            val params = existing?.layoutParams as? FrameLayout.LayoutParams
+                ?: if (vertical) FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                else FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)
+            val currentMargin = when {
+                vertical -> if (top) params.topMargin else params.bottomMargin
+                left -> params.marginStart
+                else -> params.marginEnd
             }
-            if (leftbtn != null) leftbtn.layoutParams = lpl
-            if (rightbtn != null) rightbtn.layoutParams = lpr
+            if (params.gravity == gravity && currentMargin == margin) return
+            params.gravity = gravity
+            if (vertical) {
+                params.topMargin = if (top) margin else 0
+                params.bottomMargin = if (top) 0 else margin
+            } else if (left) params.marginStart = margin else params.marginEnd = margin
+            if (existing != null) {
+                existing.layoutParams = params
+                return
+            }
+            val button = ImageView(buttons.context)
+            button.tag = tag
+            button.contentDescription = module.getString(
+                if (left) R.string.controls_navbarleft_title else R.string.controls_navbarright_title
+            )
+            button.setImageDrawable(module.getDrawable(icon))
+            button.imageAlpha = 230
+            if (ripple != null) ModuleHelper.guarded("Controls.navRipple") {
+                button.background = ripple.newInstance(button.context, button) as? Drawable
+            }
+            button.setOnClickListener {
+                ModuleHelper.guarded("Controls.navigationClick") { handleNavBarAction(it.context, key) }
+            }
+            button.setOnLongClickListener {
+                ModuleHelper.guarded("Controls.navigationLongClick", false) { handleNavBarAction(it.context, key + "long") }
+            }
+            buttons.addView(button, if (left != vertical) 0 else buttons.childCount, params)
         }
+        bind(true, if (vertical) LEFT_VERTICAL else LEFT_HORIZONTAL, "controls_navbarleft")
+        bind(false, if (vertical) RIGHT_VERTICAL else RIGHT_HORIZONTAL, "controls_navbarright")
     }
 
-    private fun addCustomNavBarKeys(isVertical: Boolean, mContext: Context, navButtons: FrameLayout, kbrCls: Class<*>?) {
-        val dot1: Drawable
-        val dot2: Drawable
-        try {
-            val modCtx = ModuleHelper.getModuleContext(mContext)
-            val modRes = ModuleHelper.getModuleRes(mContext)
-            dot1 = modRes.getDrawable(R.drawable.ic_sysbar_dot_bottomleft, modCtx.theme)
-            dot2 = modRes.getDrawable(R.drawable.ic_sysbar_dot_topright, modCtx.theme)
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
-            XposedHelpers.log(t)
-            return
+    internal fun updateNavBarIcons(bar: FrameLayout, dark: Boolean) {
+        val icon = if (dark) R.drawable.ic_sysbar_dot_bottomleft_dark else R.drawable.ic_sysbar_dot_bottomleft
+        if (navButtonIcon(bar) == icon) return
+        val module = ModuleHelper.getModuleContext(bar.context, bar.resources.configuration)
+        for (tag in arrayOf(LEFT_HORIZONTAL, RIGHT_HORIZONTAL, LEFT_VERTICAL, RIGHT_VERTICAL)) {
+            (bar.findViewWithTag<View>(tag) as? ImageView)?.setImageDrawable(module.getDrawable(icon))
         }
-
-        val leftbtn = LinearLayout(mContext)
-        val left = ImageView(mContext)
-
-        val lplc: LinearLayout.LayoutParams
-        if (isVertical)
-            lplc = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        else
-            lplc = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
-        left.layoutParams = lplc
-        left.setImageDrawable(dot1)
-        left.alpha = 0.9f
-        left.tag = "custom_left" + if (isVertical) "_vert" else "_horiz"
-        if (kbrCls != null) try {
-            val lripple = kbrCls.getConstructor(Context::class.java, View::class.java).newInstance(mContext, leftbtn) as? Drawable
-            leftbtn.background = lripple
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
-        }
-        leftbtn.isClickable = true
-        leftbtn.isHapticFeedbackEnabled = true
-        leftbtn.setOnClickListener {
-            ModuleHelper.guarded("Controls.leftNavigationClick") {
-                handleNavBarAction(it.context, "controls_navbarleft")
-            }
-        }
-        leftbtn.setOnLongClickListener {
-            ModuleHelper.guarded("Controls.leftNavigationLongClick", false) {
-                handleNavBarAction(it.context, "controls_navbarleftlong")
-            }
-        }
-        leftbtn.addView(left)
-
-        val rightbtn = LinearLayout(mContext)
-        val right = ImageView(mContext)
-        val lprc: LinearLayout.LayoutParams
-        if (isVertical)
-            lprc = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        else
-            lprc = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
-        right.layoutParams = lprc
-        right.setImageDrawable(dot2)
-        right.alpha = 0.9f
-        right.tag = "custom_right" + if (isVertical) "_vert" else "_horiz"
-        if (kbrCls != null) try {
-            val rripple = kbrCls.getConstructor(Context::class.java, View::class.java).newInstance(mContext, rightbtn) as? Drawable
-            rightbtn.background = rripple
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
-        }
-        rightbtn.isClickable = true
-        rightbtn.isHapticFeedbackEnabled = true
-        rightbtn.setOnClickListener {
-            ModuleHelper.guarded("Controls.rightNavigationClick") {
-                handleNavBarAction(it.context, "controls_navbarright")
-            }
-        }
-        rightbtn.setOnLongClickListener {
-            ModuleHelper.guarded("Controls.rightNavigationLongClick", false) {
-                handleNavBarAction(it.context, "controls_navbarrightlong")
-            }
-        }
-        rightbtn.addView(right)
-
-        val hasLeftAction = MainModule.mPrefs.getInt("controls_navbarleft_action", 1) > 1 || MainModule.mPrefs.getInt("controls_navbarleftlong_action", 1) > 1
-        val hasRightAction = MainModule.mPrefs.getInt("controls_navbarright_action", 1) > 1 || MainModule.mPrefs.getInt("controls_navbarrightlong_action", 1) > 1
-
-        if (isVertical) {
-            if (hasRightAction) {
-                navButtons.addView(rightbtn, 0)
-            }
-            if (hasLeftAction) {
-                navButtons.addView(leftbtn, navButtons.childCount)
-            }
-        } else {
-            if (hasLeftAction) {
-                navButtons.addView(leftbtn, 0)
-            }
-            if (hasRightAction) {
-                navButtons.addView(rightbtn, navButtons.childCount)
-            }
-        }
+        XposedHelpers.setAdditionalInstanceField(bar, NAV_ICON, icon)
     }
 
     @JvmStatic
     fun NavBarButtonsHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.systemui.navigationbar.NavigationBarView", lpparam.classLoader, "updateOrientationViews", object : MethodHook() {
+        val loader = lpparam.classLoader
+        val packageName = lpparam.packageName
+        val barClass = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.NavigationBarView", loader) ?: return
+        val horizontal = XposedHelpers.findFieldIfExists(barClass, "mHorizontal") ?: return
+        val vertical = XposedHelpers.findFieldIfExists(barClass, "mVertical") ?: return
+        val rotation = XposedHelpers.findFieldIfExists(barClass, "mCurrentRotation")
+        val ripple = XposedHelpers.findConstructorExactIfExists(
+            "com.android.systemui.statusbar.phone.MiuiKeyButtonRipple", loader, Context::class.java, View::class.java
+        )
+        val bind = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val navBar = param.getThisObject() as? FrameLayout ?: return
-                val mContext = navBar.context
-                val mHorizontal = XposedHelpers.getObjectField(param.getThisObject(), "mHorizontal") as? ViewGroup ?: return
-                val mVertical = XposedHelpers.getObjectField(param.getThisObject(), "mVertical") as? ViewGroup ?: return
-                val navButtonsId = navBar.resources.getIdentifier("nav_buttons", "id", lpparam.packageName)
-                val navButtons0 = mHorizontal.findViewById<FrameLayout>(navButtonsId)
-                val navButtons90 = mVertical.findViewById<FrameLayout>(navButtonsId)
-
-                val kbrCls = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.MiuiKeyButtonRipple", lpparam.classLoader)
-                addCustomNavBarKeys(false, mContext, navButtons0, kbrCls)
-                addCustomNavBarKeys(true, mContext, navButtons90, kbrCls)
-                reposNavBarButtons(navBar)
+                if (param.throwable != null) return
+                val bar = param.thisObject as? FrameLayout ?: return
+                val resources = bar.resources
+                val id = resources.getIdentifier("nav_buttons", "id", packageName)
+                if (id == 0) return
+                val h = (horizontal.get(bar) as? ViewGroup)?.findViewById<View>(id) as? FrameLayout ?: return
+                val v = (vertical.get(bar) as? ViewGroup)?.findViewById<View>(id) as? FrameLayout ?: return
+                if (h === v) return
+                // Both containers exist before attachment. Rotation only reverses the vertical order.
+                val angle = rotation?.getInt(bar) ?: bar.display?.rotation ?: Surface.ROTATION_0
+                val margin = Math.round(MainModule.mPrefs.getInt("controls_navbarmargin", 0) * resources.displayMetrics.density)
+                val module = ModuleHelper.getModuleContext(bar.context, resources.configuration)
+                val icon = navButtonIcon(bar)
+                bindNavBarButtons(h, false, angle, margin, module, icon, ripple)
+                bindNavBarButtons(v, true, angle, margin, module, icon, ripple)
             }
-        })
+        }
+        if (ModuleHelper.findAndHookMethod(barClass, "updateOrientationViews", bind) == null) return
+        ModuleHelper.findAndHookMethod(barClass, "onConfigurationChanged", Configuration::class.java, bind)
 
-        ModuleHelper.hookAllMethods("com.android.systemui.navigationbar.NavigationBarTransitions", lpparam.classLoader, "applyDarkIntensity", object : MethodHook() {
+        val transitions = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.NavigationBarTransitions", loader) ?: return
+        val view = XposedHelpers.findFieldIfExists(transitions, "mView") ?: return
+        ModuleHelper.findAndHookMethod(transitions, "applyDarkIntensity", Float::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val navbar = XposedHelpers.getObjectField(param.getThisObject(), "mView") as? FrameLayout ?: return
-                val isDark = (param.getArg(0) as? Float ?: 0f) > 0.5f
-                val hleft = navbar.findViewWithTag<ImageView>("custom_left_horiz")
-                val vleft = navbar.findViewWithTag<ImageView>("custom_left_vert")
-                val hright = navbar.findViewWithTag<ImageView>("custom_right_horiz")
-                val vright = navbar.findViewWithTag<ImageView>("custom_right_vert")
-
-                val modCtx = ModuleHelper.getModuleContext(navbar.context)
-                val modRes = ModuleHelper.getModuleRes(navbar.context)
-                if (isDark) {
-                    val darkImg1 = modRes.getDrawable(R.drawable.ic_sysbar_dot_bottomleft_dark, modCtx.theme)
-                    val darkImg2 = modRes.getDrawable(R.drawable.ic_sysbar_dot_topright_dark, modCtx.theme)
-                    if (hleft != null) hleft.setImageDrawable(darkImg1)
-                    if (vleft != null) vleft.setImageDrawable(darkImg1)
-                    if (hright != null) hright.setImageDrawable(darkImg2)
-                    if (vright != null) vright.setImageDrawable(darkImg2)
-                } else {
-                    val lightImg1 = modRes.getDrawable(R.drawable.ic_sysbar_dot_bottomleft, modCtx.theme)
-                    val lightImg2 = modRes.getDrawable(R.drawable.ic_sysbar_dot_topright, modCtx.theme)
-                    if (hleft != null) hleft.setImageDrawable(lightImg1)
-                    if (vleft != null) vleft.setImageDrawable(lightImg1)
-                    if (hright != null) hright.setImageDrawable(lightImg2)
-                    if (vright != null) vright.setImageDrawable(lightImg2)
-                }
-            }
-        })
-        ModuleHelper.hookAllMethods("com.android.systemui.navigationbar.NavigationBarView", lpparam.classLoader, "onConfigurationChanged", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val navbar = param.getThisObject() as? FrameLayout ?: return
-                reposNavBarButtons(navbar)
+                if (param.throwable != null) return
+                val bar = view.get(param.thisObject) as? FrameLayout ?: return
+                val intensity = param.getArg(0) as? Float ?: return
+                updateNavBarIcons(bar, intensity > 0.5f)
             }
         })
     }
