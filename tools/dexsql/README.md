@@ -11,6 +11,7 @@ python -m tools.rom_catalog "$ROM" services --query telephony_contract --query t
 python -m tools.rom_catalog "$ROM" screenshot --query screenshot_candidates
 python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract --query duo_statusbar_contract
 python -m tools.rom_catalog "$ROM" systemui --query systemui_interactions
+python -m tools.rom_catalog "$ROM" systemui services --query alarm_statusbar_contract
 python -m tools.rom_catalog "$ROM" systemui services --query notification_click_contract
 python -m tools.rom_catalog "$ROM" miui-framework --query notification_click_contract
 python -m tools.rom_catalog "$ROM" systemui plugin --query ios_volume_style_contract
@@ -28,6 +29,8 @@ python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/Sys
 
 | 查询 | 输入与用途 |
 | --- | --- |
+| `alarm_statusbar_contract.sql` | services 的闹钟查询用户与 SystemUI 的闹钟、蓝牙、Wi-Fi、移动网络和电量控件。 |
+| `systemui_interactions.sql` | SystemUI 的磁贴、键盘返回图标和通知取色。 |
 | `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。 |
 | `ios_volume_style_contract.sql` | SystemUI 加载器、音量窗口显示与模糊、独立通知列、进度图层、临时列、原生拖动和触摸区域。 |
 | `launcher_appearance_contract.sql` | 桌面图标创建、标题显示与存储、Dock 初始化和编辑、横向最近任务卡片、缩放与触摸入口。 |

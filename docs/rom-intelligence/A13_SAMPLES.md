@@ -189,6 +189,15 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
 
+## 闹钟和状态栏图标
+
+[闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)在 xaga 和 fuxi 上使用同一 ROM 的 services 与 SystemUI。veux 仅核实完整 services 的闹钟入口。viva 可单独验证的 DEX 未覆盖这条链，不判断其他条目缺失。
+
+- 三份 services 的 `AlarmManagerService$5.getNextAlarmClock(int)` 先调用 `handleIncomingUser`，再将用户编号交给 `getNextAlarmClockImpl(int)`。兼容逻辑仅在主用户应用查询主用户时使用系统服务上下文的时钟设置。缺失、解析失败或宿主抛错时保留原结果。
+- 两套 MIUI 14 的 `MiuiNextAlarmControllerImpl` 按当前用户检查 `next_alarm_clock_formatted`。策略回调先更新 `mHasAlarm`，再由 `onMiuiAlarmChanged()` 同步两侧图标。基类 `updateAlarm()` 是空方法，不能用它代替可见性回调。
+- `StatusBarWifiView.applyWifiState` 先比较状态，再把副本交给 `initViewState` 或 `updateState`。解码显示 xaga 只在显示标志改变时更新标准数字，fuxi 还检查标准编号及计量标志。仅当原生显示标志与选择不同时向宿主传副本。蓝牙由 `updateBluetooth()` 写入 `mSlotBluetooth`。电量数字、百分号和充电图标在 `updateChargeAndText()` 分别处理。
+- 设备验证仍需覆盖跨用户闹钟显示、时区与语言切换、Wi-Fi 漫游、蓝牙连接和主题电池布局。
+
 ## 通知取色与复用
 
 xaga 与 fuxi 的 [SystemUI 查询](../../tools/dexsql/systemui_interactions.sql)和解码确认，`handle3thThemeColor(Context, Builder)` 以 Context 为首参。`AppIconsManager.getAppIconBitmap(String)` 传入 SystemUI 自身的用户编号，双参版按包名、用户编号取图标。A13 的 `ColorScheme` 直接提供 List 色阶。

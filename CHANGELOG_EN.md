@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Kept alarm overrides within the correct user profile. Fixed weekday rollover and stale alarm icons on both sides of the status bar. Wi-Fi standard numbers now follow network changes, and turning off mobile network labels restores the system name.
 - Fixed stale colors on reused notification cards. Cloned apps now use the icon from the correct user profile.
 - Fixed 5G and refresh rate tiles potentially toggling NFC and restored tile tap vibration. The keyboard back icon setting for gesture navigation on Chinese ROMs is now under Keyboard.
 - Keep the original PIN keys on unfamiliar lock screen layouts. Floating window exclusions now use only the dedicated methods and leave shared system lists intact.
