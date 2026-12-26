@@ -118,7 +118,7 @@ object SystemStatusBarMoreHooks {
     fun HideIconsSelectiveAlarmHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val thisObject = param.thisObject
+                val thisObject = param.thisObject ?: return
                 val mContext = XposedHelpers.getObjectField(thisObject, "mContext") as? Context ?: return
                 XposedHelpers.setAdditionalInstanceField(thisObject, "mNextAlarmTime", ModuleHelper.getNextMIUIAlarmTime(mContext))
                 val resolver = mContext.contentResolver
@@ -168,14 +168,14 @@ object SystemStatusBarMoreHooks {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.PhoneStatusBarPolicy", lpparam.classLoader, "updateAlarm", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 lastState = XposedHelpers.getObjectField(param.thisObject, "mHasAlarm") as? Boolean ?: false
-                updateAlarmVisibility(param.thisObject, lastState)
+                updateAlarmVisibility(param.thisObject ?: return, lastState)
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy", lpparam.classLoader, "onMiuiAlarmChanged", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 lastState = XposedHelpers.getObjectField(param.thisObject, "mHasAlarm") as? Boolean ?: false
-                updateAlarmVisibility(param.thisObject, lastState)
+                updateAlarmVisibility(param.thisObject ?: return, lastState)
                 param.returnAndSkip(null)
             }
         })
@@ -218,12 +218,12 @@ object SystemStatusBarMoreHooks {
                 val net = param.result as? String ?: return
                 if (MainModule.mPrefs.getBoolean("system_4gtolte")) {
                     when (net) {
-                        "4G" -> param.setResult("LTE")
-                        "4G+" -> param.setResult("LTE+")
+                        "4G" -> param.result = "LTE"
+                        "4G+" -> param.result = "LTE+"
                     }
                 } else {
                     val mobileType = MainModule.mPrefs.getString("system_statusbar_mobile_showname", "")
-                    param.setResult(mobileType)
+                    param.result = mobileType
                 }
             }
         })

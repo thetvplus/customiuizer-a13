@@ -49,7 +49,7 @@ object LauncherIconHooks {
         ModuleHelper.hookMethod(title, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.throwable != null || param.getArg(0) == null || param.result == null) return
-                val key = renameKey(param.thisObject) ?: return
+                val key = renameKey(param.thisObject ?: return) ?: return
                 val alias = MainModule.mPrefs.getString(key, "")
                 if (alias.isNotEmpty()) param.result = alias
             }
@@ -111,7 +111,7 @@ object LauncherIconHooks {
     fun IconScaleHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.ShortcutIcon", lpparam.classLoader, "restoreToInitState", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mIconContainer = XposedHelpers.getObjectField(param.getThisObject(), "mIconContainer") as? ViewGroup ?: return
+                val mIconContainer = XposedHelpers.getObjectField(param.thisObject, "mIconContainer") as? ViewGroup ?: return
                 if (mIconContainer.getChildAt(0) == null) return
                 val multx = Math.sqrt(MainModule.mPrefs.getInt("launcher_iconscale", 100) / 100.0).toFloat()
                 mIconContainer.getChildAt(0).scaleX = multx
@@ -123,7 +123,7 @@ object LauncherIconHooks {
             override fun after(param: AfterHookCallback) {
                 val multx = Math.sqrt(MainModule.mPrefs.getInt("launcher_iconscale", 100) / 100.0).toFloat()
 
-                val mIconContainer = XposedHelpers.getObjectField(param.getThisObject(), "mIconContainer") as? ViewGroup
+                val mIconContainer = XposedHelpers.getObjectField(param.thisObject, "mIconContainer") as? ViewGroup
                 if (mIconContainer != null && mIconContainer.getChildAt(0) != null) {
                     mIconContainer.getChildAt(0).scaleX = multx
                     mIconContainer.getChildAt(0).scaleY = multx
@@ -132,7 +132,7 @@ object LauncherIconHooks {
                 }
 
                 if (multx > 1) {
-                    val mMessage = XposedHelpers.getObjectField(param.getThisObject(), "mMessage") as? TextView
+                    val mMessage = XposedHelpers.getObjectField(param.thisObject, "mMessage") as? TextView
                     if (mMessage != null)
                         mMessage.addTextChangedListener(object : TextWatcher {
                             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
@@ -148,14 +148,14 @@ object LauncherIconHooks {
                         })
                 }
 
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "mMessageAnimationOrig", XposedHelpers.getObjectField(param.getThisObject(), "mMessageAnimation"))
-                XposedHelpers.setObjectField(param.getThisObject(), "mMessageAnimation", Runnable {
+                XposedHelpers.setAdditionalInstanceField(param.thisObject, "mMessageAnimationOrig", XposedHelpers.getObjectField(param.thisObject, "mMessageAnimation"))
+                XposedHelpers.setObjectField(param.thisObject, "mMessageAnimation", Runnable {
                     try {
-                        val mMessageAnimationOrig = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "mMessageAnimationOrig") as? Runnable
+                        val mMessageAnimationOrig = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mMessageAnimationOrig") as? Runnable
                         mMessageAnimationOrig?.run()
-                        val mIsShowMessageAnimation = XposedHelpers.getBooleanField(param.getThisObject(), "mIsShowMessageAnimation")
+                        val mIsShowMessageAnimation = XposedHelpers.getBooleanField(param.thisObject, "mIsShowMessageAnimation")
                         if (mIsShowMessageAnimation) {
-                            val mMessage = XposedHelpers.getObjectField(param.getThisObject(), "mMessage") as? View
+                            val mMessage = XposedHelpers.getObjectField(param.thisObject, "mMessage") as? View
                             mMessage?.animate()?.cancel()
                             mMessage?.animate()?.scaleX(multx)?.scaleY(multx)?.setStartDelay(0)?.start()
                         }
@@ -170,17 +170,17 @@ object LauncherIconHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.ItemIcon", lpparam.classLoader, "getIconLocation", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val multx = Math.sqrt(MainModule.mPrefs.getInt("launcher_iconscale", 100) / 100.0).toFloat()
-                val rect = param.getResult() as? android.graphics.Rect ?: return
+                val rect = param.result as? android.graphics.Rect ?: return
                 rect.right = rect.left + Math.round(rect.width() * multx)
                 rect.bottom = rect.top + Math.round(rect.height() * multx)
-                param.setResult(rect)
+                param.result = rect
             }
         })
 
         @Suppress("ResultOfMethodCallIgnored")
         ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.gadget.ClearButton", lpparam.classLoader, "onCreate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mIconContainer = XposedHelpers.getObjectField(param.getThisObject(), "mIconContainer") as? ViewGroup ?: return
+                val mIconContainer = XposedHelpers.getObjectField(param.thisObject, "mIconContainer") as? ViewGroup ?: return
                 if (mIconContainer.getChildAt(0) == null) return
                 val multx = Math.sqrt(MainModule.mPrefs.getInt("launcher_iconscale", 100) / 100.0).toFloat()
                 mIconContainer.getChildAt(0).scaleX = multx
@@ -244,7 +244,7 @@ object LauncherIconHooks {
     fun TitleTopMarginHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.ItemIcon", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mTitleContainer = XposedHelpers.getObjectField(param.getThisObject(), "mTitleContainer") as? ViewGroup ?: return
+                val mTitleContainer = XposedHelpers.getObjectField(param.thisObject, "mTitleContainer") as? ViewGroup ?: return
                 val lp = mTitleContainer.layoutParams
                 val opt = Math.round((MainModule.mPrefs.getInt("launcher_titletopmargin", 0) - 11) * mTitleContainer.resources.displayMetrics.density)
                 if (lp is RelativeLayout.LayoutParams) {
@@ -265,7 +265,7 @@ object LauncherIconHooks {
     fun HideTitlesHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.ItemIcon", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mTitleContainer = XposedHelpers.getObjectField(param.getThisObject(), "mTitleContainer") as? View
+                val mTitleContainer = XposedHelpers.getObjectField(param.thisObject, "mTitleContainer") as? View
                 if (mTitleContainer != null) mTitleContainer.visibility = View.GONE
             }
         })

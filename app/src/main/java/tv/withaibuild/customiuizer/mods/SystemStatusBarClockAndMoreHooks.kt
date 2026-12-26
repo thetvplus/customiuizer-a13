@@ -116,7 +116,7 @@ object SystemStatusBarClockAndMoreHooks {
         val ccClockTweak = MainModule.mPrefs.getBoolean("system_cc_clocktweak")
         val scheduleHook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val clockController = param.thisObject
+                val clockController = param.thisObject ?: return
                 val mContext = XposedHelpers.getObjectField(clockController, "mContext") as? Context ?: return
                 val state = secondTickerState(clockController)
                 state.setScreen(isScreenOn(mContext))
@@ -303,7 +303,7 @@ object SystemStatusBarClockAndMoreHooks {
                         if (ccClockFontSize > 9) {
                             clock.setTextSize(TypedValue.COMPLEX_UNIT_DIP, ccClockFontSize.toFloat())
                         }
-                        val clsName = param.thisObject.javaClass.simpleName
+                        val clsName = (param.thisObject ?: return).javaClass.simpleName
                         if (clockMarginTop > 0 && "MiuiNotificationHeaderView" == clsName) {
                             val lp = clock.layoutParams as? LinearLayout.LayoutParams ?: return
                             val marginTop = TypedValue.applyDimension(

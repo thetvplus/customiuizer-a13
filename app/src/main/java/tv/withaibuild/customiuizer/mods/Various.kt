@@ -231,7 +231,7 @@ object Various {
 
         ModuleHelper.findAndHookMethod("com.miui.appmanager.AppManagerMainActivity", lpparam.classLoader, "onCreate", Bundle::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                param.args[0] = checkBundle(param.thisObject as? Context, param.args[0] as? Bundle)
+                param.args[0] = checkBundle(param.thisObject as? Context, param.getArg(0) as? Bundle)
                 if (onActivityCreatedInstalled.get()) return
                 val runtimeClass = param.thisObject?.javaClass ?: return
                 val fragType = findDeclaredFragmentFieldType(runtimeClass, xfragCls, fragmentCls)
@@ -264,7 +264,7 @@ object Various {
                     try {
                         param.args[0] = checkBundle(
                             XposedHelpers.callMethod(param.thisObject, "getContext") as? Context,
-                            param.args[0] as? Bundle
+                            param.getArg(0) as? Bundle
                         )
                     } catch (t: Throwable) {
                         RuntimeFatality.throwIfFatal(t)
@@ -310,7 +310,7 @@ object Various {
             val pkgName = param.getArg(0) as? String ?: return
             val canBeDisabled = param.result as? Boolean ?: return
             if (!canBeDisabled && !MIUI_CORE_APPS.contains(pkgName)) {
-                param.setResult(true)
+                param.result = true
             }
         }
     }
@@ -374,7 +374,7 @@ object Various {
                 } else {
                     setAppState(act, appInfo.packageName, item, true)
                 }
-                param.setResult(true)
+                param.result = true
             }
         }) == null) return
 
@@ -423,10 +423,10 @@ object Various {
             } else {
                 ModuleHelper.hookMethod(mGetAppInfo[0], object : MethodHook() {
                     override fun after(param: AfterHookCallback) {
-                        if ((param.args[3] as? Int ?: -1) == 128 && (param.args[4] as? Int ?: -1) == 0) {
+                        if ((param.getArg(3) as? Int ?: -1) == 128 && (param.getArg(4) as? Int ?: -1) == 0) {
                             val appInfo = param.result as? ApplicationInfo ?: return
                             appInfo.flags = appInfo.flags and ApplicationInfo.FLAG_SYSTEM.inv()
-                            param.setResult(appInfo)
+                            param.result = appInfo
                         }
                     }
                 })
@@ -467,7 +467,7 @@ object Various {
         ModuleHelper.hookAllMethods("com.miui.powerkeeper.utils.CommonAdapter", lpparam.classLoader, "addPowerSaveWhitelistApps", HookerClassHelper.DO_NOTHING)
         ModuleHelper.hookAllMethods("com.miui.powerkeeper.millet.MilletPolicy", lpparam.classLoader, "dealSleepModeWhiteList", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val addWhiteList = param.args[1] as? Boolean ?: false
+                val addWhiteList = param.getArg(1) as? Boolean ?: false
                 if (addWhiteList) {
                     param.returnAndSkip(null)
                 }
@@ -523,7 +523,7 @@ object Various {
             override fun after(param: AfterHookCallback) {
                 if (isHooked[0]) return
                 isHooked[0] = true
-                val view = param.args[0] as? View ?: return
+                val view = param.getArg(0) as? View ?: return
                 if (originDockLocation == -1) {
                     originDockLocation = view.context.getSharedPreferences("sp_video_box", 0).getInt("dock_line_location", 0)
                 }
@@ -557,7 +557,7 @@ object Various {
                                         if (mOnTouchListener != null) {
                                             ModuleHelper.findAndHookMethod(mOnTouchListener.javaClass, "onTouch", View::class.java, MotionEvent::class.java, object : MethodHook() {
                                                 override fun before(param: BeforeHookCallback) {
-                                                    val me = param.args[1] as? MotionEvent ?: return
+                                                    val me = param.getArg(1) as? MotionEvent ?: return
                                                     if (me.source != 9999) {
                                                         param.returnAndSkip(false)
                                                     }
@@ -591,7 +591,7 @@ object Various {
                 isHooked[0] = false
                 val showReceiver = XposedHelpers.getAdditionalInstanceField(param.thisObject, "showReceiver") as? BroadcastReceiver
                 if (showReceiver != null) {
-                    val view = param.args[0] as? View ?: return
+                    val view = param.getArg(0) as? View ?: return
                     view.context.unregisterReceiver(showReceiver)
                     XposedHelpers.removeAdditionalInstanceField(param.thisObject, "showReceiver")
                 }
@@ -637,7 +637,7 @@ object Various {
         if (handlerClass != null) {
             ModuleHelper.hookAllConstructors(handlerClass, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    if (param.args.size == 2) {
+                    if (param.getArgsCount() == 2) {
                         param.args[1] = 0
                     }
                 }
@@ -675,7 +675,7 @@ object Various {
     fun NoLowBatteryWarningHook() {
         val settingHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val key = param.args[1] as? String ?: return
+                val key = param.getArg(1) as? String ?: return
                 if ("low_battery_dialog_disabled" == key) param.returnAndSkip(1)
                 else if ("low_battery_sound" == key) param.returnAndSkip(null)
             }
@@ -703,7 +703,7 @@ object Various {
 
         ModuleHelper.findAndHookMethod("com.miui.appmanager.ApplicationsDetailsActivity", lpparam.classLoader, "onClick", View::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val view = param.args[0] as? View ?: return
+                val view = param.getArg(0) as? View ?: return
                 if (defaultViewId > 0 && view.id == defaultViewId) {
                     val act = param.thisObject as? Activity ?: return
                     if (act.intent.getIntExtra("miui.intent.extra.USER_ID", hostUser) != hostUser) return
@@ -737,8 +737,8 @@ object Various {
         })
         ModuleHelper.findAndHookMethod(ContentResolver::class.java, "call", Uri::class.java, String::class.java, String::class.java, Bundle::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if ("callPreference" == param.args[1] as? String && "GET" == param.args[2] as? String) {
-                    val extras = param.args[3] as? Bundle ?: return
+                if ("callPreference" == param.getArg(1) as? String && "GET" == param.getArg(2) as? String) {
+                    val extras = param.getArg(3) as? Bundle ?: return
                     if ("latest_optimize_date" == extras.getString("key")) {
                         val res = Bundle()
                         res.putLong("latest_optimize_date", java.lang.System.currentTimeMillis() - 10000)
@@ -765,7 +765,7 @@ object Various {
                 ) ?: return
                 ModuleHelper.hookAllMethods(securityPromptHandler, "handleNewRequest", object : MethodHook() {
                     override fun before(param: BeforeHookCallback) {
-                        val permissionRequest = param.args[0] ?: return
+                        val permissionRequest = param.getArg(0) ?: return
                         val permId = XposedHelpers.callMethod(permissionRequest, "getPermission") as? Long ?: return
                         if (permId == 274877906944L) {
                             XposedHelpers.setAdditionalInstanceField(param.thisObject, "currentStopped", XposedHelpers.getBooleanField(param.thisObject, "mStopped"))
@@ -773,7 +773,7 @@ object Various {
                     }
 
                     override fun after(param: AfterHookCallback) {
-                        val permissionRequest = param.args[0] ?: return
+                        val permissionRequest = param.getArg(0) ?: return
                         val permId = XposedHelpers.callMethod(permissionRequest, "getPermission") as? Long ?: return
                         if (permId == 274877906944L) {
                             val mStopped = XposedHelpers.getAdditionalInstanceField(param.thisObject, "currentStopped") as? Boolean ?: return
@@ -883,7 +883,7 @@ object Various {
     fun AlarmCompatHook() {
         ModuleHelper.findAndHookMethod(Settings.System::class.java, "getStringForUser", ContentResolver::class.java, String::class.java, Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val key = param.args[1] as? String ?: return
+                val key = param.getArg(1) as? String ?: return
                 if ("next_alarm_formatted" == key) {
                     param.args[1] = "next_alarm_clock_formatted"
                 }
@@ -895,7 +895,7 @@ object Various {
     fun AlarmCompatServiceHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.findAndHookMethod("com.android.server.alarm.AlarmManagerService", lpparam.classLoader, "onBootPhase", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if ((param.args[0] as? Int ?: -1) != 500) return
+                if ((param.getArg(0) as? Int ?: -1) != 500) return
 
                 val mContext = XposedHelpers.callMethod(param.thisObject, "getContext") as? Context ?: run {
                     XposedHelpers.log("AlarmCompatServiceHook", "Context is NULL")
@@ -922,7 +922,7 @@ object Various {
                 val mNextAlarmTime = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mNextAlarmTime")
                 if (mNextAlarmTime != null && pkgName != null && pkgName in MainModule.mPrefs.getStringSet("various_alarmcompat_apps")) {
                     val time = mNextAlarmTime as? Long ?: 0L
-                    param.setResult(if (time == 0L) null else AlarmManager.AlarmClockInfo(time, null))
+                    param.result = if (time == 0L) null else AlarmManager.AlarmClockInfo(time, null)
                 }
             }
         })
@@ -932,7 +932,7 @@ object Various {
     fun AnswerCallInHeadUpHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.incallui.InCallPresenter", lpparam.classLoader, "answerIncomingCall", Context::class.java, String::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val showUi = param.args[3] as? Boolean ?: false
+                val showUi = param.getArg(3) as? Boolean ?: false
                 if (showUi) {
                     val foregroundInfo = ProcessManager.getForegroundInfo()
                     if (foregroundInfo != null) {
@@ -950,7 +950,7 @@ object Various {
     fun ShowCallUIHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.incallui.InCallPresenter", lpparam.classLoader, "startUi", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if ((param.result as? Boolean != true) || param.args[0]?.toString() != "INCOMING") return
+                if ((param.result as? Boolean != true) || param.getArg(0)?.toString() != "INCOMING") return
                 val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) == 3) {
                     val topPackage = Settings.Global.getString(mContext.contentResolver, HookUtils.modulePkg + ".foreground.package")
@@ -967,7 +967,7 @@ object Various {
                 XposedHelpers.callMethod(param.thisObject, "showInCall", false, false)
                 val mStatusBarNotifier = XposedHelpers.getObjectField(param.thisObject, "mStatusBarNotifier")
                 if (mStatusBarNotifier != null) XposedHelpers.callMethod(mStatusBarNotifier, "cancelInCall")
-                param.setResult(true)
+                param.result = true
             }
         })
     }
@@ -1070,7 +1070,7 @@ object Various {
             val finalApkInfoFieldName = apkInfoFieldName
             ModuleHelper.hookMethod(methods[0], object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val viewHolder = param.args[0] ?: return
+                    val viewHolder = param.getArg(0) ?: return
                     val tvAppVersion = XposedHelpers.callMethod(viewHolder, "getTvDes") as? TextView ?: return
                     val tvAppSize = XposedHelpers.callMethod(viewHolder, "getAppSize") as? TextView ?: return
                     val tvAppName = XposedHelpers.callMethod(viewHolder, "getTvAppName") as? TextView ?: return
@@ -1170,7 +1170,7 @@ object Various {
     fun MiuiPackageInstallerHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("android.os.SystemProperties", lpparam.classLoader, "getBoolean", String::class.java, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if ("persist.sys.allow_sys_app_update" == param.args[0] as? String) {
+                if ("persist.sys.allow_sys_app_update" == param.getArg(0) as? String) {
                     param.returnAndSkip(true)
                 }
             }
@@ -1187,7 +1187,7 @@ object Various {
         val cls = XposedHelpers.findClass("android.os.SystemProperties", lpparam.classLoader)
         ModuleHelper.findAndHookMethod(cls, "get", String::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val key = param.args[0] as? String ?: return
+                val key = param.getArg(0) as? String ?: return
                 if (key == "ro.com.google.ime.kb_pad_port_b") {
                     val opt = MainModule.mPrefs.getInt("various_gboardpadding_port", 0)
                     if (opt > 0) param.returnAndSkip(opt.toString())
@@ -1232,7 +1232,7 @@ object Various {
             Menu::class.java,
             object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val menu = param.args[0] as? Menu ?: return
+                    val menu = param.getArg(0) as? Menu ?: return
                     val reportMenu = menu.findItem(4)
                     if (reportMenu != null && shouldHideReportMenuItem(reportMenu.itemId)) {
                         reportMenu.isVisible = false
@@ -1306,7 +1306,7 @@ object Various {
             Boolean::class.javaPrimitiveType,
             object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val itemView = XposedHelpers.getObjectField(param.getThisObject(), "itemView") as? View ?: return
+                    val itemView = XposedHelpers.getObjectField(param.thisObject, "itemView") as? View ?: return
                     itemView.visibility = View.GONE
                     itemView.layoutParams?.let { lp ->
                         lp.height = 0

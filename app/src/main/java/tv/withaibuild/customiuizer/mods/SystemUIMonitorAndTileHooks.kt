@@ -35,7 +35,7 @@ object SystemUIMonitorAndTileHooks {
             override fun after(param: AfterHookCallback) {
                 if (!isListened) {
                     isListened = true
-                    val mContext = XposedHelpers.callMethod(param.getThisObject(), "getApplicationContext") as? Context ?: return
+                    val mContext = XposedHelpers.callMethod(param.thisObject, "getApplicationContext") as? Context ?: return
                     val stockTilesResId = mContext.resources.getIdentifier("miui_quick_settings_tiles_stock", "string", lpparam.packageName)
                     var stockTiles = mContext.getString(stockTilesResId)
                     if (enable5G) stockTiles = "$stockTiles,custom_5G"
@@ -57,7 +57,7 @@ object SystemUIMonitorAndTileHooks {
                 val tileName = param.getArg(0) as? String ?: return
                 if (tileName.startsWith("custom_")) {
                     val nfcField = "nfcTileProvider"
-                    val provider = XposedHelpers.getObjectField(param.getThisObject(), nfcField)
+                    val provider = XposedHelpers.getObjectField(param.thisObject, nfcField)
                     val tile = XposedHelpers.callMethod(provider, "get")
                     XposedHelpers.setAdditionalInstanceField(tile, "customName", tileName)
                     param.returnAndSkip(tile)
@@ -68,7 +68,7 @@ object SystemUIMonitorAndTileHooks {
         val NfcTileCls = "com.android.systemui.qs.tiles.MiuiNfcTile"
         ModuleHelper.findAndHookMethod(NfcTileCls, lpparam.classLoader, "isAvailable", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tileName = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "customName") as? String ?: return
+                val tileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, "customName") as? String ?: return
                 when (tileName) {
                     "custom_5G" -> param.returnAndSkip(enable5G && TelephonyManager.getDefault().isFiveGCapable)
                     "custom_FPS" -> param.returnAndSkip(enableFps)
@@ -78,8 +78,8 @@ object SystemUIMonitorAndTileHooks {
         })
         ModuleHelper.findAndHookMethod(NfcTileCls, lpparam.classLoader, "getTileLabel", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tileName = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "customName") as? String ?: return
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val tileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, "customName") as? String ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val modRes = ModuleHelper.getModuleRes(mContext)
                 when (tileName) {
                     "custom_5G" -> param.returnAndSkip(modRes.getString(R.string.qs_toggle_5g))
@@ -89,12 +89,12 @@ object SystemUIMonitorAndTileHooks {
         })
         ModuleHelper.findAndHookMethod(NfcTileCls, lpparam.classLoader, "handleSetListening", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tileName = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "customName") as? String ?: return
+                val tileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, "customName") as? String ?: return
                 val mListening = param.getArg(0) as? Boolean ?: return
                 if (tileName == "custom_5G") {
-                    val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                    val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                     if (mListening) {
-                        val tile = param.getThisObject()
+                        val tile = param.thisObject
                         val resolver = mContext.contentResolver
                         val contentObserver = object : ContentObserver(Handler(mContext.mainLooper)) {
                             override fun onChange(selfChange: Boolean) {
@@ -120,9 +120,9 @@ object SystemUIMonitorAndTileHooks {
                     if (mListening) {
                         val ServiceManager = XposedHelpers.findClass("android.os.ServiceManager", lpparam.classLoader)
                         val mSurfaceFlinger = XposedHelpers.callStaticMethod(ServiceManager, "getService", "SurfaceFlinger")
-                        XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "mSurfaceFlinger", mSurfaceFlinger)
+                        XposedHelpers.setAdditionalInstanceField(param.thisObject, "mSurfaceFlinger", mSurfaceFlinger)
                     } else {
-                        XposedHelpers.removeAdditionalInstanceField(param.getThisObject(), "mSurfaceFlinger")
+                        XposedHelpers.removeAdditionalInstanceField(param.thisObject, "mSurfaceFlinger")
                     }
                 }
                 param.returnAndSkip(null)
@@ -130,7 +130,7 @@ object SystemUIMonitorAndTileHooks {
         })
         ModuleHelper.findAndHookMethod(NfcTileCls, lpparam.classLoader, "getLongClickIntent", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tileName = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "customName") as? String ?: return
+                val tileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, "customName") as? String ?: return
                 if (tileName == "custom_5G") {
                     val intent = Intent(Intent.ACTION_MAIN)
                     intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
@@ -143,20 +143,20 @@ object SystemUIMonitorAndTileHooks {
         })
         ModuleHelper.findAndHookMethod(NfcTileCls, lpparam.classLoader, "handleClick", View::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tileName = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "customName") as? String ?: return
+                val tileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, "customName") as? String ?: return
                 if (tileName == "custom_5G") {
                     val manager = TelephonyManager.getDefault()
                     manager.setUserFiveGEnabled(!manager.isUserFiveGEnabled)
                 } else if (tileName == "custom_FPS") {
-                    val mSurfaceFlinger = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "mSurfaceFlinger") as? IBinder ?: return
-                    val mState = XposedHelpers.getObjectField(param.getThisObject(), "mState")
+                    val mSurfaceFlinger = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mSurfaceFlinger") as? IBinder ?: return
+                    val mState = XposedHelpers.getObjectField(param.thisObject, "mState")
                     val enabled = XposedHelpers.getBooleanField(mState, "value")
                     val obtain = Parcel.obtain()
                     obtain.writeInterfaceToken("android.ui.ISurfaceComposer")
                     obtain.writeInt(if (enabled) 0 else 1)
                     mSurfaceFlinger.transact(1034, obtain, null, 0)
                     obtain.recycle()
-                    XposedHelpers.callMethod(param.getThisObject(), "refreshState")
+                    XposedHelpers.callMethod(param.thisObject, "refreshState")
                 }
                 param.returnAndSkip(null)
             }
@@ -174,12 +174,12 @@ object SystemUIMonitorAndTileHooks {
         }
         ModuleHelper.hookAllMethods(NfcTileCls, lpparam.classLoader, "handleUpdateState", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tileName = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "customName") as? String ?: return
+                val tileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, "customName") as? String ?: return
                 var isEnable = false
                 if (tileName == "custom_5G") {
                     isEnable = TelephonyManager.getDefault().isUserFiveGEnabled
                 } else if (tileName == "custom_FPS") {
-                    val mSurfaceFlinger = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "mSurfaceFlinger") as? IBinder
+                    val mSurfaceFlinger = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mSurfaceFlinger") as? IBinder
                     if (mSurfaceFlinger == null) {
                         isEnable = false
                     } else {
@@ -197,7 +197,7 @@ object SystemUIMonitorAndTileHooks {
                     val booleanState = param.getArg(0)
                     XposedHelpers.setObjectField(booleanState, "value", isEnable)
                     XposedHelpers.setObjectField(booleanState, "state", if (isEnable) 2 else 1)
-                    val tileLabel = XposedHelpers.callMethod(param.getThisObject(), "getTileLabel") as? String
+                    val tileLabel = XposedHelpers.callMethod(param.thisObject, "getTileLabel") as? String
                     XposedHelpers.setObjectField(booleanState, "label", tileLabel)
                     XposedHelpers.setObjectField(booleanState, "contentDescription", tileLabel)
                     XposedHelpers.setObjectField(booleanState, "expandedAccessibilityClassName", Switch::class.java.name)

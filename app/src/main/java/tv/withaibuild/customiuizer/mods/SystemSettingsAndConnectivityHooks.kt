@@ -46,7 +46,7 @@ object SystemSettingsAndConnectivityHooks {
             override fun before(param: BeforeHookCallback) {
                 if (wifiSharedKey[0] != null) {
                     val title = passwordTitle[0] ?: return
-                    val str = (param.args[0] as? CharSequence ?: return).toString() + "\n" + title + ": " + wifiSharedKey[0]
+                    val str = (param.getArg(0) as? CharSequence ?: return).toString() + "\n" + title + ": " + wifiSharedKey[0]
                     param.args[0] = str
                 }
             }
@@ -63,7 +63,7 @@ object SystemSettingsAndConnectivityHooks {
 
         ModuleHelper.hookAllMethods("com.android.settings.wifi.MiuiSavedAccessPointsWifiSettings", lpparam.classLoader, "showDeleteDialog", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val wifiEntry = param.args[0]
+                val wifiEntry = param.getArg(0)
                 val canShare = XposedHelpers.callMethod(wifiEntry, "canShare") as? Boolean ?: false
                 if (canShare) {
                     if (passwordTitle[0] == null) {
@@ -81,7 +81,7 @@ object SystemSettingsAndConnectivityHooks {
             }
 
             override fun after(param: AfterHookCallback) {
-                val wifiEntry = param.args[0]
+                val wifiEntry = param.getArg(0)
                 val canShare = XposedHelpers.callMethod(wifiEntry, "canShare") as? Boolean ?: false
                 if (canShare) {
                     wifiSharedKey[0] = null
@@ -120,7 +120,7 @@ object SystemSettingsAndConnectivityHooks {
     fun HideCCOperatorDelimiterHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.MiuiCarrierTextController", lpparam.classLoader, "fireCarrierTextChanged", String::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mCurrentCarrier = param.args[0] as? String ?: return
+                val mCurrentCarrier = param.getArg(0) as? String ?: return
                 param.args[0] = mCurrentCarrier.replace(" | ", "")
             }
         })

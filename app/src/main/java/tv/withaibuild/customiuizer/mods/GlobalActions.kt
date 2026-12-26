@@ -687,7 +687,7 @@ object GlobalActions {
             override fun after(param: AfterHookCallback) {
                 if (param.getArg(0) == null) return
 
-                val mContext = (param.getThisObject() as? Activity)?.baseContext ?: return
+                val mContext = (param.thisObject as? Activity)?.baseContext ?: return
                 val opt = MainModule.mPrefs.getStringAsInt("miuizer_settingsiconpos", 1)
 
                 val headerCls = findClassIfExists("com.android.settingslib.miuisettings.preference.PreferenceActivity\$Header", lpparam.classLoader)
@@ -732,7 +732,7 @@ object GlobalActions {
                 val iconRes = XposedHelpers.getIntField(param.getArg(1), "iconRes")
                 if (iconRes == settingsIconResId) {
                     val icon = XposedHelpers.getObjectField(param.getArg(0), "icon") as? ImageView
-                    val iconSize = XposedHelpers.getIntField(XposedHelpers.getSurroundingThis(param.getThisObject()), "mNormalIconSize")
+                    val iconSize = XposedHelpers.getIntField(XposedHelpers.getSurroundingThis(param.thisObject), "mNormalIconSize")
                     icon?.layoutParams?.height = iconSize
                 }
             }
@@ -744,11 +744,11 @@ object GlobalActions {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val mContext = param.getArg(0) as? Context ?: return
-                val mBgHandler = XposedHelpers.getObjectField(param.getThisObject(), "mBgHandler") as? Handler ?: return
+                val mBgHandler = XposedHelpers.getObjectField(param.thisObject, "mBgHandler") as? Handler ?: return
                 ModuleHelper.hookAllMethods("com.miui.systemui.util.MiuiActivityUtil", lpparam.classLoader, "updateTopActivity", object : MethodHook() {
                     private var pkgName = ""
                     override fun after(param: AfterHookCallback) {
-                        val mTopActivity = XposedHelpers.getObjectField(param.getThisObject(), "mTopActivity") as? ComponentName ?: return
+                        val mTopActivity = XposedHelpers.getObjectField(param.thisObject, "mTopActivity") as? ComponentName ?: return
                         val newPkg = mTopActivity.packageName
                         if (newPkg != pkgName) {
                             pkgName = newPkg
@@ -760,7 +760,7 @@ object GlobalActions {
                     ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarStateControllerImpl", lpparam.classLoader, "setSystemBarAttributes", object : MethodHook() {
                         private var fullScreen = false
                         override fun after(param: AfterHookCallback) {
-                            val isFullScreen = XposedHelpers.getBooleanField(param.getThisObject(), "mIsFullscreen")
+                            val isFullScreen = XposedHelpers.getBooleanField(param.thisObject, "mIsFullscreen")
                             if (fullScreen != isFullScreen) {
                                 mBgHandler.post {
                                     ModuleHelper.guarded("GlobalActions.foregroundFullscreenWriter") {
@@ -826,12 +826,12 @@ object GlobalActions {
         ModuleHelper.hookAllMethods("com.android.server.policy.BaseMiuiPhoneWindowManager", lpparam.classLoader, "initInternal", object : MethodHook() {
             @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val intentFilter = IntentFilter()
                 intentFilter.addAction(ACTION_PREFIX + "SimulateMenu")
                 intentFilter.addAction(ACTION_PREFIX + "ForceClose")
                 intentFilter.addAction(ACTION_PREFIX + "SaveLastMusicPausedTime")
-                val thisObject = param.getThisObject()
+                val thisObject = param.thisObject ?: return
                 val superCls = thisObject.javaClass.superclass ?: return
                 val windowReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
@@ -892,8 +892,8 @@ object GlobalActions {
         ModuleHelper.findAndHookMethod(statusBarClass, "start", object : MethodHook() {
             @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
-                mStatusBar = param.getThisObject()
-                val mStatusBarContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                mStatusBar = param.thisObject
+                val mStatusBarContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
 
                 if (mSBReceiverContext != null) {
                     try {

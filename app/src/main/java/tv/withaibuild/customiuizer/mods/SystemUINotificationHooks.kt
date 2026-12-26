@@ -50,7 +50,7 @@ object SystemUINotificationHooks {
     fun HideDismissViewHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiNotificationPanelViewController", lpparam.classLoader, "updateDismissView", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mDismissView = XposedHelpers.getObjectField(param.getThisObject(), "mDismissView") as? View
+                val mDismissView = XposedHelpers.getObjectField(param.thisObject, "mDismissView") as? View
                 if (mDismissView != null) {
                     mDismissView.visibility = View.GONE
                     param.returnAndSkip(null)
@@ -63,7 +63,7 @@ object SystemUINotificationHooks {
     fun HideNoficationAccessIconHook(lpparam: PackageReadyParam) {
         val hideViewHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mShortCut = XposedHelpers.getObjectField(param.getThisObject(), "mShortCut") as? View
+                val mShortCut = XposedHelpers.getObjectField(param.thisObject, "mShortCut") as? View
                 if (mShortCut != null) {
                     mShortCut.visibility = View.GONE
                     param.returnAndSkip(null)
@@ -294,11 +294,11 @@ object SystemUINotificationHooks {
                 if (resource.path == null || !MainModule.mPrefs.getBoolean("system_epm")) return
                 val cmd = param.getArg(0) as? String ?: return
                 if (cmd != "recovery" && cmd != "bootloader" && cmd != "softreboot") return
-                val scrContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext")
+                val scrContext = XposedHelpers.getObjectField(param.thisObject, "mContext")
                 val mContext = XposedHelpers.getObjectField(scrContext, "mContext") as? Context ?: return
                 val pm = mContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
                 val mService = XposedHelpers.getObjectField(pm, "mService")
-                val mSystemExternCommandListener = XposedHelpers.getObjectField(param.getThisObject(), "mSystemExternCommandListener")
+                val mSystemExternCommandListener = XposedHelpers.getObjectField(param.thisObject, "mSystemExternCommandListener")
 
                 var custom = false
                 when (cmd) {
@@ -344,8 +344,8 @@ object SystemUINotificationHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.SystemUIApplication", lpparam.classLoader, "onCreate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.getThrowable() != null) return
-                val context = param.getThisObject() as? Context ?: return
+                if (param.throwable != null) return
+                val context = param.thisObject as? Context ?: return
                 // Once the native plugin is suppressed, ordinary cache eviction must
                 // not remove the replacement before its resource loader is created.
                 resource.prepare(File(context.filesDir, "extended_power_menu"), {
@@ -356,7 +356,7 @@ object SystemUINotificationHooks {
                             if (!MainModule.mPrefs.getBoolean("system_epm") ||
                                 param.getArg(0) != "/system/media/theme/default/powermenu") return
                             val path = resource.pathForLoader() ?: return
-                            param.getArgs()[0] = path
+                            param.args[0] = path
                         }
                     }) != null
                 }

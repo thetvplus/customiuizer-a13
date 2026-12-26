@@ -40,11 +40,11 @@ object SystemAudioAndVolumeHooks {
 
         ModuleHelper.findAndHookMethodSilently("com.android.server.audio.AudioService", lpparam.classLoader, "shouldZenMuteStream", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mStreamType = param.args[0] as? Int ?: return
+                val mStreamType = param.getArg(0) as? Int ?: return
                 if (mStreamType == 5 && param.result != true) {
                     val mNm = XposedHelpers.getObjectField(param.thisObject, "mNm")
                     val mZenMode = XposedHelpers.callMethod(mNm, "getZenMode") as? Int ?: return
-                    if (mZenMode == 1) param.setResult(true)
+                    if (mZenMode == 1) param.result = true
                 }
             }
         })
@@ -54,7 +54,7 @@ object SystemAudioAndVolumeHooks {
     fun NotificationVolumeSettingsHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.settings.MiuiSoundSettings", lpparam.classLoader, "onCreate", Bundle::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val fragment = param.thisObject
+                val fragment = param.thisObject ?: return
                 val context = XposedHelpers.callMethod(fragment, "getActivity") as? Context ?: return
                 val modRes = ModuleHelper.getModuleRes(context)
                 var order = 6

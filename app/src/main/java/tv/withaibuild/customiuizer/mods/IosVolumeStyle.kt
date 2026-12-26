@@ -59,9 +59,9 @@ internal object IosVolumeStyle {
         if (!classic) {
             val listener = findClass("$name\$VolumeSeekBarChangeListener", loader)
             fun tracking(active: Boolean) = object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) return
-                    val bar = callback.getArg(0) as? SeekBar ?: return
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    val bar = param.getArg(0) as? SeekBar ?: return
                     (bar.progressDrawable as? SideVolumeTrack)?.tracking(active)
                 }
             }
@@ -70,9 +70,9 @@ internal object IosVolumeStyle {
         }
 
         val update = object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                val owner = callback.getThisObject()
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                val owner = param.thisObject ?: return
                 val panel = root.get(owner) as? View ?: return
                 val row = if (showing.getBoolean(owner) && !expanded.getBoolean(owner)) {
                     singleColumn(columns.get(owner) as List<*>, temp.get(owner), panel) { view.get(it) as? View }
@@ -139,11 +139,11 @@ internal object IosVolumeStyle {
             val info = findClass("android.view.ViewTreeObserver\$InternalInsetsInfo", loader)
             val region = findField(info, "touchableRegion")
             hooks += findMethodExact(root, "onComputeInternalInsets", info) to object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) return
-                    val panel = callback.getThisObject() as? View ?: return
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    val panel = param.thisObject as? View ?: return
                     val hud = panel.volumeStyle as? ClassicVolumeHud ?: return
-                    hud.updateTouchRegion(region.get(callback.getArg(0)) as Region)
+                    hud.updateTouchRegion(region.get(param.getArg(0)) as Region)
                 }
             }
         }

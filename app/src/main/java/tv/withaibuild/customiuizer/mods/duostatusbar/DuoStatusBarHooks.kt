@@ -292,9 +292,9 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
             val policy = abi.cls("statusbar.phone.MiuiPhoneStatusBarPolicy")
             val plug = abi.method(policy, "updateHeadsetPlug", Intent::class.java)
             val hook = ModuleHelper.hookMethod(plug, object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (failed || callback.getThrowable() != null) return
-                    val intent = callback.getArg(0) as? Intent ?: return
+                override fun after(param: AfterHookCallback) {
+                    if (failed || param.throwable != null) return
+                    val intent = param.getArg(0) as? Intent ?: return
                     if (intent.action != Intent.ACTION_HEADSET_PLUG) return
                     if (audio.wired(intent.getIntExtra("state", 0) != 0,
                             SystemClock.uptimeMillis(), bindingCount > 0)) queueRefresh()
@@ -305,9 +305,9 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
 
         val fields = bluetoothAbi ?: return
         val changed = object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (!failed && !bluetoothFailed && callback.getThrowable() == null) {
-                    callback.getThisObject()?.let { readBluetooth(it, true) }
+            override fun after(param: AfterHookCallback) {
+                if (!failed && !bluetoothFailed && param.throwable == null) {
+                    param.thisObject?.let { readBluetooth(it, true) }
                 }
             }
         }
@@ -321,8 +321,8 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
         val battery = fields.battery ?: return
         try {
             val unhooker = ModuleHelper.hookMethod(battery.changed, object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() == null) callback.getThisObject()?.let { readBluetoothBattery(it, true) }
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable == null) param.thisObject?.let { readBluetoothBattery(it, true) }
                 }
             }) ?: error("Duo: Bluetooth battery hook failed")
             installed.add(unhooker)
@@ -340,30 +340,30 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
         }
         fun after(method: Method, action: (Any) -> Unit) {
             hook(method, object : MethodHook(XposedInterface.PRIORITY_HIGHEST) {
-                override fun after(callback: AfterHookCallback) {
-                    if (failed || callback.getThrowable() != null) return
-                    protect { callback.getThisObject()?.let(action) }
+                override fun after(param: AfterHookCallback) {
+                    if (failed || param.throwable != null) return
+                    protect { param.thisObject?.let(action) }
                 }
             })
         }
         try {
             after(abi.attach) { attach(it as ViewGroup) }
             hook(abi.detach, object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    protect { (callback.getThisObject() as? ViewGroup)?.let { detach(it) } }
+                override fun after(param: AfterHookCallback) {
+                    protect { (param.thisObject as? ViewGroup)?.let { detach(it) } }
                 }
             })
             hook(abi.updateBattery, object : MethodHook(XposedInterface.PRIORITY_HIGHEST) {
-                override fun before(callback: BeforeHookCallback) {
-                    if (!failed) protect { child(callback.getThisObject() as ViewGroup)?.binding?.restoreBattery() }
+                override fun before(param: BeforeHookCallback) {
+                    if (!failed) protect { child(param.thisObject as ViewGroup)?.binding?.restoreBattery() }
                 }
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) {
-                        protect { child(callback.getThisObject() as ViewGroup)?.binding?.restore() }
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) {
+                        protect { child(param.thisObject as ViewGroup)?.binding?.restore() }
                         return
                     }
                     if (!failed) protect {
-                        child(callback.getThisObject() as ViewGroup)?.binding?.let(::reconcile)
+                        child(param.thisObject as ViewGroup)?.binding?.let(::reconcile)
                     }
                 }
             })
@@ -373,7 +373,7 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
             after(abi.wifiChanged, ::readWifi)
             after(abi.mobileChanged, ::readMobile)
             hook(abi.activeDataChanged, object : MethodHook() {
-                override fun before(callback: BeforeHookCallback) {
+                override fun before(param: BeforeHookCallback) {
                     if (!failed) protect {
                         // Like the native tracker, read the current cached ID: queued events for
                         // different SIMs can still carry an older ID after a rapid switch.
@@ -382,27 +382,27 @@ internal class DuoStatusBarHooks(private val abi: DuoAbi, private val config: Du
                 }
             })
             hook(abi.airplaneChanged, object : MethodHook() {
-                override fun before(callback: BeforeHookCallback) {
+                override fun before(param: BeforeHookCallback) {
                     if (!failed) protect {
-                        val icon = callback.getArg(0) ?: return@protect
+                        val icon = param.getArg(0) ?: return@protect
                         if (network.airplane(abi.airplaneVisible.getBoolean(icon))) queueRefresh()
                     }
                 }
             })
             hook(abi.subscriptionsChanged, object : MethodHook() {
-                override fun before(callback: BeforeHookCallback) {
-                    if (!failed) protect { (callback.getArg(0) as? List<*>)?.let(::readSubscriptions) }
+                override fun before(param: BeforeHookCallback) {
+                    if (!failed) protect { (param.getArg(0) as? List<*>)?.let(::readSubscriptions) }
                 }
             })
             after(abi.applyWifi) { stockChanged(it as View, false) }
             after(abi.applyMobile) { stockChanged(it as View, false) }
             after(abi.updateMobile) { stockChanged(it as View, false) }
             val visibilityHook = object : MethodHook(XposedInterface.PRIORITY_HIGHEST) {
-                override fun before(callback: BeforeHookCallback) {
-                    if (!failed) protect { stockChanged(callback.getThisObject() as View, true) }
+                override fun before(param: BeforeHookCallback) {
+                    if (!failed) protect { stockChanged(param.thisObject as View, true) }
                 }
-                override fun after(callback: AfterHookCallback) {
-                    if (!failed) protect { stockChanged(callback.getThisObject() as View, false) }
+                override fun after(param: AfterHookCallback) {
+                    if (!failed) protect { stockChanged(param.thisObject as View, false) }
                 }
             }
             hook(abi.wifiVisibleState, visibilityHook)

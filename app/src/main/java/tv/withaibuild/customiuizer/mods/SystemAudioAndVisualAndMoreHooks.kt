@@ -128,7 +128,7 @@ object SystemAudioAndVisualAndMoreHooks {
                 if (!MainModule.mPrefs.getBoolean("system_firstpress")) return
                 if (param.getArg(0) != AudioManager.STREAM_MUSIC || param.getArg(2) != false) return
                 if (controllerField.get(param.thisObject) == null) return
-                param.setResult(false)
+                param.result = false
             }
         })
     }
@@ -244,7 +244,7 @@ object SystemAudioAndVisualAndMoreHooks {
         ModuleHelper.findAndHookMethod(StatusBarCls, lpparam.classLoader, "onStateChanged", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val mNotificationPanel = XposedHelpers.getObjectField(param.thisObject, "mQSContainer")
-                if (param.args[0] == 1) {
+                if (param.getArg(0) == 1) {
                     XposedHelpers.callMethod(mNotificationPanel, "setShowQSPanel", false)
                 } else {
                     val mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler ?: return
@@ -454,7 +454,7 @@ object SystemAudioAndVisualAndMoreHooks {
         val wpuClass = "com.android.server.wm.WindowProcessUtils"
         ModuleHelper.hookAllMethods(wpuClass, lpparam.classLoader, "getPerceptibleRecentAppList", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                param.setResult(null)
+                param.result = null
             }
         })
     }
@@ -487,7 +487,7 @@ object SystemAudioAndVisualAndMoreHooks {
     private val startPos = FloatArray(2)
 
     private fun processLSEvent(param: AfterHookCallback) {
-        val event = param.args[0] as? MotionEvent ?: return
+        val event = param.getArg(0) as? MotionEvent ?: return
         if (event.pointerCount > 1) return
         val action = event.actionMasked
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return
@@ -538,13 +538,13 @@ object SystemAudioAndVisualAndMoreHooks {
         val flagIndex = 2
         ModuleHelper.hookAllConstructors("com.android.server.wm.WindowSurfaceController", lpparam.classLoader, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (param.args.size <= 4) return
-                val windowType = param.args.getOrNull(4) as? Int ?: return
+                if (param.getArgsCount() <= 4) return
+                val windowType = param.getArg(4) as? Int ?: return
                 if (windowType != WindowManager.LayoutParams.TYPE_PHONE
                     && windowType != WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY
                     && windowType != WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
                     && windowType != WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) return
-                var flags = param.args.getOrNull(flagIndex) as? Int ?: return
+                var flags = param.getArg(flagIndex) as? Int ?: return
                 val skipFlag = 64
                 flags = flags or skipFlag
                 param.args[flagIndex] = flags

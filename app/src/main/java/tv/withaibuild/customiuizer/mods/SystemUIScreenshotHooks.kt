@@ -20,7 +20,7 @@ object SystemUIScreenshotHooks {
     fun TempHideOverlaySystemUIHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.wm.shell.pip.PipTaskOrganizer", lpparam.classLoader, "onTaskAppeared", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val organizer = param.getThisObject() ?: return
+                val organizer = param.thisObject ?: return
                 val mContext = XposedHelpers.getObjectField(organizer, "mContext") as? Context ?: return
                 val intentFilter = IntentFilter("miui.intent.TAKE_SCREENSHOT")
                 val pipScreenshotReceiver = object : BroadcastReceiver() {
@@ -82,7 +82,7 @@ object SystemUIScreenshotHooks {
         val hideNavHook = object : MethodHook() {
             var visibleState = 0
             override fun after(param: AfterHookCallback) {
-                val view = XposedHelpers.callMethod(param.getThisObject(), "getView") as? View ?: return
+                val view = XposedHelpers.callMethod(param.thisObject, "getView") as? View ?: return
                 val br = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
                         ModuleHelper.guarded("SystemUIScreenshotHooks.navigationBarReceiver") {

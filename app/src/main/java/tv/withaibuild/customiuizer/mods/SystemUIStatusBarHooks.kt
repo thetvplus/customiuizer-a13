@@ -323,7 +323,7 @@ object SystemUIStatusBarHooks {
             if (iconHolderClass != null) {
             ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val iconController = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBarIconController")
+                    val iconController = XposedHelpers.getObjectField(param.thisObject, "mStatusBarIconController")
                     for (ti in textIcons) {
                         if (ti.atRight) {
                             val slotIndex = XposedHelpers.callMethod(iconController, "getSlotIndex", getSlotNameByType(ti.iconType)) as Int
@@ -344,8 +344,8 @@ object SystemUIStatusBarHooks {
                     val iconHolder = param.getArg(3)
                     val type = XposedHelpers.callMethod(iconHolder, "getType") as Int
                     if (type == 91 || type == 92) {
-                        val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                        val lp = XposedHelpers.callMethod(param.getThisObject(), "onCreateLayoutParams") as? LinearLayout.LayoutParams ?: return
+                        val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                        val lp = XposedHelpers.callMethod(param.thisObject, "onCreateLayoutParams") as? LinearLayout.LayoutParams ?: return
                         var createIcon: TextIcon? = null
                         for (ti in textIcons) {
                             if (ti.iconType == type) {
@@ -355,7 +355,7 @@ object SystemUIStatusBarHooks {
                         }
                         val iconView = createStatusbarTextIcon(mContext, lp, createIcon ?: return)
                         val i = param.getArg(0) as Int
-                        val mGroup = XposedHelpers.getObjectField(param.getThisObject(), "mGroup") as? ViewGroup ?: return
+                        val mGroup = XposedHelpers.getObjectField(param.thisObject, "mGroup") as? ViewGroup ?: return
                         mGroup.addView(iconView, i.coerceIn(0, mGroup.childCount))
                         registerStatusbarTextIcon(iconView)
                         param.returnAndSkip(iconView)
@@ -371,12 +371,12 @@ object SystemUIStatusBarHooks {
             if (darkIconDispatcherClass != null && dependencyClass != null) {
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader, "initMiuiViewsOnViewCreated", View::class.java, object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val mContext = XposedHelpers.callMethod(param.getThisObject(), "getContext") as? Context ?: return
+                    val mContext = XposedHelpers.callMethod(param.thisObject, "getContext") as? Context ?: return
                     val DarkIconDispatcher = XposedHelpers.callStaticMethod(dependencyClass, "get", darkIconDispatcherClass)
                     val baseAnchor = if (newStyle) {
-                        XposedHelpers.getObjectField(param.getThisObject(), "mClockView") as? View
+                        XposedHelpers.getObjectField(param.thisObject, "mClockView") as? View
                     } else {
-                        XposedHelpers.getObjectField(param.getThisObject(), "mDripNetworkSpeedSplitter") as? View
+                        XposedHelpers.getObjectField(param.thisObject, "mDripNetworkSpeedSplitter") as? View
                     } ?: return
                     val leftIconsContainer = baseAnchor.parent as? ViewGroup ?: return
                     val bvIndex = leftIconsContainer.indexOfChild(baseAnchor)
@@ -420,7 +420,7 @@ object SystemUIStatusBarHooks {
         if (NetworkSpeedViewClass != null) {
             ModuleHelper.findAndHookMethod(NetworkSpeedViewClass, "getSlot", object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    val nsView = param.getThisObject() as? View ?: return
+                    val nsView = param.thisObject as? View ?: return
                     val tagData = nsView.getTag(textIconTagId)
                     if (tagData != null) {
                         val ti = tagData as? TextIcon
@@ -555,7 +555,7 @@ object SystemUIStatusBarHooks {
                     firstRowRightPadding = MainModule.mPrefs.getInt("system_statusbar_dualrows_firstrow_horizmargin_right", 0)
                 }
                 val clock2Rows = MainModule.mPrefs.getBoolean("system_statusbar_dualrows_clock_span2rows")
-                val sbView = param.getThisObject() as FrameLayout
+                val sbView = param.thisObject as FrameLayout
                 val mContext = sbView.context
                 val leftContainer = XposedHelpers.getObjectField(sbView, "mStatusBarLeftContainer") as? LinearLayout ?: return
                 val statusBarcontents = leftContainer.parent as? LinearLayout ?: return
@@ -588,11 +588,11 @@ object SystemUIStatusBarHooks {
                 leftContainer.id = View.NO_ID
                 XposedHelpers.setObjectField(sbView, "mStatusBarLeftContainer", leftLayout)
 
-                val rightContainer = XposedHelpers.getObjectField(param.getThisObject(), "mSystemIconArea") as? ViewGroup ?: return
-                val mFullscreenStatusBarNotificationIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mFullscreenStatusBarNotificationIconArea") as? View ?: return
+                val rightContainer = XposedHelpers.getObjectField(param.thisObject, "mSystemIconArea") as? ViewGroup ?: return
+                val mFullscreenStatusBarNotificationIconArea = XposedHelpers.getObjectField(param.thisObject, "mFullscreenStatusBarNotificationIconArea") as? View ?: return
                 rightContainer.removeView(mFullscreenStatusBarNotificationIconArea)
                 secondLeft.addView(mFullscreenStatusBarNotificationIconArea)
-                val mDripStatusBarNotificationIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mDripStatusBarNotificationIconArea") as? View ?: return
+                val mDripStatusBarNotificationIconArea = XposedHelpers.getObjectField(param.thisObject, "mDripStatusBarNotificationIconArea") as? View ?: return
                 leftContainer.removeView(mDripStatusBarNotificationIconArea)
                 secondLeft.addView(mDripStatusBarNotificationIconArea)
 
@@ -603,7 +603,7 @@ object SystemUIStatusBarHooks {
                 secondLeft.gravity = Gravity.START or Gravity.CENTER_VERTICAL
 
                 rightLayout.id = rightContainer.id
-                XposedHelpers.setObjectField(param.getThisObject(), "mSystemIconArea", rightLayout)
+                XposedHelpers.setObjectField(param.thisObject, "mSystemIconArea", rightLayout)
                 val firstRight = LinearLayout(mContext)
                 rightLayout.addView(firstRight)
                 firstRight.gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -629,12 +629,12 @@ object SystemUIStatusBarHooks {
                     }
                 }
 
-                val mStatusBarStatusIcons = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBarStatusIcons") as? View ?: return
+                val mStatusBarStatusIcons = XposedHelpers.getObjectField(param.thisObject, "mStatusBarStatusIcons") as? View ?: return
                 (mStatusBarStatusIcons.parent as? ViewGroup)?.removeView(mStatusBarStatusIcons)
                 firstRight.addView(mStatusBarStatusIcons, 0)
                 firstRight.id = resSystemIconsId
 
-                val mBattery = XposedHelpers.getObjectField(param.getThisObject(), "mBattery") as? View ?: return
+                val mBattery = XposedHelpers.getObjectField(param.thisObject, "mBattery") as? View ?: return
                 (mBattery.parent as? ViewGroup)?.removeView(mBattery)
                 secondRight.addView(mBattery)
 
@@ -658,23 +658,23 @@ object SystemUIStatusBarHooks {
                 }
 
                 if (MainModule.mPrefs.getBoolean("system_statusbar_netspeed_atsecondrow") && !newStyle) {
-                    val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.getThisObject(), "mDripNetworkSpeedView") as? View ?: return
+                    val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.thisObject, "mDripNetworkSpeedView") as? View ?: return
                     leftContainer.removeView(mDripNetworkSpeedView)
                     secondRight.addView(mDripNetworkSpeedView, 0)
                 }
 
                 statusBarcontents.removeView(rightContainer)
 
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "leftLayout", leftLayout)
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "rightLayout", rightLayout)
+                XposedHelpers.setAdditionalInstanceField(param.thisObject, "leftLayout", leftLayout)
+                XposedHelpers.setAdditionalInstanceField(param.thisObject, "rightLayout", rightLayout)
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "updateCutoutLocation", object : MethodHook(-1000) {
             override fun after(param: AfterHookCallback) {
-                val mCurrentStatusBarType = XposedHelpers.getObjectField(param.getThisObject(), "mCurrentStatusBarType") as? Int ?: return
-                val leftLayout = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "leftLayout") as? LinearLayout ?: return
-                val rightLayout = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "rightLayout") as? LinearLayout ?: return
+                val mCurrentStatusBarType = XposedHelpers.getObjectField(param.thisObject, "mCurrentStatusBarType") as? Int ?: return
+                val leftLayout = XposedHelpers.getAdditionalInstanceField(param.thisObject, "leftLayout") as? LinearLayout ?: return
+                val rightLayout = XposedHelpers.getAdditionalInstanceField(param.thisObject, "rightLayout") as? LinearLayout ?: return
 
                 if (mCurrentStatusBarType == 0) {
                     val (leftWeight, rightWeight) = resolveDualRowsCutoutWeights(
@@ -691,7 +691,7 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader, "showSystemIconArea", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mStatusBar = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBar") ?: return
+                val mStatusBar = XposedHelpers.getObjectField(param.thisObject, "mStatusBar") ?: return
                 val rightLayout = XposedHelpers.getAdditionalInstanceField(mStatusBar, "rightLayout") as? View ?: return
                 val leftLayout = XposedHelpers.getAdditionalInstanceField(mStatusBar, "leftLayout") as? View ?: return
                 leftLayout.visibility = LinearLayout.VISIBLE
@@ -701,7 +701,7 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader, "hideSystemIconArea", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mStatusBar = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBar") ?: return
+                val mStatusBar = XposedHelpers.getObjectField(param.thisObject, "mStatusBar") ?: return
                 val rightLayout = XposedHelpers.getAdditionalInstanceField(mStatusBar, "rightLayout") as? View ?: return
                 val leftLayout = XposedHelpers.getAdditionalInstanceField(mStatusBar, "leftLayout") as? View ?: return
                 leftLayout.visibility = LinearLayout.GONE
@@ -955,7 +955,7 @@ object SystemUIStatusBarHooks {
                         ("nfc" == slot && MainModule.mPrefs.getBoolean("system_statusbar_nfc_atleft")) ||
                         ("headset" == slot && MainModule.mPrefs.getBoolean("system_statusbar_headset_atleft"))
                     ) {
-                        param.getArgs()[1] = false
+                        param.args[1] = false
                     }
                 }
             })
@@ -971,7 +971,7 @@ object SystemUIStatusBarHooks {
                         ("nfc" == slot && MainModule.mPrefs.getBoolean("system_statusbar_nfc_atright")) ||
                         ("headset" == slot && MainModule.mPrefs.getBoolean("system_statusbar_headset_atright"))
                     ) {
-                        param.getArgs()[1] = false
+                        param.args[1] = false
                     }
                 }
             })
@@ -1006,7 +1006,7 @@ object SystemUIStatusBarHooks {
         if (swapWifiSignal || moveSignalLeft || moveLeft) {
             ModuleHelper.findAndHookConstructor("com.android.systemui.statusbar.phone.StatusBarIconList", lpparam.classLoader, Array<String>::class.java, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    val isRightController = "StatusBarIconControllerImpl" == param.getThisObject().javaClass.simpleName
+                    val isRightController = "StatusBarIconControllerImpl" == (param.thisObject ?: return).javaClass.simpleName
                     if (isRightController) {
                         if (swapWifiSignal || moveSignalLeft) {
                             val allStatusIcons = Array<String>::class.java.cast(param.getArg(0))?.toMutableList() ?: return
@@ -1018,7 +1018,7 @@ object SystemUIStatusBarHooks {
                                     }
                                 }
                             }
-                            param.getArgs()[0] = allStatusIcons.toTypedArray()
+                            param.args[0] = allStatusIcons.toTypedArray()
                         }
                     } else if (moveSignalLeft || moveLeft) {
                         val allStatusIcons = Array<String>::class.java.cast(param.getArg(0))?.toMutableList() ?: return
@@ -1032,7 +1032,7 @@ object SystemUIStatusBarHooks {
                                 }
                             }
                         }
-                        param.getArgs()[0] = allStatusIcons.toTypedArray()
+                        param.args[0] = allStatusIcons.toTypedArray()
                     }
                 }
             })
@@ -1045,7 +1045,7 @@ object SystemUIStatusBarHooks {
             ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.StatusBarSignalPolicy", lpparam.classLoader, object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
                     val dripLeftController = XposedHelpers.callStaticMethod(XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader), "get", DripLeftController)
-                    XposedHelpers.setObjectField(param.getThisObject(), "mIconController", dripLeftController)
+                    XposedHelpers.setObjectField(param.thisObject, "mIconController", dripLeftController)
                 }
             })
         }
@@ -1074,10 +1074,10 @@ object SystemUIStatusBarHooks {
         if (DripLeftController != null && (moveSignalLeft || moveLeft)) {
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader, "initMiuiViewsOnViewCreated", View::class.java, object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val mStatusBar = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBar") ?: return
+                    val mStatusBar = XposedHelpers.getObjectField(param.thisObject, "mStatusBar") ?: return
                     val mCurrentStatusBarType = XposedHelpers.getIntField(mStatusBar, "mCurrentStatusBarType")
                     if (mCurrentStatusBarType != 1) {
-                        val mDripIconManager = XposedHelpers.getObjectField(param.getThisObject(), "mDripLeftDarkIconManager")
+                        val mDripIconManager = XposedHelpers.getObjectField(param.thisObject, "mDripLeftDarkIconManager")
                         val blockList = ArrayList(dripLeftIcons)
                         if (MainModule.mPrefs.getBoolean("system_statusbar_alarm_atleft")) blockList.remove("alarm_clock")
                         if (MainModule.mPrefs.getBoolean("system_statusbar_sound_atleft")) blockList.remove("volume")
@@ -1091,19 +1091,19 @@ object SystemUIStatusBarHooks {
         if (DripLeftController != null) {
             ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "updateCutoutLocation", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val mCurrentStatusBarType = XposedHelpers.getObjectField(param.getThisObject(), "mCurrentStatusBarType") as? Int ?: return
+                    val mCurrentStatusBarType = XposedHelpers.getObjectField(param.thisObject, "mCurrentStatusBarType") as? Int ?: return
                     if (mCurrentStatusBarType == 1) {
                         if (netspeedRight) {
-                            val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.getThisObject(), "mDripNetworkSpeedView")
+                            val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.thisObject, "mDripNetworkSpeedView")
                             XposedHelpers.callMethod(mDripNetworkSpeedView, "setBlocked", true)
                         }
                     } else {
                         if (moveSignalLeft || moveLeft) {
-                            val mDripStatusBarLeftStatusIconArea = XposedHelpers.getObjectField(param.getThisObject(), "mDripStatusBarLeftStatusIconArea") as? View ?: return
+                            val mDripStatusBarLeftStatusIconArea = XposedHelpers.getObjectField(param.thisObject, "mDripStatusBarLeftStatusIconArea") as? View ?: return
                             mDripStatusBarLeftStatusIconArea.visibility = View.VISIBLE
                         }
                         if (netspeedLeft || netspeedAtRow2) {
-                            val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.getThisObject(), "mDripNetworkSpeedView")
+                            val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.thisObject, "mDripNetworkSpeedView")
                             XposedHelpers.callMethod(mDripNetworkSpeedView, "setBlocked", false)
                         }
                     }
@@ -1114,7 +1114,7 @@ object SystemUIStatusBarHooks {
         if (netspeedRight && DripLeftController != null) {
             ModuleHelper.hookAllMethods("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, "setDripNetworkSpeedView", object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    param.getArgs()[0] = null
+                    param.args[0] = null
                 }
             })
         }
@@ -1123,13 +1123,13 @@ object SystemUIStatusBarHooks {
                 private var leftViewId = 0
 
                 override fun before(param: BeforeHookCallback) {
-                    val meter = param.getThisObject() as? TextView ?: return
-                    val slot = XposedHelpers.callMethod(param.getThisObject(), "getSlot") as? String ?: return
+                    val meter = param.thisObject as? TextView ?: return
+                    val slot = XposedHelpers.callMethod(param.thisObject, "getSlot") as? String ?: return
                     if (leftViewId == 0) {
                         leftViewId = meter.resources.getIdentifier("drip_network_speed_view", "id", lpparam.packageName)
                     }
                     if ("network_speed" == slot && meter.id != leftViewId) {
-                        param.getArgs()[0] = false
+                        param.args[0] = false
                     }
                 }
             })
@@ -1201,7 +1201,7 @@ object SystemUIStatusBarHooks {
     fun NoNetworkSpeedSeparatorHook(lpparam: PackageReadyParam) {
         val hideSplitterHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val tv = param.getThisObject() as? TextView ?: return
+                val tv = param.thisObject as? TextView ?: return
                 tv.visibility = View.GONE
                 param.returnAndSkip(null)
             }
@@ -1231,8 +1231,8 @@ object SystemUIStatusBarHooks {
             override fun after(param: AfterHookCallback) {
                 val hideUnit = MainModule.mPrefs.getBoolean("system_detailednetspeed_secunit")
                 if (hideUnit && !newStyle) {
-                    val speedText = param.getResult() as? String ?: return
-                    param.setResult(stripNetSpeedSuffix(speedText))
+                    val speedText = param.result as? String ?: return
+                    param.result = stripNetSpeedSuffix(speedText)
                 }
             }
         })
@@ -1406,7 +1406,7 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.hookAllConstructors(nsvClass, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val meter = param.getThisObject() as? View ?: return
+                val meter = param.thisObject as? View ?: return
                 if (!netSpeedViewLogged) {
                     netSpeedViewLogged = true
                     XposedHelpers.log("CustoMIUIzer NetSpeed", "NetworkSpeedView created: class=${meter.javaClass.name}, isTextView=${meter is TextView}, isViewGroup=${meter is ViewGroup}, tag=${meter.tag}, newStyle=$newStyle")
@@ -1443,7 +1443,7 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.hookAllMethodsSilently(nsvClass, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val meter = param.getThisObject() as? View ?: return
+                val meter = param.thisObject as? View ?: return
                 if ("slot_text_icon" == meter.tag) return
                 ModuleHelper.guarded { initNetSpeedStyle(meter) }
             }
@@ -1451,7 +1451,7 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.hookAllMethods(nsvClass, "setNetworkSpeed", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val meter = param.getThisObject() as? View ?: return
+                val meter = param.thisObject as? View ?: return
                 if ("slot_text_icon" == meter.tag) return
                 applyNetSpeedStyleToMeter(meter)
             }
@@ -1467,7 +1467,7 @@ object SystemUIStatusBarHooks {
             }
 
             override fun after(param: AfterHookCallback) {
-                val mMobileLeftContainer = XposedHelpers.getObjectField(param.getThisObject(), "mMobileLeftContainer")
+                val mMobileLeftContainer = XposedHelpers.getObjectField(param.thisObject, "mMobileLeftContainer")
                 XposedHelpers.callMethod(mMobileLeftContainer, "setVisibility", 8)
             }
         }
@@ -1476,10 +1476,10 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.StatusBarMobileView", lpparam.classLoader, "init", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val res = mContext.resources
-                val mMobileGroup = XposedHelpers.getObjectField(param.getThisObject(), "mMobileGroup") as? LinearLayout ?: return
-                val mMobileTypeSingle = XposedHelpers.getObjectField(param.getThisObject(), "mMobileTypeSingle") as? TextView ?: return
+                val mMobileGroup = XposedHelpers.getObjectField(param.thisObject, "mMobileGroup") as? LinearLayout ?: return
+                val mMobileTypeSingle = XposedHelpers.getObjectField(param.thisObject, "mMobileTypeSingle") as? TextView ?: return
                 if (!MainModule.mPrefs.getBoolean("system_statusbar_mobiletype_single_atleft")) {
                     mMobileGroup.removeView(mMobileTypeSingle)
                     mMobileGroup.addView(mMobileTypeSingle)
@@ -1540,9 +1540,9 @@ object SystemUIStatusBarHooks {
     fun HideIconsClockHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader, "showClock", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                XposedHelpers.callMethod(param.getThisObject(), "hideClockInternal", 8, false)
+                XposedHelpers.callMethod(param.thisObject, "hideClockInternal", 8, false)
                 if (!newStyle) {
-                    XposedHelpers.callMethod(param.getThisObject(), "hideNetworkSpeedSplitter", 8, false)
+                    XposedHelpers.callMethod(param.thisObject, "hideNetworkSpeedSplitter", 8, false)
                 }
                 param.returnAndSkip(null)
             }
@@ -1625,7 +1625,7 @@ object SystemUIStatusBarHooks {
             override fun before(param: BeforeHookCallback) {
                 val iconType = param.getArg(0) as? String ?: return
                 if (checkSlot(iconType)) {
-                    param.getArgs()[1] = false
+                    param.args[1] = false
                 }
             }
         }
@@ -1738,7 +1738,7 @@ object SystemUIStatusBarHooks {
                 val originInterval = param.getArg(0) as? Long ?: return
                 if (originInterval == 4000L) {
                     val newInterval = MainModule.mPrefs.getInt("system_netspeedinterval", 4) * 1000L
-                    param.getArgs()[0] = newInterval
+                    param.args[0] = newInterval
                 }
             }
         })
@@ -1754,10 +1754,10 @@ object SystemUIStatusBarHooks {
 
         ModuleHelper.findAndHookMethod(nscCls, "updateNetworkSpeed", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val state = netSpeedStateFor(param.getThisObject()) ?: return
+                val state = netSpeedStateFor(param.thisObject) ?: return
 
                 var isConnected = false
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val mConnectivityManager = mContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
                 val nw = mConnectivityManager.activeNetwork
                 if (nw != null) {
@@ -1771,7 +1771,7 @@ object SystemUIStatusBarHooks {
                     return
                 }
 
-                getTrafficBytes(param.getThisObject(), state)
+                getTrafficBytes(param.thisObject, state)
                 val nanoTime = java.lang.System.nanoTime()
 
                 // First sample only records the baseline; speed is calculated from the second tick.
@@ -1823,8 +1823,8 @@ object SystemUIStatusBarHooks {
             }
 
             override fun before(param: BeforeHookCallback) {
-                val state = netSpeedStateFor(param.getThisObject()) ?: return
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val state = netSpeedStateFor(param.thisObject) ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val modRes = ModuleHelper.getModuleRes(mContext)
                 refreshFormatResources(modRes)
 
@@ -1848,9 +1848,9 @@ object SystemUIStatusBarHooks {
                 val tx = if (hideLow && state.txBytesPerSecond < lowLevel) "" else humanReadableByteCount(state.txBytesPerSecond, unitSuffix, speedChars) + txarrow
                 val rx = if (hideLow && state.rxBytesPerSecond < lowLevel) "" else humanReadableByteCount(state.rxBytesPerSecond, unitSuffix, speedChars) + rxarrow
                 if (newStyle) {
-                    param.getArgs()[0] = arrayOf(tx + "\n" + rx, "")
+                    param.args[0] = arrayOf(tx + "\n" + rx, "")
                 } else {
-                    param.getArgs()[0] = tx + "\n" + rx
+                    param.args[0] = tx + "\n" + rx
                 }
             }
         })
@@ -1860,13 +1860,13 @@ object SystemUIStatusBarHooks {
     fun ForceClockUseSystemFontsHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.clock.MiuiBaseClock", lpparam.classLoader, "updateViewsTextSize", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mTimeText = XposedHelpers.getObjectField(param.getThisObject(), "mTimeText") as? TextView ?: return
+                val mTimeText = XposedHelpers.getObjectField(param.thisObject, "mTimeText") as? TextView ?: return
                 mTimeText.typeface = Typeface.DEFAULT
             }
         })
         ModuleHelper.findAndHookMethod("com.miui.clock.MiuiLeftTopLargeClock", lpparam.classLoader, "onLanguageChanged", String::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mTimeText = XposedHelpers.getObjectField(param.getThisObject(), "mCurrentDateLarge") as? TextView ?: return
+                val mTimeText = XposedHelpers.getObjectField(param.thisObject, "mCurrentDateLarge") as? TextView ?: return
                 mTimeText.typeface = Typeface.DEFAULT
             }
         })
@@ -1880,13 +1880,13 @@ object SystemUIStatusBarHooks {
             override fun after(param: AfterHookCallback) {
                 val opt = MainModule.mPrefs.getStringAsInt("system_mobiletypeicon", 1)
                 val hideIndicator = MainModule.mPrefs.getBoolean("system_networkindicator_mobile")
-                val mMobileType = XposedHelpers.getObjectField(param.getThisObject(), "mMobileType") as? View ?: return
+                val mMobileType = XposedHelpers.getObjectField(param.thisObject, "mMobileType") as? View ?: return
                 val mobileIconState = param.getArg(0)
                 val dataConnected = XposedHelpers.getObjectField(mobileIconState, "dataConnected") as? Boolean ?: false
                 val wifiAvailable = XposedHelpers.getObjectField(mobileIconState, "wifiAvailable") as? Boolean ?: false
                 if (opt == 3) {
                     if (singleMobileType) {
-                        val mMobileTypeSingle = XposedHelpers.getObjectField(param.getThisObject(), "mMobileTypeSingle") as? TextView
+                        val mMobileTypeSingle = XposedHelpers.getObjectField(param.thisObject, "mMobileTypeSingle") as? TextView
                         mMobileTypeSingle?.visibility = View.GONE
                     } else {
                         mMobileType.visibility = View.GONE
@@ -1894,7 +1894,7 @@ object SystemUIStatusBarHooks {
                 } else if (opt == 1) {
                     val viz = if (dataConnected && (!wifiAvailable || showOnWifi)) View.VISIBLE else View.GONE
                     if (singleMobileType) {
-                        val mMobileTypeSingle = XposedHelpers.getObjectField(param.getThisObject(), "mMobileTypeSingle") as? TextView
+                        val mMobileTypeSingle = XposedHelpers.getObjectField(param.thisObject, "mMobileTypeSingle") as? TextView
                         mMobileTypeSingle?.visibility = viz
                     } else {
                         mMobileType.visibility = viz
@@ -1902,24 +1902,24 @@ object SystemUIStatusBarHooks {
                 } else if (opt == 2) {
                     val viz = if (!wifiAvailable || showOnWifi) View.VISIBLE else View.GONE
                     if (singleMobileType) {
-                        val mMobileTypeSingle = XposedHelpers.getObjectField(param.getThisObject(), "mMobileTypeSingle") as? TextView
+                        val mMobileTypeSingle = XposedHelpers.getObjectField(param.thisObject, "mMobileTypeSingle") as? TextView
                         mMobileTypeSingle?.visibility = viz
                     } else {
                         mMobileType.visibility = viz
                     }
                 }
-                val mLeftInOut = XposedHelpers.getObjectField(param.getThisObject(), "mLeftInOut") as? View ?: return
+                val mLeftInOut = XposedHelpers.getObjectField(param.thisObject, "mLeftInOut") as? View ?: return
                 if (hideIndicator) {
-                    val mRightInOut = XposedHelpers.getObjectField(param.getThisObject(), "mRightInOut") as? View ?: return
+                    val mRightInOut = XposedHelpers.getObjectField(param.thisObject, "mRightInOut") as? View ?: return
                     mLeftInOut.visibility = View.GONE
                     mRightInOut.visibility = View.GONE
                 }
                 if (wifiAvailable && showOnWifi && !miui.os.Build.IS_INTERNATIONAL_BUILD && (dataConnected || opt == 2)) {
-                    val mSmallHd = XposedHelpers.getObjectField(param.getThisObject(), "mSmallHd") as? View ?: return
+                    val mSmallHd = XposedHelpers.getObjectField(param.thisObject, "mSmallHd") as? View ?: return
                     mSmallHd.visibility = View.GONE
                 }
                 if (!singleMobileType) {
-                    val mMobileLeftContainer = XposedHelpers.getObjectField(param.getThisObject(), "mMobileLeftContainer") as? View ?: return
+                    val mMobileLeftContainer = XposedHelpers.getObjectField(param.thisObject, "mMobileLeftContainer") as? View ?: return
                     mMobileLeftContainer.visibility = if (mMobileType.visibility == View.GONE && mLeftInOut.visibility == View.GONE) View.GONE else View.VISIBLE
                 }
             }

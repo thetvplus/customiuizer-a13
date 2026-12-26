@@ -107,7 +107,7 @@ object LauncherSystemHooks {
                             val pkgName = componentName.packageName
                             val selectedApps = MainModule.mPrefs.getStringSet("system_hidefromrecents_apps")
                             if (selectedApps.contains(pkgName)) {
-                                param.setResult(true)
+                                param.result = true
                             }
                         }
                     }
@@ -120,7 +120,7 @@ object LauncherSystemHooks {
     fun CloseDrawerOnLaunchHook(lpparam: PackageReadyParam) {
         val hook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val launcher = XposedHelpers.getObjectField(param.getThisObject(), "mLauncher") ?: return
+                val launcher = XposedHelpers.getObjectField(param.thisObject, "mLauncher") ?: return
                 XposedHelpers.callMethod(launcher, "hideAppView")
             }
         }
@@ -132,7 +132,7 @@ object LauncherSystemHooks {
     fun StickyFloatingWindowsLauncherHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.recents.views.RecentsContainer", lpparam.classLoader, "onAttachedToWindow", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val recents = param.getThisObject() ?: return
+                val recents = param.thisObject ?: return
                 val mContext = XposedHelpers.callMethod(recents, "getContext") as? Context ?: return
                 val dismissRecentsReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
@@ -159,10 +159,10 @@ object LauncherSystemHooks {
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher\$PerformLaunchAction", lpparam.classLoader, "run", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val intent = XposedHelpers.getObjectField(param.getThisObject(), "mIntent") as? android.content.Intent ?: return
+                val intent = XposedHelpers.getObjectField(param.thisObject, "mIntent") as? android.content.Intent ?: return
                 val pkgName = intent.component?.packageName ?: return
                 if (isFloatingWindowBlockedPackage(pkgName)) return
-                val launcher = XposedHelpers.getSurroundingThis(param.getThisObject()) ?: return
+                val launcher = XposedHelpers.getSurroundingThis(param.thisObject) ?: return
                 val mAppTransitionManager = XposedHelpers.getObjectField(launcher, "mAppTransitionManager")
                 val fwApps = XposedHelpers.getAdditionalInstanceField(launcher, "fwApps") as? String
                 if (fwApps != null && fwApps.contains(pkgName)) {
@@ -171,7 +171,7 @@ object LauncherSystemHooks {
             }
 
             override fun after(param: AfterHookCallback) {
-                val launcher = XposedHelpers.getSurroundingThis(param.getThisObject()) ?: return
+                val launcher = XposedHelpers.getSurroundingThis(param.thisObject) ?: return
                 val mAppTransitionManager = XposedHelpers.getObjectField(launcher, "mAppTransitionManager")
                 XposedHelpers.removeAdditionalInstanceField(mAppTransitionManager, "isFwApps")
             }
@@ -179,16 +179,16 @@ object LauncherSystemHooks {
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "launch", "com.miui.home.launcher.ShortcutInfo", View::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val act = param.getThisObject() as? Activity ?: return
+                val act = param.thisObject as? Activity ?: return
                 var fwApps = Settings.Global.getString(act.contentResolver, HookUtils.modulePkg + ".fw.apps")
                 if (fwApps == null) fwApps = ""
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "fwApps", fwApps)
+                XposedHelpers.setAdditionalInstanceField(param.thisObject, "fwApps", fwApps)
             }
         })
 
         ModuleHelper.findAndHookMethod("com.miui.home.recents.QuickstepAppTransitionManagerImpl", lpparam.classLoader, "hasControlRemoteAppTransitionPermission", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val isFwApps = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "isFwApps")
+                val isFwApps = XposedHelpers.getAdditionalInstanceField(param.thisObject, "isFwApps")
                 if (isFwApps != null) {
                     param.returnAndSkip(false)
                 }
@@ -197,12 +197,12 @@ object LauncherSystemHooks {
 
         ModuleHelper.hookAllMethods("com.miui.home.recents.views.TaskView", lpparam.classLoader, "getActivityOptions", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pkgName = XposedHelpers.callMethod(param.getThisObject(), "getBasePackageName") as? String ?: return
+                val pkgName = XposedHelpers.callMethod(param.thisObject, "getBasePackageName") as? String ?: return
                 if (isFloatingWindowBlockedPackage(pkgName)) return
-                val taskView = param.getThisObject() as? View ?: return
+                val taskView = param.thisObject as? View ?: return
                 val fwApps = Settings.Global.getString(taskView.context.contentResolver, HookUtils.modulePkg + ".fw.apps")
                 if (fwApps != null && fwApps.contains(pkgName)) {
-                    param.returnAndSkip(XposedHelpers.callMethod(param.getThisObject(), "getActivityLaunchOptions", taskView))
+                    param.returnAndSkip(XposedHelpers.callMethod(param.thisObject, "getActivityLaunchOptions", taskView))
                 }
             }
         })

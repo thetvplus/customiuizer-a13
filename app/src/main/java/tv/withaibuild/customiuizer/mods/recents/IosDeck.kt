@@ -65,12 +65,12 @@ internal class IosDeck(loader: ClassLoader) {
         val pick = findMethodExact(touch, "findViewAtPoint", Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
         installHookGroup(listOf(
             apply to object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) return
-                    val frame = callback.getThisObject() ?: return
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    val frame = param.thisObject ?: return
                     val z = depth.getFloat(frame)
                     if (z <= 0f || !visible.getBoolean(frame)) return
-                    val view = callback.getArg(0) as View
+                    val view = param.getArg(0) as View
                     val parent = view.parent
                     if (stack.isInstance(parent) && !horizontal.isInstance(algorithm.get(parent))) return
                     val value = scale.getFloat(frame)
@@ -78,7 +78,7 @@ internal class IosDeck(loader: ClassLoader) {
                     if (view.scaleX == value && view.scaleY == value) return
                     // TaskViewTransform applies bounds only. Join the native animator list so that
                     // the host cancels scale and position together on interruption.
-                    val animation = callback.getArg(2)
+                    val animation = param.getArg(2)
                     if (immediate.invoke(animation) == true) {
                         view.scaleX = value
                         view.scaleY = value
@@ -88,18 +88,18 @@ internal class IosDeck(loader: ClassLoader) {
                             PropertyValuesHolder.ofFloat(View.SCALE_Y, view.scaleY, value))
                         timing.invoke(animation, 6, zoom)
                         @Suppress("UNCHECKED_CAST")
-                        (callback.getArg(1) as ArrayList<Animator>).add(zoom)
+                        (param.getArg(1) as ArrayList<Animator>).add(zoom)
                     }
                 }
             },
             pick to object : MethodHook() {
-                override fun before(callback: BeforeHookCallback) {
-                    val host = stackView.get(callback.getThisObject()) ?: return
+                override fun before(param: BeforeHookCallback) {
+                    val host = stackView.get(param.thisObject) ?: return
                     if (!horizontal.isInstance(algorithm.get(host))) return
                     val cards = getCards.invoke(host) as List<*>
                     val tasks = getTasks.invoke(getStack.invoke(host)) as List<*>
-                    val x = callback.getArg(0) as Float
-                    val y = callback.getArg(1) as Float
+                    val x = param.getArg(0) as Float
+                    val y = param.getArg(1) as Float
                     var front: View? = null
                     var hasDeck = false
                     for (index in cards.indices) {
@@ -114,28 +114,28 @@ internal class IosDeck(loader: ClassLoader) {
                         if (tasks.indices.none { tasks[it] === bound } || ignored.invoke(host, bound) == true) continue
                         front = card
                     }
-                    if (hasDeck) callback.returnAndSkip(front)
+                    if (hasDeck) param.returnAndSkip(front)
                 }
             },
             content to object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null || !horizontal.isInstance(callback.getThisObject())) return
-                    val area = callback.getResult() as? RectF ?: return
-                    layout(callback, area, null)
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || !horizontal.isInstance(param.thisObject)) return
+                    val area = param.result as? RectF ?: return
+                    layout(param, area, null)
                 }
             },
             position to object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) return
-                    val frame = callback.getArg(2) ?: return
-                    layout(callback, rect.get(frame) as RectF, frame)
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    val frame = param.getArg(2) ?: return
+                    layout(param, rect.get(frame) as RectF, frame)
                 }
             },
         ))
     }
 
     private fun layout(callback: AfterHookCallback, area: RectF, frame: Any?) {
-        val owner = callback.getThisObject()
+        val owner = callback.thisObject
         val index = callback.getArg(0) as Int
         val scroll = callback.getArg(1) as Float
         val size = count.getInt(owner)

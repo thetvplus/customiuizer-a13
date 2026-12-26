@@ -19,7 +19,7 @@ public class FakeChain implements XposedInterface.Chain {
     public Object[] proceedArgs = null;
 
     public FakeChain(Executable executable, Object thisObject, List<Object> args, Object result, Throwable failure) {
-        this.executable = executable;
+        this.executable = executable != null ? executable : FakeChain.class.getDeclaredConstructors()[0];
         this.thisObject = thisObject;
         this.args = args != null ? args : Collections.emptyList();
         this.result = result;

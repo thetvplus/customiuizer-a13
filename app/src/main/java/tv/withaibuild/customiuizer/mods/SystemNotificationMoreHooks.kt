@@ -519,7 +519,7 @@ object SystemNotificationMoreHooks {
             IBinder::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val pkgName = param.getArg(1) as? String ?: return
-                if (checkVibration(pkgName, param.thisObject)) param.returnAndSkip(null)
+                if (checkVibration(pkgName, param.thisObject ?: return)) param.returnAndSkip(null)
             }
         })
     }
@@ -563,10 +563,10 @@ object SystemNotificationMoreHooks {
                     var prevOrient = param.getArg(1) as? Int ?: 0
                     if (opt == 1) {
                         if (prevOrient != 0 && prevOrient != 2) prevOrient = 0
-                        if (param.result == 1 || param.result == 3) param.setResult(prevOrient)
+                        if (param.result == 1 || param.result == 3) param.result = prevOrient
                     } else if (opt == 2) {
                         if (prevOrient != 1 && prevOrient != 3) prevOrient = 1
-                        if (param.result == 0 || param.result == 2) param.setResult(prevOrient)
+                        if (param.result == 0 || param.result == 2) param.result = prevOrient
                     }
                 }
             }
@@ -628,7 +628,7 @@ object SystemNotificationMoreHooks {
     fun NotificationImportanceHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.settings.notification.BaseNotificationSettings", lpparam.classLoader, "setPrefVisible", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pref = param.args[0]
+                val pref = param.getArg(0)
                 if (pref != null) {
                     val prefKey = XposedHelpers.callMethod(pref, "getKey") as? String
                     if ("importance" == prefKey) {

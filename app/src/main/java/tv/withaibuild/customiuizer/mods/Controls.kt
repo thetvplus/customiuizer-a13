@@ -150,7 +150,7 @@ object Controls {
     fun PowerKeyHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.android.server.policy.PhoneWindowManager", lpparam.classLoader, "init", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 if (sScreenOnContext != null) {
                     try {
                         sScreenOnContext?.unregisterReceiver(mScreenOnReceiver)
@@ -178,15 +178,15 @@ object Controls {
                 if ((flags and KeyEvent.FLAG_FROM_SYSTEM) != KeyEvent.FLAG_FROM_SYSTEM || keycode != KeyEvent.KEYCODE_POWER) return
 
                 // Power long press
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                val mPowerManager = XposedHelpers.getObjectField(param.getThisObject(), "mPowerManager") as? PowerManager ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                val mPowerManager = XposedHelpers.getObjectField(param.thisObject, "mPowerManager") as? PowerManager ?: return
                 if (mPowerManager.isInteractive) return
 
                 if (action == KeyEvent.ACTION_DOWN) {
                     isPowerPressed = true
                     isPowerLongPressed = false
 
-                    mHandler = XposedHelpers.getObjectField(param.getThisObject(), "mHandler") as? Handler
+                    mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler
                     sPowerContext = mContext
                     sPowerManager = mPowerManager
 
@@ -240,15 +240,15 @@ object Controls {
                 if ((flags and KeyEvent.FLAG_FROM_SYSTEM) != KeyEvent.FLAG_FROM_SYSTEM || (keycode != KeyEvent.KEYCODE_VOLUME_UP && keycode != KeyEvent.KEYCODE_VOLUME_DOWN)) return
 
                 // Volume long press
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                val mPowerManager = XposedHelpers.getObjectField(param.getThisObject(), "mPowerManager") as? PowerManager ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                val mPowerManager = XposedHelpers.getObjectField(param.thisObject, "mPowerManager") as? PowerManager ?: return
                 if (mPowerManager.isInteractive) return
 
                 if (action == KeyEvent.ACTION_DOWN) {
                     isVolumePressed = true
                     isVolumeLongPressed = false
 
-                    mHandler = XposedHelpers.getObjectField(param.getThisObject(), "mHandler") as? Handler
+                    mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler
                     sVolumeContext = mContext
                     sVolumeKeyCode = keycode
 
@@ -268,7 +268,7 @@ object Controls {
                     if (!isVolumeLongPressed) {
                         val am = mContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
                         val tm = mContext.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return
-                        val mBroadcastWakeLock = XposedHelpers.getObjectField(param.getThisObject(), "mBroadcastWakeLock") as? PowerManager.WakeLock
+                        val mBroadcastWakeLock = XposedHelpers.getObjectField(param.thisObject, "mBroadcastWakeLock") as? PowerManager.WakeLock
                         var k = AudioManager.ADJUST_RAISE
                         if (keycode != KeyEvent.KEYCODE_VOLUME_UP) k = AudioManager.ADJUST_LOWER
                         mBroadcastWakeLock?.acquire(5000)
@@ -298,7 +298,7 @@ object Controls {
         ModuleHelper.findAndHookMethod(mediaPlayerCls, "pause", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val mContext = ModuleHelper.findContext(lpparam) ?: return
-                val mStreamType = (getAudioStreamType.invoke(param.getThisObject()) as? Number)?.toInt() ?: 0
+                val mStreamType = (getAudioStreamType.invoke(param.thisObject) as? Number)?.toInt() ?: 0
                 if (mStreamType == AudioManager.STREAM_MUSIC || mStreamType == 0x80000000.toInt()) {
                     val intent = Intent(GlobalActions.ACTION_PREFIX + "SaveLastMusicPausedTime")
                     intent.setPackage("android")
@@ -312,7 +312,7 @@ object Controls {
     fun VolumeCursorHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("android.inputmethodservice.InputMethodService", lpparam.classLoader, "onKeyDown", Int::class.javaPrimitiveType, KeyEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val ims = param.getThisObject() as? InputMethodService ?: return
+                val ims = param.thisObject as? InputMethodService ?: return
                 val code = param.getArg(0) as? Int ?: return
                 if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) && ims.isInputViewShown) {
                     val pkgName = Settings.Global.getString(ims.contentResolver, HookUtils.modulePkg + ".foreground.package")
@@ -327,7 +327,7 @@ object Controls {
 
         ModuleHelper.findAndHookMethod("android.inputmethodservice.InputMethodService", lpparam.classLoader, "onKeyUp", Int::class.javaPrimitiveType, KeyEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val ims = param.getThisObject() as? InputMethodService ?: return
+                val ims = param.thisObject as? InputMethodService ?: return
                 val code = param.getArg(0) as? Int ?: return
                 if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) && ims.isInputViewShown) {
                     val pkgName = Settings.Global.getString(ims.contentResolver, HookUtils.modulePkg + ".foreground.package")
@@ -545,15 +545,15 @@ object Controls {
             @SuppressLint("MissingPermission")
             override fun before(param: BeforeHookCallback) {
                 if (MainModule.mPrefs.getBoolean("controls_fingerprintskip")) {
-                    val mFocusedWindow = XposedHelpers.getObjectField(param.getThisObject(), "mFocusedWindow")
+                    val mFocusedWindow = XposedHelpers.getObjectField(param.thisObject, "mFocusedWindow")
                     if ((param.getArg(1) as? Boolean ?: false) && mFocusedWindow != null) {
                         val ownPkg = XposedHelpers.callMethod(mFocusedWindow, "getOwningPackage") as? String
                         if ("com.android.camera" == ownPkg) return
                     }
                 }
 
-                miuiPWMContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context
-                miuiPWMHandler = XposedHelpers.getObjectField(param.getThisObject(), "mHandler") as? Handler
+                miuiPWMContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context
+                miuiPWMHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler
                 val ctx = miuiPWMContext ?: return
                 val hdl = miuiPWMHandler ?: return
 
@@ -564,7 +564,7 @@ object Controls {
                 if (keyEvent.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || keyEvent.action != KeyEvent.ACTION_DOWN) return
 
                 isFingerprintPressed = true
-                wasScreenOn = XposedHelpers.callMethod(param.getThisObject(), "isScreenOnInternal") as? Boolean ?: false
+                wasScreenOn = XposedHelpers.callMethod(param.thisObject, "isScreenOnInternal") as? Boolean ?: false
                 wasFingerprintUsed = Settings.System.getInt(ctx.contentResolver, "is_fingerprint_active", 0) == 1
 
                 hasDoubleTap = false
@@ -587,15 +587,15 @@ object Controls {
                     }
                 }
 
-                if (XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "touchTime") == null) {
-                    XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "touchTime", 0L)
+                if (XposedHelpers.getAdditionalInstanceField(param.thisObject, "touchTime") == null) {
+                    XposedHelpers.setAdditionalInstanceField(param.thisObject, "touchTime", 0L)
                 }
             }
 
             @SuppressLint("MissingPermission")
             override fun after(param: AfterHookCallback) {
                 if (MainModule.mPrefs.getBoolean("controls_fingerprintskip")) {
-                    val mFocusedWindow = XposedHelpers.getObjectField(param.getThisObject(), "mFocusedWindow")
+                    val mFocusedWindow = XposedHelpers.getObjectField(param.thisObject, "mFocusedWindow")
                     if ((param.getArg(1) as? Boolean ?: false) && mFocusedWindow != null) {
                         val ownPkg = XposedHelpers.callMethod(mFocusedWindow, "getOwningPackage") as? String
                         if ("com.android.camera" == ownPkg) return
@@ -605,12 +605,12 @@ object Controls {
                 val keyEvent = param.getArg(0) as? KeyEvent ?: return
                 if (keyEvent.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || keyEvent.action != KeyEvent.ACTION_UP) return
 
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                val mHandler = XposedHelpers.getObjectField(param.getThisObject(), "mHandler") as? Handler ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                val mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler ?: return
 
-                val lastTouchTime = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "touchTime") as? Long ?: 0L
+                val lastTouchTime = XposedHelpers.getAdditionalInstanceField(param.thisObject, "touchTime") as? Long ?: 0L
                 val currentTouchTime = java.lang.System.currentTimeMillis()
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "touchTime", currentTouchTime)
+                XposedHelpers.setAdditionalInstanceField(param.thisObject, "touchTime", currentTouchTime)
 
                 val delay = MainModule.mPrefs.getInt("controls_fingerprint2_delay", 50)
                 val dtTimeout = if (delay < 200) ViewConfiguration.getDoubleTapTimeout() else delay
@@ -642,14 +642,14 @@ object Controls {
         val fpService = "com.android.server.biometrics.BiometricServiceBase"
         ModuleHelper.hookAllMethods(fpService, lpparam.classLoader, "startClient", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 Settings.System.putInt(mContext.contentResolver, "is_fingerprint_active", 1)
             }
         })
 
         ModuleHelper.hookAllMethods(fpService, lpparam.classLoader, "removeClient", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 Settings.System.putInt(mContext.contentResolver, "is_fingerprint_active", 0)
             }
         })
@@ -700,12 +700,12 @@ object Controls {
     fun NavBarActionsHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.android.server.policy.BaseMiuiPhoneWindowManager", lpparam.classLoader, "postKeyLongPress", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (basePWMObject == null) basePWMObject = param.getThisObject()
-                if (basePWMContext == null) basePWMContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context
+                if (basePWMObject == null) basePWMObject = param.thisObject
+                if (basePWMContext == null) basePWMContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context
                 if (markShortcutTriggered == null) markShortcutTriggered = XposedHelpers.findMethodExact("com.android.server.policy.BaseMiuiPhoneWindowManager", lpparam.classLoader, "markShortcutTriggered")
 
                 val key = param.getArg(0) as? Int ?: return
-                val mHandler = XposedHelpers.getObjectField(param.getThisObject(), "mHandler") as? Handler ?: return
+                val mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler ?: return
                 if (key == KeyEvent.KEYCODE_BACK && MainModule.mPrefs.getInt("controls_backlong_action", 1) > 1) {
                     mHandler.postDelayed(mBackLongPressAction, ViewConfiguration.getLongPressTimeout().toLong())
                     param.returnAndSkip(null)
@@ -722,7 +722,7 @@ object Controls {
         ModuleHelper.hookAllMethods("com.android.server.policy.BaseMiuiPhoneWindowManager", lpparam.classLoader, "removeKeyLongPress", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val key = param.getArg(0) as? Int ?: return
-                val mHandler = XposedHelpers.getObjectField(param.getThisObject(), "mHandler") as? Handler ?: return
+                val mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler ?: return
                 when (key) {
                     KeyEvent.KEYCODE_BACK -> mHandler.removeCallbacks(mBackLongPressAction)
                     KeyEvent.KEYCODE_HOME -> mHandler.removeCallbacks(mHomeLongPressAction)
@@ -749,9 +749,9 @@ object Controls {
     fun FingerprintHapticSuccessHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.android.server.biometrics.sensors.AuthenticationClient", lpparam.classLoader, "onAuthenticated", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mAuthSuccess = XposedHelpers.getBooleanField(param.getThisObject(), "mAuthSuccess")
+                val mAuthSuccess = XposedHelpers.getBooleanField(param.thisObject, "mAuthSuccess")
                 if (!mAuthSuccess) return
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
 
                 val ignoreSystem = MainModule.mPrefs.getBoolean("controls_fingerprintsuccess_ignore")
                 val opt = MainModule.mPrefs.getString("controls_fingerprintsuccess", "1").toIntOrNull() ?: 1
@@ -777,9 +777,9 @@ object Controls {
         val authClient = "com.android.server.biometrics.sensors.AuthenticationClient"
         ModuleHelper.hookAllMethods(authClient, lpparam.classLoader, "onAuthenticated", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mAuthSuccess = XposedHelpers.getBooleanField(param.getThisObject(), "mAuthSuccess")
+                val mAuthSuccess = XposedHelpers.getBooleanField(param.thisObject, "mAuthSuccess")
                 if (mAuthSuccess) return
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val mPowerManager = mContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
                 if (mPowerManager.isInteractive) return
                 if (!GlobalActions.commonSendAction(mContext, "WakeUp")) XposedHelpers.log("FingerprintScreenOnHook", "Failed to wake up device")
@@ -791,10 +791,10 @@ object Controls {
     fun BackGestureAreaHeightHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethodSilently("com.miui.home.recents.GestureStubView", lpparam.classLoader, "getGestureStubWindowParam", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val lp = param.getResult() as? WindowManager.LayoutParams ?: return
+                val lp = param.result as? WindowManager.LayoutParams ?: return
                 val pct = MainModule.mPrefs.getInt("controls_fsg_coverage", 60)
                 lp.height = Math.round(lp.height / 60.0f * pct)
-                param.setResult(lp)
+                param.result = lp
             }
         })
     }
@@ -805,12 +805,12 @@ object Controls {
             override fun after(param: AfterHookCallback) {
                 val pct = MainModule.mPrefs.getInt("controls_fsg_width", 100)
                 if (pct == 100) return
-                var mGestureStubDefaultSize = XposedHelpers.getIntField(param.getThisObject(), "mGestureStubDefaultSize")
-                var mGestureStubSize = XposedHelpers.getIntField(param.getThisObject(), "mGestureStubSize")
+                var mGestureStubDefaultSize = XposedHelpers.getIntField(param.thisObject, "mGestureStubDefaultSize")
+                var mGestureStubSize = XposedHelpers.getIntField(param.thisObject, "mGestureStubSize")
                 mGestureStubDefaultSize = Math.round(mGestureStubDefaultSize * pct / 100f)
                 mGestureStubSize = Math.round(mGestureStubSize * pct / 100f)
-                XposedHelpers.setIntField(param.getThisObject(), "mGestureStubDefaultSize", mGestureStubDefaultSize)
-                XposedHelpers.setIntField(param.getThisObject(), "mGestureStubSize", mGestureStubSize)
+                XposedHelpers.setIntField(param.thisObject, "mGestureStubDefaultSize", mGestureStubDefaultSize)
+                XposedHelpers.setIntField(param.thisObject, "mGestureStubSize", mGestureStubSize)
             }
         })
 
@@ -818,10 +818,10 @@ object Controls {
             override fun before(param: BeforeHookCallback) {
                 val pct = MainModule.mPrefs.getInt("controls_fsg_width", 100)
                 if (pct == 100) return
-                val mGestureStubDefaultSize = XposedHelpers.getIntField(param.getThisObject(), "mGestureStubDefaultSize")
+                val mGestureStubDefaultSize = XposedHelpers.getIntField(param.thisObject, "mGestureStubDefaultSize")
                 val arg = param.getArg(0) as? Int ?: return
                 if (arg == mGestureStubDefaultSize) return
-                param.getArgs()[0] = Math.round(arg * pct / 100f)
+                param.args[0] = Math.round(arg * pct / 100f)
             }
         })
     }
@@ -838,11 +838,11 @@ object Controls {
         })
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiDockIndicatorService", lpparam.classLoader, "onNavigationModeChanged", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                XposedHelpers.setObjectField(param.getThisObject(), "mNavMode", param.getArg(0))
-                if (XposedHelpers.getObjectField(param.getThisObject(), "mNavigationBarView") != null) {
-                    XposedHelpers.callMethod(param.getThisObject(), "setNavigationBarView", null)
+                XposedHelpers.setObjectField(param.thisObject, "mNavMode", param.getArg(0))
+                if (XposedHelpers.getObjectField(param.thisObject, "mNavigationBarView") != null) {
+                    XposedHelpers.callMethod(param.thisObject, "setNavigationBarView", null)
                 } else {
-                    XposedHelpers.callMethod(param.getThisObject(), "checkAndApplyNavigationMode")
+                    XposedHelpers.callMethod(param.thisObject, "checkAndApplyNavigationMode")
                 }
                 param.returnAndSkip(null)
             }
@@ -853,7 +853,7 @@ object Controls {
     fun ImeBackAltIconHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.StatusBar", lpparam.classLoader, "setImeWindowStatus", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mNavigationBarView = XposedHelpers.getObjectField(param.getThisObject(), "mNavigationBarView")
+                val mNavigationBarView = XposedHelpers.getObjectField(param.thisObject, "mNavigationBarView")
                 if (mNavigationBarView != null) XposedHelpers.callMethod(mNavigationBarView, "setNavigationIconHints", param.getArg(1), false)
             }
         })
@@ -889,7 +889,7 @@ object Controls {
 
         ModuleHelper.findAndHookMethod(navBarViewClass, "updateNavButtonIcons", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val thisObject = param.getThisObject() ?: return
+                val thisObject = param.thisObject ?: return
                 val navigationIconHints = navigationIconHintsField.getInt(thisObject)
                 val navBarMode = navBarModeField.getInt(thisObject)
                 if (!shouldHideImeDismissButton(navigationIconHints, navBarMode)) return
@@ -962,7 +962,7 @@ object Controls {
             override fun before(param: BeforeHookCallback) {
                 val bundle = param.getArg(0) as? Bundle ?: return
                 if (bundle.getInt("triggered_by", 0) != 83 || bundle.getInt("invocation_type", 0) != 1) return
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val pos = if (bundle.getInt("inDirection", 0) == 1) "right" else "left"
                 if (GlobalActions.handleAction(mContext, "controls_fsg_assist_$pos", false, bundle)) {
                     HookUtils.performLightVibration(mContext)

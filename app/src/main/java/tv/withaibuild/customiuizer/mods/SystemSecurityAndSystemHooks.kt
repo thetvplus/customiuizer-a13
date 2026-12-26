@@ -54,11 +54,11 @@ object SystemSecurityAndSystemHooks {
         val signUnknown = XposedHelpers.getStaticObjectField(SignDetails, "UNKNOWN")
         ModuleHelper.hookAllMethods(SignDetails, "checkCapability", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (param.thisObject == signUnknown || param.args[0] == signUnknown) {
+                if (param.thisObject == signUnknown || param.getArg(0) == signUnknown) {
                     param.returnAndSkip(false)
                     return
                 }
-                val flags = param.args[1] as? Int ?: return
+                val flags = param.getArg(1) as? Int ?: return
                 if (flags != 4) param.returnAndSkip(true)
             }
         })
@@ -73,8 +73,8 @@ object SystemSecurityAndSystemHooks {
         ModuleHelper.hookAllMethods("com.android.server.pm.PackageManagerServiceUtils", lpparam.classLoader, "verifySignatures", HookerClassHelper.returnConstant(false))
         ModuleHelper.hookAllMethods("com.android.server.pm.InstallPackageHelper", lpparam.classLoader, "doesSignatureMatchForPermissions", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val packageName = XposedHelpers.callMethod(param.args[1], "getPackageName") as? String ?: return
-                val sourcePackageName = param.args[0] as? String ?: return
+                val packageName = XposedHelpers.callMethod(param.getArg(1), "getPackageName") as? String ?: return
+                val sourcePackageName = param.getArg(0) as? String ?: return
                 if (sourcePackageName == packageName) {
                     param.returnAndSkip(true)
                 }
@@ -83,7 +83,7 @@ object SystemSecurityAndSystemHooks {
         ModuleHelper.hookAllMethods("com.android.server.pm.InstallPackageHelper", lpparam.classLoader, "cannotInstallWithBadPermissionGroups", HookerClassHelper.returnConstant(false))
         ModuleHelper.hookAllMethods("com.android.server.pm.permission.PermissionManagerServiceImpl", lpparam.classLoader, "shouldGrantPermissionBySignature", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val isSystem = XposedHelpers.callMethod(param.args[0], "isSystem") as? Boolean ?: return
+                val isSystem = XposedHelpers.callMethod(param.getArg(0), "isSystem") as? Boolean ?: return
                 if (isSystem) {
                     param.returnAndSkip(true)
                 }
@@ -101,8 +101,8 @@ object SystemSecurityAndSystemHooks {
         })
         ModuleHelper.hookAllConstructors("com.android.server.wm.WindowSurfaceController", lpparam.classLoader, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (param.args.size <= 2) return
-                var flags = param.args.getOrNull(2) as? Int ?: return
+                if (param.getArgsCount() <= 2) return
+                var flags = param.getArg(2) as? Int ?: return
                 val secureFlag = 128
                 flags = flags and secureFlag.inv()
                 param.args[2] = flags

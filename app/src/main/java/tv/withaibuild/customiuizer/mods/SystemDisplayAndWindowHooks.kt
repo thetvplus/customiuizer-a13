@@ -67,7 +67,7 @@ object SystemDisplayAndWindowHooks {
     @JvmStatic
     fun createNoAccessDeviceLogsHook(): MethodHook = object : MethodHook() {
         override fun before(param: BeforeHookCallback) {
-            XposedHelpers.callMethod(param.thisObject, "declineRequest", param.args[0])
+            XposedHelpers.callMethod(param.thisObject, "declineRequest", param.getArg(0))
             param.returnAndSkip(null)
         }
     }
@@ -150,7 +150,7 @@ object SystemDisplayAndWindowHooks {
     fun DrawerBlurRatioHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.MiuiNotificationPanelViewController", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mView = param.args[0] as? android.view.View ?: return
+                val mView = param.getArg(0) as? android.view.View ?: return
                 val mContext = mView.context
 
                 val mControlPanelWindowManager = XposedHelpers.callStaticMethod(
@@ -193,7 +193,7 @@ object SystemDisplayAndWindowHooks {
             override fun before(param: BeforeHookCallback) {
                 val multiplier = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mCustomBlurModifier") as? Int ?: return
                 val blurUtils = XposedHelpers.getObjectField(param.thisObject, "blurUtils")
-                val ratio = XposedHelpers.callMethod(blurUtils, "ratioOfBlurRadius", 1.0f * (param.args[1] as Int)) as? Float ?: return
+                val ratio = XposedHelpers.callMethod(blurUtils, "ratioOfBlurRadius", 1.0f * (param.getArg(1) as Int)) as? Float ?: return
                 val newRatio = ratio * multiplier / 100f
                 param.args[1] = Math.round((XposedHelpers.callMethod(blurUtils, "blurRadiusOfRatio", newRatio) as? Float ?: 0f))
             }
@@ -202,7 +202,7 @@ object SystemDisplayAndWindowHooks {
         ModuleHelper.findAndHookMethod("com.android.systemui.controlcenter.phone.ControlPanelWindowManager", lpparam.classLoader, "setBlurRatio", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val modifier = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mCustomBlurModifier") as? Int ?: 100
-                param.args[0] = (param.args[0] as Float) * modifier / 100f
+                param.args[0] = (param.getArg(0) as Float) * modifier / 100f
             }
         })
     }
@@ -300,7 +300,7 @@ object SystemDisplayAndWindowHooks {
             override fun after(param: AfterHookCallback) {
                 val result = param.result as? Float ?: return
                 if (result >= 0) {
-                    param.setResult(constrainValue(result))
+                    param.result = constrainValue(result)
                 }
             }
         }
@@ -431,7 +431,7 @@ object SystemDisplayAndWindowHooks {
                         fade.fillAfter = true
                         fade.fillBefore = true
                         fade.isFillEnabled = true
-                        param.setResult(fade)
+                        param.result = fade
                     }
                 }
             }

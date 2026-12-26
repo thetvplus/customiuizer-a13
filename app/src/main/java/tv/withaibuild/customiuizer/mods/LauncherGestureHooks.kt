@@ -120,9 +120,9 @@ object LauncherGestureHooks {
     fun HomescreenSwipesHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Workspace", lpparam.classLoader, "onVerticalGesture", Int::class.javaPrimitiveType, MotionEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (XposedHelpers.callMethod(param.getThisObject(), "isInNormalEditingMode") as? Boolean == true) return
+                if (XposedHelpers.callMethod(param.thisObject, "isInNormalEditingMode") as? Boolean == true) return
                 val key: String?
-                val helperContext = (param.getThisObject() as? ViewGroup)?.context ?: return
+                val helperContext = (param.thisObject as? ViewGroup)?.context ?: return
                 var numOfFingers = 1
                 if (param.getArg(1) != null) numOfFingers = (param.getArg(1) as? MotionEvent)?.pointerCount ?: 1
                 when (param.getArg(0) as? Int) {
@@ -161,7 +161,7 @@ object LauncherGestureHooks {
         // content_center, global_search, notification_bar
         ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.allapps.LauncherMode", lpparam.classLoader, "getPullDownGesture", Context::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (MainModule.mPrefs.getInt("launcher_swipedown_action", 1) > 1) param.setResult("no_action")
+                if (MainModule.mPrefs.getInt("launcher_swipedown_action", 1) > 1) param.result = "no_action"
             }
         })
 
@@ -205,9 +205,9 @@ object LauncherGestureHooks {
     fun HotSeatSwipesHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.overlay.assistant.AssistantOverlaySwipeController", lpparam.classLoader, "canInterceptTouch", MotionEvent::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.getResult() != true) return
+                if (param.result != true) return
                 val motionEvent = param.getArg(0) as? MotionEvent ?: return
-                val controller = param.getThisObject()
+                val controller = param.thisObject
                 val region = (XposedHelpers.getAdditionalInstanceField(controller, ASSISTANT_TOUCH_REGION_KEY)
                     as? AssistantTouchRegion) ?: AssistantTouchRegion().also {
                     XposedHelpers.setAdditionalInstanceField(controller, ASSISTANT_TOUCH_REGION_KEY, it)
@@ -221,13 +221,13 @@ object LauncherGestureHooks {
                     hotSeats.getHitRect(rect)
                     region.update(rect.left, rect.top, rect.right, rect.bottom)
                 }
-                if (region.contains(motionEvent.x.toInt(), motionEvent.y.toInt())) param.setResult(false)
+                if (region.contains(motionEvent.x.toInt(), motionEvent.y.toInt())) param.result = false
             }
         })
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.hotseats.HotSeats", lpparam.classLoader, "dispatchTouchEvent", MotionEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val ev = param.getArg(0) as? MotionEvent ?: return
-                val hotSeat = param.getThisObject() as? ViewGroup ?: return
+                val hotSeat = param.thisObject as? ViewGroup ?: return
                 if (hotSeat.context == null) return
                 val state = hotSeatGestureState(hotSeat)
 
@@ -267,12 +267,12 @@ object LauncherGestureHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "onResume", object : MethodHook() {
             @SuppressLint("MissingPermission")
             override fun after(param: AfterHookCallback) {
-                var shakeMgr = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), shakeMgrKey) as? ShakeManager
+                var shakeMgr = XposedHelpers.getAdditionalInstanceField(param.thisObject, shakeMgrKey) as? ShakeManager
                 if (shakeMgr == null) {
-                    shakeMgr = ShakeManager(param.getThisObject() as? Context ?: return)
-                    XposedHelpers.setAdditionalInstanceField(param.getThisObject(), shakeMgrKey, shakeMgr)
+                    shakeMgr = ShakeManager(param.thisObject as? Context ?: return)
+                    XposedHelpers.setAdditionalInstanceField(param.thisObject, shakeMgrKey, shakeMgr)
                 }
-                val launcherActivity = param.getThisObject() as? android.app.Activity ?: return
+                val launcherActivity = param.thisObject as? android.app.Activity ?: return
                 val sensorMgr = launcherActivity.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager ?: return
                 shakeMgr.reset()
                 sensorMgr.registerListener(shakeMgr, sensorMgr.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER), android.hardware.SensorManager.SENSOR_DELAY_NORMAL)
@@ -281,8 +281,8 @@ object LauncherGestureHooks {
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "onPause", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val shakeMgr = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), shakeMgrKey) as? ShakeManager ?: return
-                val launcherActivity = param.getThisObject() as? android.app.Activity ?: return
+                val shakeMgr = XposedHelpers.getAdditionalInstanceField(param.thisObject, shakeMgrKey) as? ShakeManager ?: return
+                val launcherActivity = param.thisObject as? android.app.Activity ?: return
                 val sensorMgr = launcherActivity.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager ?: return
                 sensorMgr.unregisterListener(shakeMgr)
             }
@@ -311,11 +311,11 @@ object LauncherGestureHooks {
                     val fsg = XposedHelpers.getAdditionalStaticField(baseRecentsClass, "REAL_FORCE_FSG_NAV_BAR") as? Boolean ?: false
                     if (fsg) return
 
-                    val mNavStubView = XposedHelpers.getObjectField(param.getThisObject(), "mNavStubView")
-                    val mWindowManager = XposedHelpers.getObjectField(param.getThisObject(), "mWindowManager")
+                    val mNavStubView = XposedHelpers.getObjectField(param.thisObject, "mNavStubView")
+                    val mWindowManager = XposedHelpers.getObjectField(param.thisObject, "mWindowManager")
                     if (mWindowManager != null && mNavStubView != null) {
                         XposedHelpers.callMethod(mWindowManager, "removeView", mNavStubView)
-                        XposedHelpers.setObjectField(param.getThisObject(), "mNavStubView", null)
+                        XposedHelpers.setObjectField(param.thisObject, "mNavStubView", null)
                     }
                 }
             })
@@ -326,8 +326,8 @@ object LauncherGestureHooks {
 
                     for (el in Thread.currentThread().stackTrace) {
                         if (el.className == "com.miui.home.recents.BaseRecentsImpl") {
-                            XposedHelpers.setAdditionalStaticField(baseRecentsClass, "REAL_FORCE_FSG_NAV_BAR", param.getResult())
-                            param.setResult(true)
+                            XposedHelpers.setAdditionalStaticField(baseRecentsClass, "REAL_FORCE_FSG_NAV_BAR", param.result)
+                            param.result = true
                             return
                         }
                     }
@@ -405,21 +405,21 @@ object LauncherGestureHooks {
         ModuleHelper.hookAllConstructors("com.miui.home.launcher.Workspace", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.getArgsCount() != 3) return
-                var mDoubleTapControllerEx = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx")
+                var mDoubleTapControllerEx = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mDoubleTapControllerEx")
                 if (mDoubleTapControllerEx != null) return
                 mDoubleTapControllerEx = DoubleTapController(param.getArg(0) as? Context ?: return, "launcher_doubletap")
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx", mDoubleTapControllerEx)
+                XposedHelpers.setAdditionalInstanceField(param.thisObject, "mDoubleTapControllerEx", mDoubleTapControllerEx)
             }
         })
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Workspace", lpparam.classLoader, "dispatchTouchEvent", MotionEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mDoubleTapControllerEx = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "mDoubleTapControllerEx") as? DoubleTapController ?: return
+                val mDoubleTapControllerEx = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mDoubleTapControllerEx") as? DoubleTapController ?: return
                 if (!mDoubleTapControllerEx.isDoubleTapEvent(param.getArg(0) as? MotionEvent ?: return)) return
-                val mCurrentScreenIndex = XposedHelpers.getIntField(param.getThisObject(), if (lpparam.packageName == "com.miui.home") "mCurrentScreenIndex" else "mCurrentScreen")
-                val cellLayout = XposedHelpers.callMethod(param.getThisObject(), "getCellLayout", mCurrentScreenIndex)
+                val mCurrentScreenIndex = XposedHelpers.getIntField(param.thisObject, if (lpparam.packageName == "com.miui.home") "mCurrentScreenIndex" else "mCurrentScreen")
+                val cellLayout = XposedHelpers.callMethod(param.thisObject, "getCellLayout", mCurrentScreenIndex)
                 if (XposedHelpers.callMethod(cellLayout, "lastDownOnOccupiedCell") as? Boolean == true) return
-                if (XposedHelpers.callMethod(param.getThisObject(), "isInNormalEditingMode") as? Boolean == true) return
+                if (XposedHelpers.callMethod(param.thisObject, "isInNormalEditingMode") as? Boolean == true) return
                 mDoubleTapControllerEx.onDoubleTapEvent()
             }
         })
@@ -429,8 +429,8 @@ object LauncherGestureHooks {
     fun LauncherPinchHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Workspace", lpparam.classLoader, "onPinching", Float::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val dampingScale = XposedHelpers.callMethod(param.getThisObject(), "getDampingScale", param.getArg(0)) as? Float ?: 0f
-                val screenScaleRatio = XposedHelpers.callMethod(param.getThisObject(), "getScreenScaleRatio") as? Float ?: 0f
+                val dampingScale = XposedHelpers.callMethod(param.thisObject, "getDampingScale", param.getArg(0)) as? Float ?: 0f
+                val screenScaleRatio = XposedHelpers.callMethod(param.thisObject, "getScreenScaleRatio") as? Float ?: 0f
                 if (dampingScale < screenScaleRatio)
                     if (MainModule.mPrefs.getInt("launcher_pinch_action", 1) > 1) param.returnAndSkip(false)
             }
@@ -438,21 +438,21 @@ object LauncherGestureHooks {
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Workspace", lpparam.classLoader, "onPinchingEnd", Float::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val dampingScale = XposedHelpers.callMethod(param.getThisObject(), "getDampingScale", param.getArg(0)) as? Float ?: 0f
-                val screenScaleRatio = XposedHelpers.callMethod(param.getThisObject(), "getScreenScaleRatio") as? Float ?: 0f
+                val dampingScale = XposedHelpers.callMethod(param.thisObject, "getDampingScale", param.getArg(0)) as? Float ?: 0f
+                val screenScaleRatio = XposedHelpers.callMethod(param.thisObject, "getScreenScaleRatio") as? Float ?: 0f
                 if (dampingScale < screenScaleRatio)
-                    if (GlobalActions.handleAction((param.getThisObject() as? View)?.context, "launcher_pinch")) {
-                        XposedHelpers.callMethod(param.getThisObject(), "finishCurrentGesture")
+                    if (GlobalActions.handleAction((param.thisObject as? View)?.context, "launcher_pinch")) {
+                        XposedHelpers.callMethod(param.thisObject, "finishCurrentGesture")
 
                         val pinchingStateEnum = XposedHelpers.findClass("com.miui.home.launcher.Workspace\$PinchingState", lpparam.classLoader)
                         val stateFollow = XposedHelpers.getStaticObjectField(pinchingStateEnum, "FOLLOW")
                         val stateReadyToEdit = XposedHelpers.getStaticObjectField(pinchingStateEnum, "READY_TO_EDIT")
 
-                        val mState = XposedHelpers.getObjectField(param.getThisObject(), "mState")
-                        XposedHelpers.setObjectField(param.getThisObject(), "mState", stateFollow)
+                        val mState = XposedHelpers.getObjectField(param.thisObject, "mState")
+                        XposedHelpers.setObjectField(param.thisObject, "mState", stateFollow)
                         if (mState == stateReadyToEdit)
-                            XposedHelpers.callMethod(XposedHelpers.getObjectField(param.getThisObject(), "mLauncher"), "changeEditingEntryViewToHotseats")
-                        XposedHelpers.callMethod(param.getThisObject(), "resetCellScreenScale", param.getArg(0))
+                            XposedHelpers.callMethod(XposedHelpers.getObjectField(param.thisObject, "mLauncher"), "changeEditingEntryViewToHotseats")
+                        XposedHelpers.callMethod(param.thisObject, "resetCellScreenScale", param.getArg(0))
 
                         param.returnAndSkip(null)
                     }
@@ -469,7 +469,7 @@ object LauncherGestureHooks {
                 override fun before(param: BeforeHookCallback) {
                     val isDisabled = XposedHelpers.callStaticMethod(fsGestureHelper, "isAssistantGestureDisabled", param.getArg(2)) as? Boolean ?: true
                     if (!isDisabled) {
-                        val mAssistantWidth = XposedHelpers.getIntField(param.getThisObject(), "mAssistantWidth")
+                        val mAssistantWidth = XposedHelpers.getIntField(param.thisObject, "mAssistantWidth")
                         val f = param.getArg(0) as? Float ?: 0f
                         val f2 = param.getArg(1) as? Float ?: 0f
                         if (f < mAssistantWidth || f > f2 - mAssistantWidth) {
@@ -487,8 +487,8 @@ object LauncherGestureHooks {
                 override fun after(param: AfterHookCallback) {
                     val motionEvent = param.getArg(0) as? MotionEvent ?: return
                     if (motionEvent.action == MotionEvent.ACTION_DOWN) {
-                        val mDownX = XposedHelpers.getFloatField(param.getThisObject(), "mDownX")
-                        val mAssistantWidth = XposedHelpers.getIntField(param.getThisObject(), "mAssistantWidth")
+                        val mDownX = XposedHelpers.getFloatField(param.thisObject, "mDownX")
+                        val mAssistantWidth = XposedHelpers.getIntField(param.thisObject, "mAssistantWidth")
                         inDirection[0] = if (mDownX < mAssistantWidth) 0 else 1
                     }
                 }
@@ -521,7 +521,7 @@ object LauncherGestureHooks {
         }
         ModuleHelper.findAndHookMethod("com.miui.home.recents.GestureStubView", lpparam.classLoader, "disableQuickSwitch", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                param.getArgs()[0] = false
+                param.args[0] = false
             }
         })
         ModuleHelper.findAndHookMethod("com.miui.home.recents.GestureStubView", lpparam.classLoader, "isDisableQuickSwitch", HookerClassHelper.returnConstant(false))
