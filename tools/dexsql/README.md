@@ -4,7 +4,7 @@
 
 ## 从解包目录查询
 
-在仓库根目录运行。将 DexSQL 放入 PATH 或设置 `DEXSQL_EXE`。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers` 和 `--accesses` 均可重复。相同输入和查询只处理一次。
+在仓库根目录运行。将 DexSQL 放入 PATH 或设置 `DEXSQL_EXE`。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers` 和 `--accesses` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
 
 ```sh
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
@@ -27,7 +27,7 @@ python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/Sys
 
 | 查询 | 输入与用途 |
 | --- | --- |
-| `duo_statusbar_contract.sql` | SystemUI 的电量、网络、耳机声明和蓝牙字段写入位置。 |
+| `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。 |
 | `ios_volume_style_contract.sql` | SystemUI 加载器与插件的精确签名、可选进度图层、临时列、原生拖动、展开和收起时的触摸区域。 |
 | `launcher_appearance_contract.sql` | MIUI Home 的 Dock 初始化、编辑、横向最近任务卡片、缩放与触摸入口。 |
 | `screenshot_candidates.sql` | 截图保存方法及其直接调用方。按来源、DEX 和方法编号区分候选，用 `decode` 复核位图、流与压缩质量。 |

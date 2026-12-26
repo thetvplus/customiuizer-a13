@@ -47,8 +47,8 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 | 系统 → 状态栏 → 手势控制 | A13_COMPAT_VARIANT | 由状态栏和控制中心各自处理手势。亮度预览与松手提交使用同一显示器，取消或回到原值时清除预览。音量和点按不查亮度控制器。 |
 | 系统 → 声音 → iOS 音量 | A13_COMPAT_VARIANT | 默认沿用侧边条。中央音量框（iOS 12）参考 [A14 的定位与原生交互](https://github.com/thetvplus/customiuizer-a14/tree/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/volume)。MIUI 14 直接使用原生音量列和滑杆，缺少独立进度视图时也可工作。多个可见音量列、展开或宿主结构不匹配时保留原生面板。 |
 
-这些功能独立关闭。[A13 宿主证据](rom-intelligence/A13_SAMPLES.md#外观与截图的宿主入口)记录方法声明、写入和重载路径。xaga MIUI 14 的 SystemUI、桌面与控制中心插件已核对实际类和方法。静态结果不替代设备上的触摸、动画与生命周期验收。
+这些功能独立关闭。[A13 宿主证据](rom-intelligence/A13_SAMPLES.md#外观与截图的宿主入口)记录方法声明、写入和重载路径。xaga、fuxi 两个 MIUI 14 样本的 SystemUI、桌面与控制中心插件已核对实际类和方法。静态结果不替代设备上的触摸、动画与生命周期验收。
 
-xaga MIUI 14 的 SystemUI、MIUI Home、MIUISystemUIPlugin 和 MIUIScreenshot 均通过 APK v3 签名验证，证书 SHA-256 为 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`。桌面、插件和截图的 DEX 头摘要不匹配，单独检查签名覆盖的类定义与调用。原始 DexSQL 目录检查仍拒绝摘要不符的输入。veux 样本三包未通过相同签名校验，不能据此推断 HyperOS 1 的运行行为。
+xaga 与 fuxi 的 SystemUI、MIUI Home、MIUISystemUIPlugin、MIUIScreenshot 以及 fuxi 的安全中心均通过 APK v3 签名验证，证书 SHA-256 为 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`。两台设备的桌面、插件、截图及 fuxi 的安全中心 DEX 头摘要不匹配，单独检查签名覆盖的类定义与调用。原始 DexSQL 目录检查仍拒绝摘要不符的输入。veux 样本三包未通过相同签名校验，不能据此推断 HyperOS 1 的运行行为。
 
 A14 主线至 `9ebc06c8` 的截图保存、音乐频谱停帧、阿拉伯语数字、亮度延迟读取、备份覆盖、提示归属与自动化修复适用于本项目。A14 桌面分支至 `9a5fff6f` 的方向切换和小窗经验用于检查 MIUI 14 自有的布局与触摸路径。宿主差异使新版控制中心、NFC 和更新服务的行为不能直接类推。

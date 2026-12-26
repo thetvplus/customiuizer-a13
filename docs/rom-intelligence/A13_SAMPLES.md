@@ -4,6 +4,7 @@
 
 | 样本 | 真实版本 | 可用证据 |
 | --- | --- | --- |
+| fuxi，目录 `fuxi-cn-A13_MIUI14` | 国行 MIUI 14，`V14.0.31.0.TMCCNXM`，API 33 | SystemUI、Settings、services、miui-services 共 14 个 DEX 通过目录检查。其余证据见下文。 |
 | xaga，目录 `xaga-in-A13_MIUI14` | 国行 MIUI 14，`V14.0.7.0.TLOCNXM`，API 33 | 已检查的 SystemUI、Settings、framework、services、miui-services、Home、SystemUIPlugin ZIP CRC 均通过 |
 | veux，目录 `veux-id-A13_HyperOS1` | 印尼 HyperOS 1，`OS1.0.10.0.TKCIDXM`，API 33 | services、miui-services CRC 通过；Home / plugin 的 DEX CRC 通过，资源 CRC 失败 |
 
@@ -13,6 +14,20 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 
 按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入的 DEX 头不能单独证明完整性。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
+
+## fuxi 国行 MIUI 14
+
+`V14.0.31.0.TMCCNXM` 的十个输入均通过 ZIP CRC。framework 的四个 DEX、miui-framework、桌面、插件、截图与安全中心的所有 DEX 均为 SHA-1 头摘要不匹配，Adler-32 通过。目录工具继续拒绝这些输入。以下四个受影响的 APK 单独核对了 [v3 签名与证书](../A13_PARITY.md#a14-功能的-a13-合同) 后按原文件查询。两个 framework 的声明保持未知。
+
+| 宿主 | DexSQL 静态核对 |
+| --- | --- |
+| SystemUI 202207140 | `classes.dex` 有 `SystemUIApplication.onCreate()V`，`classes2.dex` 有 `CentralSurfacesImpl.start()V`。解码 `PhoneStatusBarView.updateLayoutForCutout()V` 确认每次调用 `updateSafeInsets()V`，后者用绝对左右边距写入 `setPadding(IIII)V`，保留上下边距。Duo 从 `NetworkControllerImpl.mMobileSignalControllers` 读取卡槽，排除 `MiuiFiveGServiceClient` 的同名字段。网络状态字段由 `SignalIcon$State` 声明。 |
+| 音量插件 131022900 | 插件的 `MiuiVolumeDialogImpl.updateColumnH(VolumeColumn)V` 和 `updateTempColumnH(ZZ)V` 在 `classes2.dex`。合成调用者的编号和 xaga 不同。Hook 按插件 ClassLoader 和目标签名安装。前者调用 `updateIconRes` 和 `updateColumnsSizeH`，切换音源后需重新读取宿主视图。 |
+| MIUI Home 439076042 | `classes2.dex` 中 `HotSeats.updateContent()V` 和 `TaskViewTransform.applyToTaskView(TaskView, ArrayList, AnimationProps, boolean)V` 与 xaga 一致。解码 `TaskStackViewTouchHandler.findViewAtPoint(FF)` 确认调用 `getStackTasks`、`getChildViewForTask`、`getVisibility` 和 `isTouchPointInView`。 |
+| 截图 10400033 | `classes.dex` 的 `com.miui.screenshot.x0.e$a.a` 包含与 xaga 相同的七参数保存重载，直接调用 `Bitmap.compress(CompressFormat, int, OutputStream)`。 |
+| services、miui-services、Settings 33、安全中心 40000754 | 与 xaga 按完整描述符核对电话注册表、通知点击、渠道和维护查询，已查的声明与调用一致。通知渠道核对限 SystemUI 和 Settings，未补推 boot framework。 |
+
+上述结果仅覆盖[查询清单](../../tools/dexsql/README.md#查询清单)中的相关入口。桌面布局、触摸、面板切换、蓝牙及双卡状态仍需设备验证。
 
 ## 外观与截图的宿主入口
 

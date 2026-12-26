@@ -45,6 +45,19 @@ class RomCatalogTest(unittest.TestCase):
         self.assertIn(caller, args[-1])
         self.assertNotIn("--trusted-input", args)
 
+    def test_windows_command_limit_splits_between_statements_and_stops_on_failure(self):
+        too_long = OSError()
+        too_long.winerror = 206
+        base = ["dexsql", "query", "--input", "a.apk", "--limit", "2"]
+        queries = ["SELECT 'Lp/C;'", "SELECT 2", "SELECT 3", "SELECT 4"]
+        ok = catalog.subprocess.CompletedProcess([], 0)
+        failed = catalog.subprocess.CompletedProcess([], 9)
+        with patch.object(catalog.subprocess, "run", side_effect=[too_long, ok, too_long, failed]) as run:
+            self.assertEqual(9, catalog.run_queries(base, queries))
+        sql = ["--sql=" + q for q in queries]
+        self.assertEqual([base + sql, base + sql[:2], base + sql[2:], base + sql[2:3]],
+                         [call.args[0] for call in run.call_args_list])
+
     def test_wrong_sdk_and_damaged_secondary_dex_stop_before_query(self):
         with zipfile.ZipFile(self.path, "w") as archive:
             archive.writestr("classes.dex", self.dex(b"first"))
