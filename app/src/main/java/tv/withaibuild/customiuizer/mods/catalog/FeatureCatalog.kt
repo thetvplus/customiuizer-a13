@@ -1796,23 +1796,29 @@ object FeatureCatalog {
             configReloadMode = ConfigReloadMode.NONE
         ),
         FeatureSpec(
-            compatibilityPolicy = CompatibilityPolicy.CONTRACT_REQUIRED,
-            contract = CatalogContracts.openAppInFreeForm,
+            compatibilityPolicy = CompatibilityPolicy.CUSTOM,
             id = "openAppInFreeForm",
             diagnosticId = DiagnosticIds.OPEN_APP_IN_FREE_FORM,
             processScope = ProcessScope.SYSTEM_SERVER,
             installPhase = InstallPhase.SYSTEM_SERVER_STARTING,
             processTarget = ProcessTarget.SystemServer,
-            preferenceKeys = setOf("system_notify_openinfw", "system_fw_forcein_actionsend"),
-            condition = { prefs ->
-                prefs.getBoolean("system_notify_openinfw", false) ||
-                prefs.getBoolean("system_fw_forcein_actionsend", false)
+            preferenceKeys = setOf("system_fw_forcein_actionsend"),
+            condition = { prefs -> prefs.getBoolean("system_fw_forcein_actionsend") },
+            compatibilityCheck = { runtime ->
+                val diagnosticId = DiagnosticIds.OPEN_APP_IN_FREE_FORM
+                val contract = CatalogContracts.openAppInFreeForm(runtime.resolver)
+                if (contract == null) {
+                    CompatibilityResult(CompatibilityState.INCOMPATIBLE, ReasonCode.TARGET_NOT_FOUND, "ActivityStarter.Request missing", HookInstallResult())
+                } else {
+                    val (state, result) = runtime.resolver.evaluateContract(contract, diagnosticId)
+                    CompatibilityResult(state, result.reasonCode, result.detail, result.copy(resolvedContract = contract))
+                }
             },
             installer = { runtime, compatResult ->
                 legacyInstall(
                     runtime = runtime,
                     compatResult = compatResult,
-                    contract = CatalogContracts.openAppInFreeForm,
+                    contract = requireNotNull(compatResult.resolvedContract),
                     diagnosticId = DiagnosticIds.OPEN_APP_IN_FREE_FORM
                 ) {
                     SystemFreeformAndMultiWindowHooks.OpenAppInFreeFormHook(

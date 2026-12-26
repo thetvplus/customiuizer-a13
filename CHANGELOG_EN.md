@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Fixed notification clicks sometimes ignoring the floating window setting. System UI keeps the reply draft and handles lock screen, cross-profile and full-screen notifications as usual.
+- Search apps by name and package together. Search recognizes hyphenated names and Arabic digits. Drag the results to dismiss the keyboard.
 - Check the status bar layout before moving the clock so it stays visible on unsupported layouts. Centered clocks respect start and end insets in both layout directions.
 - Fixed settings headers overlapping the status bar. Updated light and dark themes, menus and groups across settings. Language and restart controls now live on the home page. Removed the releases link from About.
 - Under System → Audio → iOS volume HUD, choose the iOS 12 central HUD and adjust its vertical position. The side bar remains the default. Restart System UI to apply changes.

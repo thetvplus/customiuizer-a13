@@ -15,7 +15,6 @@ import android.view.View
 import android.widget.ImageView
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
-import miui.app.MiuiFreeFormManager
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.mods.GlobalActions
@@ -106,87 +105,36 @@ object SystemFreeformAndMultiWindowHooks {
         return opt
     }
 
-    private fun shouldOpenInFreeForm(intent: Intent?, callingPackage: String?): Boolean {
-        if (intent == null || intent.component == null) return false
-        val fwBlackList = listOf("com.miui.home", "com.android.camera", "com.android.systemui")
-        val pkgName = intent.component!!.packageName
-        if (fwBlackList.contains(pkgName)) return false
-
-        var openInFw = false
-        val openFwWhenShare = MainModule.mPrefs.getBoolean("system_fw_forcein_actionsend")
-        if (openFwWhenShare) {
-            val whitelist = MainModule.mPrefs.getBoolean("system_fw_forcein_actionsend_in_whitelist")
-            val appInList = MainModule.mPrefs.getStringSet("system_fw_forcein_actionsend_apps").contains(pkgName)
-            if (whitelist xor appInList) return false
-            if ("com.miui.packageinstaller" == pkgName && intent.component!!.className.contains("com.miui.packageInstaller.NewPackageInstallerActivity")) {
-                return true
-            }
-            if (Intent.ACTION_SEND == intent.action && pkgName != callingPackage) {
-                openInFw = true
-            } else if ("com.tencent.mm" == pkgName && intent.component!!.className.contains(".plugin.base.stub.WXEntryActivity")) {
-                openInFw = true
-            }
-        }
-        if (!openInFw) {
-            val pkg = XposedHelpers.getAdditionalStaticField(MiuiFreeFormManager::class.java, "nextFreeformPackage")
-            openInFw = pkgName == pkg
-            if (openInFw) {
-                XposedHelpers.removeAdditionalStaticField(MiuiFreeFormManager::class.java, "nextFreeformPackage")
-            }
-        }
-        return openInFw
-    }
-
     @JvmStatic
     fun OpenAppInFreeFormHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.android.server.wm.ActivityTaskManagerService", lpparam.classLoader, "onSystemReady", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val service = param.thisObject
-                val mContext = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
-                val intentFilter = IntentFilter()
-                intentFilter.addAction(GlobalActions.ACTION_PREFIX + "SetFreeFormPackage")
-                val mReceiver = object : android.content.BroadcastReceiver() {
-                    override fun onReceive(context: Context, intent: Intent) {
-                        ModuleHelper.guarded {
-                            val action = intent.action ?: return@guarded
-                            if (action == GlobalActions.ACTION_PREFIX + "SetFreeFormPackage") {
-                                val pkg = intent.getStringExtra("package")
-                                XposedHelpers.setAdditionalStaticField(MiuiFreeFormManager::class.java, "nextFreeformPackage", pkg)
-                            }
-                        }
-                    }
-                }
-                ModuleHelper.registerModuleReceiver(
-                    mContext,
-                    "system.freeFormPackageReceiver",
-                    mReceiver,
-                    intentFilter,
-                    Context.RECEIVER_EXPORTED
-                )
-            }
-        })
-
-        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityStarter", lpparam.classLoader, "executeRequest", object : MethodHook() {
+        val loader = lpparam.classLoader
+        val requestClass = XposedHelpers.findClassIfExists("com.android.server.wm.ActivityStarter\$Request", loader) ?: return
+        ModuleHelper.findAndHookMethod("com.android.server.wm.ActivityStarter", loader, "executeRequest", requestClass, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (param.args.isEmpty()) return
-                val request = param.args[0]
+                val request = param.getArg(0) ?: return
                 val intent = XposedHelpers.getObjectField(request, "intent") as? Intent ?: return
+                val component = intent.component ?: return
+                val pkg = component.packageName
+                if (pkg == "com.miui.home" || pkg == "com.android.camera" || pkg == "com.android.systemui") return
+                val share = intent.action == Intent.ACTION_SEND && pkg != XposedHelpers.getObjectField(request, "callingPackage")
+                val install = pkg == "com.miui.packageinstaller" &&
+                    component.className.contains("com.miui.packageInstaller.NewPackageInstallerActivity")
+                val weChat = pkg == "com.tencent.mm" && component.className.contains(".plugin.base.stub.WXEntryActivity")
+                if (!share && !install && !weChat) return
+
+                val prefs = MainModule.mPrefs
+                if (!prefs.getBoolean("system_fw_forcein_actionsend")) return
+                val apps = prefs.getObject("system_fw_forcein_actionsend_apps", null) as? Set<*>
+                if (prefs.getBoolean("system_fw_forcein_actionsend_in_whitelist") != (apps?.contains(pkg) == true)) return
                 val safeOptions = XposedHelpers.getObjectField(request, "activityOptions")
                 if (safeOptions != null) {
-                    val ao = XposedHelpers.getObjectField(safeOptions, "mOriginalOptions") as? ActivityOptions
-                    if (ao != null && XposedHelpers.getIntField(ao, "mLaunchWindowingMode") == 5) {
-                        return
-                    }
+                    val original = XposedHelpers.getObjectField(safeOptions, "mOriginalOptions") as? ActivityOptions
+                    if (original != null && XposedHelpers.getIntField(original, "mLaunchWindowingMode") == 5) return
                 }
-                val callingPackage = XposedHelpers.getObjectField(request, "callingPackage") as? String
-                val openInFw = shouldOpenInFreeForm(intent, callingPackage)
-
-                if (openInFw) {
-                    val mService = XposedHelpers.getObjectField(param.thisObject, "mService")
-                    val mContext = XposedHelpers.getObjectField(mService, "mContext") as? Context ?: return
-                    val options = MiuiMultiWindowUtils.getActivityOptions(mContext, intent.component!!.packageName, true, false)
-                    XposedHelpers.callMethod(param.thisObject, "setActivityOptions", options.toBundle())
-                }
+                val service = XposedHelpers.getObjectField(param.thisObject, "mService")
+                val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
+                val options = MiuiMultiWindowUtils.getActivityOptions(context, pkg, true, false) ?: return
+                XposedHelpers.callMethod(param.thisObject, "setActivityOptions", options.toBundle())
             }
         })
     }
@@ -325,7 +273,7 @@ object SystemFreeformAndMultiWindowHooks {
                 val mContext = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
                 restoreFwAppsInSetting(mContext)
                 val MiuiMultiWindowAdapter = XposedHelpers.findClass("android.util.MiuiMultiWindowAdapter", lpparam.classLoader)
-                val blackList = XposedHelpers.getStaticObjectField(MiuiMultiWindowAdapter, "FREEFORM_BLACK_LIST") as? MutableList<String> ?: return
+                val blackList = XposedHelpers.getStaticObjectField(MiuiMultiWindowAdapter, "FREEFORM_BLACK_LIST") as? MutableList<*> ?: return
                 blackList.clear()
                 val freeformReceiver = object : android.content.BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {

@@ -41,7 +41,8 @@ git diff --check
 ## 设置端验证
 
 - `python tools/check_settings_coverage.py` 核对路径可达性和历史存储合同。变更搜索、分组、控件或导航时运行 `:app:testDebugUnitTest`。SDK 33 的 Robolectric 测试使用真实资源，首轮执行需要从 Maven Central 获取 Android 测试运行库。
-- `SettingsNavigationTest` 检查生成结果对应的页面与键，并在 Compose 中执行搜索、跳转和返回。应用分组、分身旧值、黑白名单、隐私和应用锁参数顺序由选择器测试覆盖。真实 ROM 的权限弹窗、系统服务回读、旋转与动画观感需单独验收。
+- `SettingsNavigationTest` 检查生成结果对应的页面与键，并在 Compose 中执行搜索、跳转和返回。选择器测试覆盖名称与包名或类名的组合搜索、应用分组、分身旧值、黑白名单、隐私和应用锁参数顺序。真实 ROM 的权限弹窗、系统服务回读、旋转与动画观感需单独验收。
+- `OpenNotifyInFloatingWindowHookTest` 覆盖七参点击入口、代发包名、原生参数优先、嵌套点击与异常退出。实机检查快捷回复草稿、锁屏、跨用户、窗口已满和通知菜单。取消或点击非 Activity 通知后，单独从桌面启动同一应用，确认不会沿用上次点击的小窗选择。
 - 优化产物使用 `./gradlew :app:mergeReleaseComposeMapping`。该任务执行压缩并合并 Compose 映射。检查 `mapping.txt`、`configuration.txt` 和 `usage.txt`，不需要签名或组装 APK。
 
 ## 证据复用与 CI

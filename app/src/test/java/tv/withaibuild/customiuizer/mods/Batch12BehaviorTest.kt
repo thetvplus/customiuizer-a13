@@ -91,12 +91,14 @@ class Batch12BehaviorTest {
     }
 
     @Test
-    fun openAppInFreeForm_installsWhenAnyPreferenceEnabled() {
+    fun openAppInFreeForm_onlySharesNeedTheServerHook() {
         val prefs = PrefMap<String, Any>()
         prefs["system_notify_openinfw"] = true
         val server = runtime(prefs)
 
-        assertTrue("openAppInFreeForm first install (system_notify_openinfw)", FeatureDispatcher.installById("openAppInFreeForm", server))
+        assertFalse("notification clicks stay in SystemUI", FeatureDispatcher.installById("openAppInFreeForm", server))
+        prefs["system_fw_forcein_actionsend"] = true
+        assertTrue("openAppInFreeForm first install", FeatureDispatcher.installById("openAppInFreeForm", server))
         assertTrue("openAppInFreeForm second install is AlreadyInstalled", FeatureDispatcher.installById("openAppInFreeForm", server))
     }
 

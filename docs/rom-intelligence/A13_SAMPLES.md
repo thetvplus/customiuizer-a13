@@ -151,6 +151,14 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
 
+## 点击通知时以小窗打开
+
+- xaga 的 SystemUI 中，`NotificationEntry.mSbn` 为 `ExpandedNotification`。其 `getPackageName()` 返回 `mPkgName`，`isSubstituteNotification()` 比较此值与 `getOpPkg()`。旧实现将这两个小米成员作为系统基类的安装前提。现在沿用宿主取值，代发通知按实际应用过滤，普通通知按 PendingIntent 创建者过滤。
+- `MiuiStatusBarNotificationActivityStarter.startNotificationIntent(PendingIntent, Intent, NotificationEntry, ExpandableNotificationRow, boolean, boolean, boolean):void` 的末三项为动画、Activity 意图和悬浮通知状态。锁屏判断取自启动器的 Keyguard 控制器与跨锁屏标记。该方法同步调用 `MiuiMultiWindowUtils.getActivityOptions(Context, String)`，保留系统现有选项、快捷回复草稿、窗口限制和原有发送流程。菜单和下滑另走 `AppMiniWindowManager`。
+- 两份 services 均声明 `ActivityStarter.executeRequest(ActivityStarter$Request):int`。仅分享小窗需要该入口。移除通知点击与后续应用启动之间按包名匹配的广播和挂起状态。
+
+以上结论来自 [通知点击查询](../../tools/dexsql/notification_click_contract.sql) 与方法解码。xaga 的 SystemUI 和两份 services 通过目录校验。veux 的 SystemUI 缺少可信的完整输入，两份 framework 和 miui-framework 均未通过目录校验。对应解码只作线索，窗口策略与实际打开效果待设备验证。
+
 ## 浮动通知下滑与小窗资格
 
 - xaga `MiuiSystemUI.apk!classes2.dex` 的 `MiuiExpandableNotificationRow.updateMiniWindowBar()` 把 `AppMiniWindowManager.canNotificationSlide(String, PendingIntent)` 的结果写入行状态。该方法调用 `NotificationSettingsManager.canSlide(String)` 读取原生名单，随后校验 Activity 型 PendingIntent、分屏应用和固定模式，再交给 `MiniWindowPolicy.canSlidePackage(...)` 处理窗口冲突。A13 按包调整名单结果，移除原先对整个窗口冲突方法的统一放行。

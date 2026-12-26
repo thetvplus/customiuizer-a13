@@ -37,9 +37,7 @@ public final class SystemServerInstaller {
             FeatureDispatcher.installById("tempHideOverlayApp", serverRuntime);
         }
 
-        if (MainModule.mPrefs.getBoolean("system_notify_openinfw")
-            || MainModule.mPrefs.getBoolean("system_fw_forcein_actionsend")
-        ) {
+        if (MainModule.mPrefs.getBoolean("system_fw_forcein_actionsend")) {
             FeatureDispatcher.installById("openAppInFreeForm", serverRuntime);
         }
 

@@ -10,6 +10,8 @@ import android.view.View
 import tv.withaibuild.customiuizer.mods.utils.AnyOfRequirement
 import tv.withaibuild.customiuizer.mods.utils.Criticality
 import tv.withaibuild.customiuizer.mods.utils.HookOperation
+import tv.withaibuild.customiuizer.mods.diagnostics.DiagnosticIds
+import tv.withaibuild.customiuizer.mods.utils.HookTargetResolver
 import tv.withaibuild.customiuizer.mods.utils.HookTargetContract
 import tv.withaibuild.customiuizer.mods.utils.HookTargetSpec
 import tv.withaibuild.customiuizer.mods.utils.SingleTargetRequirement
@@ -1241,28 +1243,23 @@ object CatalogContracts {
     )
     }
 
-    val openAppInFreeForm: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-        featureId = "openAppInFreeForm",
-        requirements = listOf(
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "ActivityTaskManagerService.onSystemReady",
-                    operation = HookOperation.EXACT_METHOD,
-                    className = "com.android.server.wm.ActivityTaskManagerService",
-                    memberName = "onSystemReady",
-                    parameterTypes = emptyList()
-                )
-            ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "ActivityStarter.executeRequest",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
-                    className = "com.android.server.wm.ActivityStarter",
-                    memberName = "executeRequest"
+    fun openAppInFreeForm(resolver: HookTargetResolver): HookTargetContract? {
+        val request = resolver.resolveClass("com.android.server.wm.ActivityStarter\$Request", DiagnosticIds.OPEN_APP_IN_FREE_FORM)
+            ?: return null
+        return HookTargetContract(
+            featureId = "openAppInFreeForm",
+            requirements = listOf(
+                SingleTargetRequirement(
+                    target = HookTargetSpec(
+                        id = "ActivityStarter.executeRequest",
+                        operation = HookOperation.EXACT_METHOD,
+                        className = "com.android.server.wm.ActivityStarter",
+                        memberName = "executeRequest",
+                        parameterTypes = listOf(request)
+                    )
                 )
             )
         )
-    )
     }
 
     val selectiveToasts: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(

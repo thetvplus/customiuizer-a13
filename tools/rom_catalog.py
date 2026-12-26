@@ -17,6 +17,7 @@ from tools.rom_inventory import sha256
 SCOPES = {
     "framework": ("system/system/framework/framework.jar",),
     "services": ("system/system/framework/services.jar",),
+    "miui-framework": ("system_ext/framework/miui-framework.jar",),
     "miui-services": ("system_ext/framework/miui-services.jar",),
     "systemui": ("system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk",),
     "plugin": ("product/app/MIUISystemUIPlugin/MIUISystemUIPlugin.apk",),
@@ -29,7 +30,7 @@ SCOPES = {
 SQL = Path(__file__).with_name("dexsql")
 QUERIES = (
     "definition_sources", "bootstrap_contract", "telephony_contract", "telephony_callers",
-    "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
+    "notification_click_contract", "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
     "duo_statusbar_contract", "ios_volume_style_contract", "launcher_appearance_contract",
 )
 

@@ -32,12 +32,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tv.withaibuild.customiuizer.settings.DismissKeyboardOnDrag
 import tv.withaibuild.customiuizer.settings.settingsView
 import tv.withaibuild.customiuizer.settings.SettingsSearchField
 import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.AppIconLoader
-import java.util.Locale
+import tv.withaibuild.customiuizer.utils.searchTerms
 
 data class AppSelectionRow(val app: AppData, val summary: String = "", val selected: Boolean? = null,
     val state: String = "", val enabled: Boolean = true) {
@@ -103,7 +104,7 @@ open class SubFragmentWithSearch : SubFragment() {
         SelectionDialog()
         val source = appRows
         val search = query
-        val filter = remember(search) { search.trim().lowercase(Locale.ROOT) }
+        val filter = remember(search) { searchTerms(search) }
         val type = appType
         val rows = if (source.isEmpty() || filter.isEmpty() && type == AppTypeFilter.ALL) source else {
             // A selection refresh keeps the current list and scroll anchor. A new query clears its old results.
@@ -116,6 +117,7 @@ open class SubFragmentWithSearch : SubFragment() {
             filtered
         }
         val listState = rememberLazyListState()
+        DismissKeyboardOnDrag(listState)
         Column(Modifier.fillMaxSize()) {
             SettingsSearchField(search, { query = it; listState.requestScrollToItem(0) },
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("selector.search"))
@@ -186,15 +188,14 @@ private fun AppSelectionIcon(app: AppData) {
 }
 
 internal fun filterAppSelectionRows(
-    source: List<AppSelectionRow>, filter: String, activities: Boolean, type: AppTypeFilter = AppTypeFilter.ALL
+    source: List<AppSelectionRow>, terms: List<String>, activities: Boolean, type: AppTypeFilter = AppTypeFilter.ALL
 ): List<AppSelectionRow> {
-    if (filter.isEmpty() && type == AppTypeFilter.ALL) return source
+    if (terms.isEmpty() && type == AppTypeFilter.ALL) return source
     return source.filter { row ->
         val app = row.app
-        val reset = app.pkgName.isEmpty() && app.actName.isEmpty()
-        val matchesType = type == AppTypeFilter.ALL || app.isSystemApp == (type == AppTypeFilter.SYSTEM)
-        reset || matchesType && (filter.isEmpty() || app.labelLower.contains(filter) ||
-            (activities && app.actName.contains(filter, ignoreCase = true)) ||
-            (!activities && app.pkgName.contains(filter, ignoreCase = true)))
+        if (app.pkgName.isEmpty() && app.actName.isEmpty()) return@filter true
+        if (type != AppTypeFilter.ALL && app.isSystemApp != (type == AppTypeFilter.SYSTEM)) return@filter false
+        val identifier = if (activities) app.actName else app.pkgName
+        terms.all { it in app.searchLabel || identifier.contains(it, ignoreCase = true) }
     }
 }

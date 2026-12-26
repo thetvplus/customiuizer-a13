@@ -88,6 +88,29 @@ class TestContractParsing(unittest.TestCase):
 
 
 class TestProductionParsing(unittest.TestCase):
+    def test_host_parameter_is_compared_by_class_not_local_variable(self) -> None:
+        source = r'''
+fun install(loader: ClassLoader) {
+    val param = XposedHelpers.findClassIfExists("com.example.Starter\$Request", loader) ?: return
+    ModuleHelper.findAndHookMethod("com.example.Starter", loader, "execute", param, callback)
+}
+'''
+        contract = r'''
+fun share(resolver: HookTargetResolver): HookTargetContract? {
+    val request = resolver.resolveClass("com.example.Starter\$Request", id) ?: return null
+    return HookTargetContract(featureId = "share", requirements = listOf(
+        SingleTargetRequirement(target = HookTargetSpec(id = "execute", operation = HookOperation.EXACT_METHOD,
+            className = "com.example.Starter", memberName = "execute", parameterTypes = listOf(request)))))
+}
+'''
+        batch = {"share": ("Share.kt", "install")}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "Share.kt").write_text(source, encoding="utf-8")
+            self.assertEqual([], parity.check_batch(batch, contract, root))
+            errors = parity.check_batch(batch, contract.replace("$Request", "$Other"), root)
+            self.assertTrue(any(e.startswith("PARAMETER_TYPES_MISMATCH:") for e in errors), errors)
+
     def test_parses_hook_all_methods_with_class_variable(self) -> None:
         source = '''
 object SystemSecurityAndSystemHooks {

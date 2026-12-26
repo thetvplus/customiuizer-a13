@@ -9,9 +9,11 @@ class ExpandedNotification(
 ) : StatusBarNotification() {
     private var shownAfterUnlock = false
 
+    private val mPkgName = packageName
+    override fun getPackageName() = mPkgName
+
     init {
-        mPackageName = packageName
-        mPkgName = packageName
+        opPkg = packageName
         mAppUid = uid
     }
 

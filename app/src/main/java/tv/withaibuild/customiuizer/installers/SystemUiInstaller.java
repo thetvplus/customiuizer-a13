@@ -320,11 +320,6 @@ public final class SystemUiInstaller {
             if (MainModule.mPrefs.getBoolean("system_notify_openinfw")) SystemUINotificationHooks.OpenNotifyInFloatingWindowHook(lpparam);
             if (MainModule.mPrefs.getBoolean("system_fw_noblacklist")) SystemFreeformAndMultiWindowHooks.DisableSideBarSuggestionHook(lpparam);
 
-            if (MainModule.mPrefs.getBoolean("system_notify_openinfw")
-                || MainModule.mPrefs.getBoolean("system_notifrowmenu")
-            ) {
-                SystemUINotificationHooks.FixOpenNotifyInFreeFormHook(lpparam);
-            }
             if (MainModule.mPrefs.getBoolean("system_nosafevolume")) {
                 SystemUIControlCenterHooks.HideSafeVolumeDlgHook(lpparam);
             }
@@ -438,7 +433,6 @@ public final class SystemUiInstaller {
         if (prefs.getStringAsInt("system_colorizenotifs", 1) > 1) return true;
         if (prefs.getBoolean("system_notify_openinfw")) return true;
         if (prefs.getBoolean("system_fw_noblacklist")) return true;
-        if (prefs.getBoolean("system_notify_openinfw") || prefs.getBoolean("system_notifrowmenu") || prefs.getBoolean("system_betterpopups_allowfloat")) return true;
         if (prefs.getBoolean("system_nosafevolume")) return true;
         if (prefs.getBoolean("system_lockscreen_hidezenmode")) return true;
         if (prefs.getBoolean("system_nopassword")) return true;

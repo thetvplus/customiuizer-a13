@@ -52,7 +52,7 @@ class ShortcutSelector : SubFragmentWithSearch() {
                 val info = match.activityInfo
                 val app = AppData(match.loadLabel(pm).toString(), info.packageName, info.name, info.enabled, false)
                 AppSelectionRow(app, info.packageName)
-            }.distinctBy { it.id }.sortedBy { it.app.labelLower }
+            }.distinctBy { it.id }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.app.label })
         }
         selection.restore(requireContext())
         selection.ready.observe(viewLifecycleOwner) { result ->
