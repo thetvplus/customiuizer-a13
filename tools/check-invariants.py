@@ -383,7 +383,7 @@ def check_installer_oom_boundary(path: Path, text: str) -> list[Finding]:
     """
     path_posix = path.as_posix()
     in_installer = "/customiuizer/installers/" in path_posix
-    in_bootstrap = "/utils/PreferenceBootstrap.java" in path_posix
+    in_bootstrap = path_posix.endswith(("/utils/PreferenceBootstrap.kt", "/utils/PreferenceBootstrap.java"))
     if not (in_installer or in_bootstrap):
         return []
     findings = []
