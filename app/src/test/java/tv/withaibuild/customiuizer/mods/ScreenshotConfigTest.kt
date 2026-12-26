@@ -62,8 +62,8 @@ class ScreenshotConfigTest {
         val image = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val other = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val output = OutputStream.nullOutputStream()
-        fun compress(target: Bitmap): Any? {
-            val call = FakeChain(null, target, listOf(CompressFormat.JPEG, 100, output), true, null)
+        fun compress(target: Bitmap, format: CompressFormat = CompressFormat.WEBP_LOSSY, stream: OutputStream = output): Any? {
+            val call = FakeChain(null, target, listOf(format, 100, stream), true, null)
             assertEquals(true, ScreenshotConfig.Compress.intercept(call))
             return call.proceedArgs?.get(1)
         }
@@ -74,12 +74,25 @@ class ScreenshotConfigTest {
             override fun proceed(): Any {
                 assertEquals(CompressFormat.WEBP_LOSSY, proceedArgs[4])
                 assertNull(compress(other))
+                assertNull(compress(image, CompressFormat.JPEG))
+                assertNull(compress(image, stream = OutputStream.nullOutputStream()))
                 assertEquals(72, compress(image))
                 throw failure
             }
         }
         assertSame(failure, assertThrows(IOException::class.java) { ScreenshotConfig.Save.intercept(save) })
         assertNull(compress(image))
+
+        prefs.replaceSnapshot(mapOf("pref_key_system_screenshot" to true, "pref_key_system_screenshot_quality" to 85))
+        val jpeg = object : FakeChain(null, null, save.args, true, null) {
+            override fun proceed(): Any {
+                val wrapped = java.io.BufferedOutputStream(output)
+                assertEquals(85, compress(image, CompressFormat.JPEG, wrapped))
+                assertNull(compress(image, CompressFormat.JPEG, java.io.ByteArrayOutputStream()))
+                return true
+            }
+        }
+        assertEquals(true, ScreenshotConfig.Save.intercept(jpeg))
         prefs.replaceSnapshot(emptyMap())
         val disabled = FakeChain(null, null, save.args, true, null)
         assertEquals(true, ScreenshotConfig.Save.intercept(disabled))

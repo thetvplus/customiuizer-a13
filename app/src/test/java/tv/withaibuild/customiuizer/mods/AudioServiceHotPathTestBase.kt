@@ -1,7 +1,5 @@
 package tv.withaibuild.customiuizer.mods
 
-import android.media.AudioSystem
-import android.provider.Settings
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 import org.junit.After
@@ -33,7 +31,7 @@ abstract class AudioServiceHotPathTestBase {
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
-        childClassLoader = ChildFirstClassLoader.forTest(this.javaClass.classLoader!!)
+        childClassLoader = ChildFirstClassLoader(javaClass.classLoader!!)
         resetAudioServiceMaxStreamVolume()
         setSettingsOverride(MISSING_SETTINGS_VALUE)
         setThrowOnGetIntForUser(null)

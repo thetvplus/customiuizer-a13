@@ -39,8 +39,7 @@ class FeatureDispatcherRegressionTest {
     }
 
     private fun systemuiRuntime(prefs: PrefMap<String, Any>): FeatureRuntime {
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = this.javaClass.classLoader!!
         val lpparam = newPackageReadyParam("com.android.systemui", classLoader)
         return FeatureDispatcher.createRuntime("com.android.systemui", lpparam, classLoader, prefs)

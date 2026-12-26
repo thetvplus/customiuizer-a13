@@ -1,11 +1,17 @@
 package tv.withaibuild.customiuizer.utils
 
 import android.content.SharedPreferences
+import android.util.SparseArray
+import android.util.SparseIntArray
 import io.github.libxposed.api.XposedInterface
+import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
+import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A no-op [XposedInterface] suitable for unit tests.
@@ -49,6 +55,20 @@ object FakeXposedInterface {
     @JvmField
     var remotePreferences: SharedPreferences? = null
 
+    // Only routing tests touch the process-wide resource hooks. Keep other fixtures independent.
+    fun resetResourceHooks() {
+        val hooks = MainModule.getResHooks()
+        fun field(name: String) = ResourceHooks::class.java.getDeclaredField(name).apply { isAccessible = true }.get(hooks)
+        // InstallState is private. Use the enum type already held by this instance.
+        @Suppress("UNCHECKED_CAST")
+        val state = field("installState") as AtomicReference<Enum<*>>
+        state.set(state.get().javaClass.enumConstants!!.single { it.name == "UNINSTALLED" })
+        (field("installedMask") as AtomicInteger).set(0)
+        (field("fakes") as SparseIntArray).clear()
+        (field("unresolved") as MutableMap<*, *>).clear()
+        ((field("active") as AtomicReference<*>).get() as SparseArray<*>).clear()
+    }
+
     @JvmStatic
     fun reset() {
         recordedHooks.clear()
@@ -64,7 +84,7 @@ object FakeXposedInterface {
     fun findHook(declaringClassName: String, methodName: String): RecordedHook? {
         return recordedHooks.find { record ->
             val member = record.executable
-            member.declaringClass?.name == declaringClassName && member.name == methodName
+            member.declaringClass.name == declaringClassName && member.name == methodName
         }
     }
 
@@ -118,7 +138,7 @@ object FakeXposedInterface {
 
         val afterCtor = HookerClassHelper.AfterHookCallback::class.java.getDeclaredConstructor(
             HookerClassHelper.BeforeHookCallback::class.java,
-            Object::class.java,
+            Any::class.java,
             Throwable::class.java
         )
         afterCtor.isAccessible = true

@@ -301,7 +301,7 @@ object SystemLockScreenMoreHooks {
                             else if (forcedOption == 1) isTrusted = true
                             else if (MainModule.mPrefs.getStringAsInt("system_noscreenlock", 1) == 3) {
                                 if (action == WifiManager.NETWORK_STATE_CHANGED_ACTION) {
-                                    val netInfo = intent.getParcelableExtra<NetworkInfo>(WifiManager.EXTRA_NETWORK_INFO)
+                                    val netInfo = intent.getParcelableExtra(WifiManager.EXTRA_NETWORK_INFO, NetworkInfo::class.java)
                                     if (netInfo?.state != NetworkInfo.State.CONNECTED && netInfo?.state != NetworkInfo.State.DISCONNECTED)
                                         return@guarded
                                     if (netInfo.isConnected) isTrusted = isTrustedWiFi(mContext)
@@ -433,10 +433,9 @@ object SystemLockScreenMoreHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BluetoothControllerImpl", lpparam.classLoader, "updateConnected", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                if (mContext != null) {
-                    mContext.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "UnlockBTConnection"))
-                }
+                if (param.throwable != null) return
+                val context = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                context.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "UnlockBTConnection"))
             }
         })
     }

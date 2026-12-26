@@ -32,8 +32,7 @@ class StatusBarClockTweakClosedLoopTest {
     }
 
     private fun runtime(prefs: PrefMap<String, Any>): FeatureRuntime {
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = this.javaClass.classLoader!!
         val lpparam = Proxy.newProxyInstance(
             PackageReadyParam::class.java.classLoader,
@@ -160,8 +159,7 @@ class StatusBarClockTweakClosedLoopTest {
         prefs["pref_key_system_statusbar_clocktweak"] = true
 
         val classLoader = ClassLoader.getSystemClassLoader().parent
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val lpparam = Proxy.newProxyInstance(
             PackageReadyParam::class.java.classLoader,
             arrayOf(PackageReadyParam::class.java)

@@ -31,8 +31,8 @@ internal class ClassicVolumeHud(
     private val iconResource: () -> Int,
 ) : Drawable(), View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
     private val side = (155 * bar.resources.displayMetrics.density).roundToInt()
-    private val originalWidth = bar.layoutParams.width
-    private val originalHeight = bar.layoutParams.height
+    private var originalWidth = bar.layoutParams.width
+    private var originalHeight = bar.layoutParams.height
     private val barAlpha = bar.alpha
     private val iconAlpha = icon.alpha
     private val progressVisibility = progress?.visibility
@@ -62,6 +62,8 @@ internal class ClassicVolumeHud(
     fun refresh() {
         val params = bar.layoutParams
         if (params.width != side || params.height != side) {
+            if (params.width != side) originalWidth = params.width
+            if (params.height != side) originalHeight = params.height
             params.width = side
             params.height = side
             bar.layoutParams = params
@@ -97,9 +99,9 @@ internal class ClassicVolumeHud(
         if (progress?.visibility == View.GONE && progressVisibility != null) progress.visibility = progressVisibility
         if (shadow?.visibility == View.INVISIBLE && shadowVisibility != null) shadow.visibility = shadowVisibility
         val params = bar.layoutParams
-        if (params.width == side && params.height == side) {
-            params.width = originalWidth
-            params.height = originalHeight
+        if (params.width == side || params.height == side) {
+            if (params.width == side) params.width = originalWidth
+            if (params.height == side) params.height = originalHeight
             bar.layoutParams = params
         }
     }

@@ -2,11 +2,13 @@ package tv.withaibuild.customiuizer.mods
 
 import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.Region
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -17,8 +19,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import tv.withaibuild.customiuizer.mods.recents.DeckHitTest
 import tv.withaibuild.customiuizer.mods.recents.DeckViewport
 import tv.withaibuild.customiuizer.mods.recents.IosDeckGeometry
 
@@ -32,9 +36,10 @@ class NativeStyleTest {
         val icon = View(app)
         val original = bar.progressDrawable
         val thumb = bar.thumb
-        val style = SideVolumeTrack(bar, icon, false)
-        bar.progressDrawable = style
-        bar.thumb = null
+        val fill = View(app)
+        val style = SideVolumeTrack(bar, icon, false, fill)
+        style.attach()
+        assertEquals(0f, fill.alpha, 0f)
         bar.progress = 50
         val bitmap = Bitmap.createBitmap(40, 160, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -43,10 +48,31 @@ class NativeStyleTest {
         style.draw(canvas)
         assertEquals(Color.WHITE, bitmap.getPixel(20, 130))
         assertNotEquals(Color.WHITE, bitmap.getPixel(20, 30))
-        style.restore(bar)
+        icon.alpha = .6f
+        style.restore()
+        assertEquals(.6f, icon.alpha, 0f)
+        assertEquals(1f, fill.alpha, 0f)
         assertSame(original, bar.progressDrawable)
         assertSame(thumb, bar.thumb)
         assertEquals(50, bar.progress)
+    }
+
+    @Test fun onlyOneVisibleVolumeColumnCanOwnTheCollapsedStyle() {
+        val app = RuntimeEnvironment.getApplication()
+        val panel = FrameLayout(app)
+        val normal = FrameLayout(app).also { panel.addView(it) }
+        val nested = FrameLayout(app).also { panel.addView(it) }
+        val temp = FrameLayout(app).also { nested.addView(it) }
+        val rows = listOf(normal, FrameLayout(app))
+        fun selected() = IosVolumeStyle.singleColumn(rows, temp, panel) { it }
+        assertNull(selected())
+        nested.visibility = View.GONE
+        assertSame(normal, selected())
+        assertSame(normal, IosVolumeStyle.singleColumn(rows, normal, panel) { it })
+        normal.visibility = View.INVISIBLE
+        assertNull(selected())
+        nested.visibility = View.VISIBLE
+        assertSame(temp, selected())
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -93,13 +119,16 @@ class NativeStyleTest {
             hud.onPreDraw()
             hud.draw(canvas)
             assertEquals(bitmap.getPixel(15, 128), bitmap.getPixel(139, 128))
+            bar.layoutParams.width = 48
+            hud.refresh()
+            bar.layoutParams.height = 240
             icon.alpha = .65f
             host.removeView(panel)
             assertEquals(.65f, icon.alpha, .001f)
             assertEquals(7f, panel.translationX, 0f)
             assertEquals(1f, bar.alpha, 0f)
-            assertEquals(40, bar.layoutParams.width)
-            assertEquals(220, bar.layoutParams.height)
+            assertEquals(48, bar.layoutParams.width)
+            assertEquals(240, bar.layoutParams.height)
             assertEquals(View.VISIBLE, progress.visibility)
             assertEquals(View.VISIBLE, shadow.visibility)
             assertEquals(1600, bar.progress)
@@ -114,6 +143,56 @@ class NativeStyleTest {
         assertNotEquals(0, ClassicVolumeHud.glyphFor("ic_miui_volume_media_mute_collpased"))
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun deckUsesTheDrawnCardBoundsAndHonorsTheLauncherTranslationFlag() {
+        val card = View(RuntimeEnvironment.getApplication()).apply {
+            layout(30, 40, 130, 240)
+            pivotX = 20f
+            pivotY = 40f
+            scaleX = .5f
+            scaleY = .75f
+            translationX = 60.5f
+            translationY = -10f
+        }
+        val hit = DeckHitTest()
+        assertFalse(hit.contains(card, 100f, 100f, false))
+        assertTrue(hit.contains(card, 100.5f, 100f, false))
+        assertFalse(hit.contains(card, 150.5f, 100f, false))
+        assertTrue(hit.contains(card, 41f, 51f, true))
+        card.rotation = 90f
+        assertTrue(hit.contains(card, 30f, 80f, false))
+        card.scaleX = 0f
+        assertFalse(hit.contains(card, 110f, 70f, false))
+    }
+
+    @Test fun lockScreenDoubleTapUsesEventTimeAndLeavesTouchDispatchToTheHost() {
+        val app = RuntimeEnvironment.getApplication()
+        val lock = shadowOf(requireNotNull(app.getSystemService(KeyguardManager::class.java)))
+        val view = View(app)
+        val listener = SystemDisplayAndWindowHooks.SleepOnDoubleTap()
+        fun touch(time: Long, action: Int = MotionEvent.ACTION_DOWN) {
+            val event = MotionEvent.obtain(time, time, action, 20f, 30f, 0)
+            try {
+                assertFalse(listener.onTouch(view, event))
+            } finally {
+                event.recycle()
+            }
+        }
+        fun sleeps() = shadowOf(app).broadcastIntents.count { it.action?.endsWith("GoToSleep") == true }
+        lock.setKeyguardLocked(true)
+        touch(0)
+        touch(250)
+        touch(300, MotionEvent.ACTION_CANCEL)
+        touch(310)
+        assertEquals(0, sleeps())
+        touch(500)
+        assertEquals(1, sleeps())
+        lock.setKeyguardLocked(false)
+        touch(600)
+        touch(700)
+        assertEquals(1, sleeps())
+    }
+
     @Test fun deckKeepsTheHeaderOutOfLaunchBoundsAndLimitsTheVisibleTail() {
         val ratio = DeckViewport.pageScale(800f, 400f, 300f, 500f, 85)
         val model = IosDeckGeometry(800f, 300f, 2f, ratio)
@@ -122,7 +201,7 @@ class NativeStyleTest {
         model.content(rect, zoom, 40f)
         assertEquals(460f * zoom, rect.height(), .001f)
         assertTrue(500f * zoom <= 360f)
-        assertTrue(model.left(2, 2f, 0f) > model.left(3, 2f, 0f))
+        assertTrue(model.left(2, 2f, 0f, zoom) > model.left(3, 2f, 0f, model.scale(3, 2f)))
         assertTrue(model.candidate(3, 20, 2f))
         assertFalse(model.candidate(10, 20, 2f))
         assertFalse(model.candidate(1, 1, 0f))

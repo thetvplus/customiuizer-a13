@@ -1,6 +1,8 @@
 package tv.withaibuild.customiuizer.mods.recents
 
+import android.graphics.Matrix
 import android.graphics.RectF
+import android.view.View
 import kotlin.math.exp
 import kotlin.math.ln
 
@@ -16,9 +18,9 @@ internal class IosDeckGeometry(val width: Float, val baseWidth: Float, density: 
     fun scale(index: Int, currentCursor: Float): Float =
         (pageScale * (1f + .12f * (minimumDepth + .13f * (currentCursor-index)))).coerceIn(.05f,1.5f) * width/baseWidth
 
-    fun left(index: Int, cursor: Float, viewportLeft: Float): Float {
+    fun left(index: Int, cursor: Float, viewportLeft: Float, zoom: Float): Float {
         val depth = minimumDepth + .13f * (cursor-index)
-        val renderedScale = scale(index,cursor) * baseWidth/width
+        val renderedScale = zoom * baseWidth / width
         val leading = (translation + width*exp(9f*depth) - margin) / pageScale * renderedScale
         return viewportLeft + leading + (width-baseWidth)*.5f
     }
@@ -36,6 +38,20 @@ internal class IosDeckGeometry(val width: Float, val baseWidth: Float, density: 
         val x=rect.centerX(); val y=rect.centerY()
         rect.set(x+(rect.left-x)*scale,y+(rect.top+header-y)*scale,
             x+(rect.right-x)*scale,y+(rect.bottom-y)*scale)
+    }
+}
+
+/** Map a parent-space tap through the same pivot, scale and rotation the launcher draws. */
+internal class DeckHitTest {
+    private val inverse = Matrix()
+    private val point = FloatArray(2)
+
+    fun contains(card: View, x: Float, y: Float, ignoreTranslation: Boolean): Boolean {
+        if (!card.matrix.invert(inverse)) return false
+        point[0] = x - card.left + if (ignoreTranslation) card.translationX else 0f
+        point[1] = y - card.top + if (ignoreTranslation) card.translationY else 0f
+        inverse.mapPoints(point)
+        return point[0] >= 0f && point[0] < card.width && point[1] >= 0f && point[1] < card.height
     }
 }
 

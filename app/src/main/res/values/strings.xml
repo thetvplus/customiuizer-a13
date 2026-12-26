@@ -1089,6 +1089,7 @@
     <string name="wifi_scan_unavailable">Scan unavailable. Showing cached networks; try again later.</string>
     <string name="settings_keywords_recents">Recents recent apps task switcher</string>
     <string name="settings_keywords_heads_up">Heads-up banner popup</string>
+    <string name="settings_keywords_launcher" translatable="false">Launcher 启动器 啟動器</string>
     <string name="settings_keywords_dock">Dock bottom bar</string>
     <string name="settings_keywords_indicator">Home Indicator gesture bar</string>
     <string name="settings_keywords_keyboard">IME Gboard keyboard padding</string>
@@ -1217,7 +1218,7 @@
     <string name="ios_volume_classic">Central HUD (iOS 12)</string>
     <string name="ios_volume_classic_offset_title">Vertical offset</string>
     <string name="ios_volume_classic_offset_summary">0 centers the HUD. Negative values move it up, positive values move it down. Restart System UI to apply.</string>
-    <string name="settings_keywords_ios_volume" translatable="false">iOS 12 iOS 18 iOS12 iOS18 HUD</string>
+    <string name="settings_keywords_ios_volume" translatable="false">iOS12 iOS18 HUD</string>
     <string name="settings_home_grid">Home screen grid</string>
     <string name="settings_page_indicator">Page indicator</string>
 </resources>

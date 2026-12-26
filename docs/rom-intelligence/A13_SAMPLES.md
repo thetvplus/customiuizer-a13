@@ -23,8 +23,8 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 | [SystemUI](../../tools/dexsql/duo_statusbar_contract.sql) | `classes2.dex` 中 `BluetoothControllerImpl.onActiveDeviceChanged(CachedBluetoothDevice, int)` 调用 `updateActive()` 写入 `mIsActive`。`updateConnected()` 写入连接状态并调用 `updateAudioProfile()`。有线耳机由 `MiuiPhoneStatusBarPolicy.updateHeadsetPlug(Intent)` 独立更新。 |
 | [状态栏手势](../../tools/dexsql/maintenance_targets.sql) | `CentralSurfacesImpl.onTouchEvent` 和插件 `handleMotionEvent` 分别管理触摸。`ToggleSeekBar.onTouchEvent` 会自行启用滑杆，禁止触摸时需拦截输入。`classes.dex` 中 `MiuiBrightnessController.setBrightness(F)` 只预览，`lambda$onChanged$0` 从同一 `mDisplayId` 读取亮度，松手时调用 `DisplayManager.setBrightness(IF)` 或传 `NaN` 清除预览。[上游手势](https://github.com/MonwF/customiuizer/blob/421c16a0a6f2df759fb8078cfcb1dee456cbbe46/app/src/main/java/name/monwf/customiuizer/mods/SystemUI.java#L2914-L2949)同样在松手时提交。 |
 | [音量插件](../../tools/dexsql/ios_volume_style_contract.sql) | `PluginManagerImpl.onReceive` 调用 `PluginInstance.clearClassLoader(String)`。`Factory.getClassLoader(ApplicationInfo, ClassLoader)` 返回的插件加载器可替换。`MiuiVolumeDialogImpl.updateColumnH(VolumeColumn)` 更新滑杆和展开态。 |
-| [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表，`TaskStackView.isTouchPointInView` 处理忽略项和位移。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
-| [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法调用 `Bitmap.compress`，质量为 100。以位图身份和同步保存范围限定修改。 |
+| [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表。`findViewAtPoint` 遍历 `getStackTasks()`，`getChildViewForTask` 按对象身份查找 `getTaskViews()` 中的卡片。`isIgnoredTask` 与原生命中判断使用同一忽略集合。`setTouchEnabled(false)` 移除点击监听。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
+| [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法以质量 100 调用 `Bitmap.compress`。JPEG 写入前包装输出流，其他格式使用传入的流或按 URI 打开。质量覆盖限定在同次保存的位图与格式，WebP 传入流时还要匹配流对象。 |
 
 ## 修复依据
 
@@ -92,7 +92,7 @@ A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V
 
 xaga 宿主 `MiuiSystemUI.apk!classes.dex` 中，`PluginInstance$Factory.create` 调用 `getClassLoader(ApplicationInfo, ClassLoader):ClassLoader`。该入口可返回 null，也可从按包名的缓存返回 loader。模块在成功返回后绑定 `miui.systemui.plugin` 的实际 loader，空结果和异常可等待下一次宿主加载。各消费者保留进程内一次安装语义。
 
-xaga 的音量列由 `VolumeBlurFrameLayout` 承载。原生滑杆和图标是直接子视图。显示、更新音量列、切换临时列和展开分别走 `showVolumeDialogH(I)V`、`updateColumnH(VolumeColumn)V`、`updateTempColumnH(ZZ)V` 和 `updateExpandedH(ZZZ)V`。收起时 `MiuiVolumeDialogView.onComputeInternalInsets` 在部分方向用未平移的左、上坐标设置可触摸区域。中央音量框据此同步窗口坐标，展开时交还宿主。veux 的局部解码还可见独立的 `progressViewBg`，该包未通过完整性和签名核验，只作兼容线索。复查用[音量查询](../../tools/dexsql/ios_volume_style_contract.sql)，触摸与动画仍需实机验收。
+xaga 的音量列由 `VolumeBlurFrameLayout` 承载。原生滑杆和图标是直接子视图。两种样式都检查常规列和临时列的父容器，只有单列可见时才接管。`updateColumnH` 重新设置滑杆背景，`updateTempColumnH` 切换临时列容器。显示、更新音量列、切换临时列和展开分别走 `showVolumeDialogH(I)V`、`updateColumnH(VolumeColumn)V`、`updateTempColumnH(ZZ)V` 和 `updateExpandedH(ZZZ)V`。收起时 `MiuiVolumeDialogView.onComputeInternalInsets` 在部分方向用未平移的左、上坐标设置可触摸区域。中央音量框据此同步窗口坐标，展开时交还宿主。veux 的局部解码还可见独立的 `progressViewBg`，该包未通过完整性和签名核验，只作兼容线索。复查用[音量查询](../../tools/dexsql/ios_volume_style_contract.sql)，触摸与动画仍需实机验收。
 
 两个样本的 `product/app/MIUISystemUIPlugin/MIUISystemUIPlugin.apk!classes.dex` 都显示 `MiuiVolumeDialogImpl.rescheduleTimeoutH()V` 调用 `computeTimeoutH()I`。原生折叠 2000ms、展开 5000ms、鼠标悬停 16000ms 都使用无障碍 controls 标志，安全音量提示的 5000ms 使用 controls 和 text。自定义时长依旧以原有偏好值为毫秒数，优先使用原生无障碍推荐值。未配置、悬停或必要成员缺失时交给插件原方法。
 

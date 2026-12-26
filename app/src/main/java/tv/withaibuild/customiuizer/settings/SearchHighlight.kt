@@ -7,27 +7,28 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import tv.withaibuild.customiuizer.utils.normalizeSearchText
 
-/** Visible search results only; retain display offsets when search normalization removes dashes. */
+/** Most matches use the original indices. Lowercase İ can expand even if a dash cancels the change in length. */
 internal fun highlightSearchText(text: String, terms: List<String>, color: Color): AnnotatedString {
     val normalized = normalizeSearchText(text)
-    val ranges = ArrayList<IntRange>()
-    for (term in terms) {
-        if (term.isEmpty()) continue
-        var start = normalized.indexOf(term)
-        while (start >= 0) {
-            ranges.add(start until start + term.length)
-            start = normalized.indexOf(term, start + 1)
+    val offsets = if (text.length == normalized.length && 'İ' !in text) null else {
+        var cursor = 0
+        IntArray(normalized.length).also { map ->
+            text.forEachIndexed { index, char ->
+                repeat(normalizeSearchText(char.toString()).length) { map[cursor++] = index }
+            }
         }
-    }
-    if (ranges.isEmpty()) return AnnotatedString(text)
-    val offsets = IntArray(normalized.length)
-    var cursor = 0
-    text.forEachIndexed { index, char ->
-        repeat(normalizeSearchText(char.toString()).length) { offsets[cursor++] = index }
     }
     val style = SpanStyle(color = color, fontWeight = FontWeight.SemiBold)
     return buildAnnotatedString {
         append(text)
-        for (range in ranges) addStyle(style, offsets[range.first], offsets[range.last] + 1)
+        for (term in terms) {
+            if (term.isEmpty()) continue
+            var start = normalized.indexOf(term)
+            while (start >= 0) {
+                val last = start + term.length - 1
+                addStyle(style, offsets?.get(start) ?: start, (offsets?.get(last) ?: last) + 1)
+                start = normalized.indexOf(term, start + 1)
+            }
+        }
     }
 }

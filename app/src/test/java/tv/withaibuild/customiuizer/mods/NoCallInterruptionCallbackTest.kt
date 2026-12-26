@@ -91,7 +91,7 @@ class NoCallInterruptionCallbackTest {
         val before = fakeBeforeCallback(args)
         val constructor = HookerClassHelper.AfterHookCallback::class.java.getDeclaredConstructor(
             HookerClassHelper.BeforeHookCallback::class.java,
-            Object::class.java,
+            Any::class.java,
             Throwable::class.java
         )
         constructor.isAccessible = true

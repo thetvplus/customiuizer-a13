@@ -44,7 +44,13 @@ WHERE c.callee IN (
  'Lcom/android/systemui/shared/plugins/PluginInstance;->clearClassLoader(Ljava/lang/String;)Z',
  'Lcom/android/systemui/shared/plugins/PluginInstance$Factory;->getClassLoader(Landroid/content/pm/ApplicationInfo;Ljava/lang/ClassLoader;)Ljava/lang/ClassLoader;',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnH(Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateTempColumnH(ZZ)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateExpandedH(ZZZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnsSizeH(Landroid/view/View;)V')
+   OR (c.method IN (
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnH(Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateTempColumnH(ZZ)V')
+       AND c.callee_name IN ('setVisOrGone', 'setBackgroundResource', 'updateVolumeColumnH', 'updateTempColumnW'))
    OR (c.method = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogView;->onComputeInternalInsets(Landroid/view/ViewTreeObserver$InternalInsetsInfo;)V'
        AND c.callee_name IN ('isExpanded', 'getRotation', 'getLocationOnScreen', 'getLocationInWindow',
                              'getLeft', 'getTop', 'setTouchableInsets', 'set'))

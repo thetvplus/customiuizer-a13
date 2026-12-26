@@ -129,6 +129,7 @@ ORDER BY callee;
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE m.method_descriptor IN (
+    'Lcom/android/systemui/statusbar/phone/NotificationsQuickSettingsContainer;->onFinishInflate()V',
     'Lcom/android/systemui/statusbar/phone/CentralSurfacesImpl;->onTouchEvent(Landroid/view/MotionEvent;)V',
     'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessController;->setBrightness(F)V'
 ) ORDER BY m.method_descriptor;

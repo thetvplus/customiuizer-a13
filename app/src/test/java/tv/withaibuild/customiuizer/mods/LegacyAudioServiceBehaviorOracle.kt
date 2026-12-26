@@ -1,8 +1,6 @@
 package tv.withaibuild.customiuizer.mods
 
-import android.provider.Settings
 import android.util.SparseIntArray
-import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.PrefMap
 
@@ -30,6 +28,7 @@ object LegacyAudioServiceBehaviorOracle {
         val mStreamType = XposedHelpers.getIntField(volumeState, "mStreamType")
         if (mStreamType != 1) return false
         synchronized(volumeState.javaClass) {
+            val settings = classLoader.loadClass("android.provider.Settings\$System")
             val audioSystem = XposedHelpers.findClass("android.media.AudioSystem", classLoader)
             val deviceOutAll = XposedHelpers.getStaticObjectField(audioSystem, "DEVICE_OUT_ALL_SET") as? Set<*> ?: return false
             val deviceOutDefault = XposedHelpers.getStaticIntField(audioSystem, "DEVICE_OUT_DEFAULT")
@@ -41,7 +40,7 @@ object LegacyAudioServiceBehaviorOracle {
                 val name = XposedHelpers.callMethod(volumeState, "getSettingNameForDevice", deviceType) as? String ?: continue
                 val defaultValue = if (deviceType == deviceOutDefault) defaultStreamVolume[mStreamType] else -1
                 val index = XposedHelpers.callStaticMethod(
-                    Settings.System::class.java,
+                    settings,
                     "getIntForUser",
                     mContentResolver, name, defaultValue, -2
                 ) as? Int ?: continue

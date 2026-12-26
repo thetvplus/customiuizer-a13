@@ -1,7 +1,6 @@
 package tv.withaibuild.customiuizer
 
 import android.os.Build
-import android.util.SparseArray
 import android.util.SparseIntArray
 import com.android.systemui.SystemUIApplication
 import io.github.libxposed.api.XposedModuleInterface
@@ -18,8 +17,6 @@ import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Integration tests for MainModule -> SystemUiInstaller startup gating.
@@ -53,7 +50,7 @@ class MainModuleSystemUiRoutingTest {
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
         Build.VERSION.SDK_INT = Build.VERSION_CODES.TIRAMISU
-        resetResourceHooks()
+        FakeXposedInterface.resetResourceHooks()
         fakeSharedPreferences = FakeSharedPreferences()
         FakeXposedInterface.remotePreferences = fakeSharedPreferences
     }
@@ -65,34 +62,7 @@ class MainModuleSystemUiRoutingTest {
         MainModule.mPrefs = PrefMap()
         Build.VERSION.SDK_INT = 0
         fakeSharedPreferences.reset()
-        resetResourceHooks()
-    }
-
-    private fun resetResourceHooks() {
-        val resHooks = MainModule.getResHooks()
-        val installStateClass = Class.forName("tv.withaibuild.customiuizer.mods.utils.ResourceHooks\$InstallState")
-        val uninstallField = installStateClass.getDeclaredField("UNINSTALLED").apply { isAccessible = true }
-        ResourceHooks::class.java.getDeclaredField("installState").apply {
-            isAccessible = true
-            (get(resHooks) as AtomicReference<Any>).set(uninstallField.get(null))
-        }
-        ResourceHooks::class.java.getDeclaredField("installedMask").apply {
-            isAccessible = true
-            (get(resHooks) as AtomicInteger).set(0)
-        }
-        ResourceHooks::class.java.getDeclaredField("fakes").apply {
-            isAccessible = true
-            (get(resHooks) as SparseIntArray).clear()
-        }
-        ResourceHooks::class.java.getDeclaredField("unresolved").apply {
-            isAccessible = true
-            (get(resHooks) as ConcurrentHashMap<*, *>).clear()
-        }
-        ResourceHooks::class.java.getDeclaredField("active").apply {
-            isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            (get(resHooks) as AtomicReference<SparseArray<Any?>>).set(SparseArray())
-        }
+        FakeXposedInterface.resetResourceHooks()
     }
 
     private fun moduleLoadedParam(process: String): XposedModuleInterface.ModuleLoadedParam =
@@ -313,7 +283,7 @@ class MainModuleSystemUiRoutingTest {
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
         fakeSharedPreferences.reset()
-        resetResourceHooks()
+        FakeXposedInterface.resetResourceHooks()
         FakeXposedInterface.remotePreferences = fakeSharedPreferences
 
         // Second run: all-off. No previous watcher should leak.

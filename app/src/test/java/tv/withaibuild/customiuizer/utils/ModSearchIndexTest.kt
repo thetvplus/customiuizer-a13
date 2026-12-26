@@ -19,6 +19,13 @@ class ModSearchIndexTest {
         }
     }
 
+    @Test fun exactTitlesComeBeforePathMatchesWithoutReorderingTies() {
+        val path = ModData("path", "图标", "系统/桌面", "system", null)
+        val exact = ModData("exact", "桌面", "桌面", "launcher", null)
+        val partial = ModData("partial", "桌面布局", "桌面", "launcher", null)
+        assertEquals(listOf(exact, path, partial), listOf(path, partial, exact).matching(searchTerms("桌面")))
+    }
+
     @Test fun titleAndPathShareTermsWithoutMatchingKeysOrOtherPages() {
         val wifi = ModData("invisible_id", "Wi‑Fi", "系统/锁屏", "system", null)
         val other = ModData("wifi", "Wi-Fi", "网络/共享", "system", null)

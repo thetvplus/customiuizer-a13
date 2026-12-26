@@ -36,14 +36,17 @@ class SettingsCoverageTest(unittest.TestCase):
             <PreferenceCategory android:title="@string/unrelated" app:isPreferenceVisible="false">
                 <Preference android:key="hidden" android:title="@string/hidden" />
             </PreferenceCategory>
+            <PreferenceCategory android:title="@string/old_heading" />
+            <Preference android:key="before" android:title="@string/before" />
             <PreferenceCategory android:title="@string/one" app:searchKeywords="@string/alias">
                 <PreferenceCategory android:title="@string/heading" />
                 <Preference android:key="first" android:title="@string/first" />
             </PreferenceCategory>
             <Preference android:key="second" android:title="@string/second" />
         </PreferenceScreen>''')
-        self.assertEqual([("first", "R.string.first", ("R.string.one", "R.string.heading"), "@string/alias"),
-                          ("second", "R.string.second", (), None)], list(search_rows(group)))
+        self.assertEqual([("before", "R.string.before", ("R.string.old_heading",), ()),
+                          ("first", "R.string.first", ("R.string.one", "R.string.heading"), ("@string/alias",)),
+                          ("second", "R.string.second", (), ())], list(search_rows(group)))
 
     def test_unrouted_page_fails(self):
         root = self.fixture()

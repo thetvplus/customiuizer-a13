@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.SeekBar
 import androidx.core.graphics.withClip
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
@@ -30,152 +31,137 @@ internal object IosVolumeStyle {
         val name = "com.android.systemui.miui.volume.MiuiVolumeDialogImpl"
         val dialog = findClass(name, loader)
         val column = findClass("$name\$VolumeColumn", loader)
-        if (MainModule.mPrefs.getStringAsInt("system_volume_ios_style", 1) == 2) {
-            installClassic(loader, dialog, column)
-            return
-        }
-        val listener = findClass("$name\$VolumeSeekBarChangeListener", loader)
-        val vertical = findClass("miui.systemui.widget.VerticalSeekBar", loader)
-        val columns = findField(dialog, "mColumns")
-        val expanded = findField(dialog, "mExpanded")
-        val slider = findField(column, "slider")
-        val view = findField(column, "view")
-        val icon = findField(column, "icon")
-        val progress = findFieldIfExists(column, "progressViewBg")
-        val compact = MainModule.mPrefs.getBoolean("system_volume_ios_compact")
-        fun tracking(active: Boolean) = object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                val bar = callback.getArg(0) as? SeekBar ?: return
-                (bar.progressDrawable as? SideVolumeTrack)?.tracking(active)
-            }
-        }
-        val update = object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                val owner = callback.getThisObject()
-                val wide = expanded.getBoolean(owner)
-                val rows = columns.get(owner) as List<*>
-                for (i in rows.indices) {
-                    val row = rows[i] ?: continue
-                    val bar = slider.get(row) as? SeekBar ?: continue
-                    if (!vertical.isInstance(bar)) continue
-                    val current = bar.progressDrawable as? SideVolumeTrack
-                    val container = view.get(row) as View
-                    if (wide || container.visibility != View.VISIBLE) {
-                        current?.restore(bar)
-                    } else {
-                        // updateColumnH has just restored the MIUI background, including on expansion.
-                        if (current != null) {
-                            current.clearBackground(bar)
-                        } else {
-                            val track = SideVolumeTrack(bar, icon.get(row) as View, compact, progress?.get(row) as? View)
-                            track.clearBackground(bar)
-                            bar.progressDrawable = track
-                            bar.thumb = null
-                            bar.addOnAttachStateChangeListener(track)
-                            if (bar.isAttachedToWindow) track.onViewAttachedToWindow(bar)
-                        }
-                    }
-                }
-            }
-        }
-        installHookGroup(listOf(
-            findMethodExact(listener, "onStartTrackingTouch", SeekBar::class.java) to tracking(true),
-            findMethodExact(listener, "onStopTrackingTouch", SeekBar::class.java) to tracking(false),
-            findMethodExact(dialog, "updateColumnH", column) to update,
-            findMethodExact(dialog, "showVolumeDialogH", Integer.TYPE) to update,
-        ))
-    }
-
-    private fun installClassic(loader: ClassLoader, dialog: Class<*>, column: Class<*>) {
         val root = findField(dialog, "mDialogView")
-        val shadow = findField(dialog, "mShadowView")
-        val more = findField(root.type, "mExpandButton")
         val columns = findField(dialog, "mColumns")
         val temp = findField(dialog, "mTempColumn")
         val showing = findField(dialog, "mShowing")
         val expanded = findField(dialog, "mExpanded")
         val view = findField(column, "view")
         val slider = findField(column, "slider")
-        val progress = findFieldIfExists(column, "progressViewBg")
         val icon = findField(column, "icon")
-        val resource = findField(column, "cachedIconRes")
-        val headset = findFieldIfExists(dialog, "mIsHeadset")
-        val stream = findField(column, "ss")
-        val bluetooth = findFieldIfExists(stream.type, "routedToBluetooth")
-        val remote = findFieldIfExists(stream.type, "dynamic")
-        val info = findClass("android.view.ViewTreeObserver\$InternalInsetsInfo", loader)
-        val region = findField(info, "touchableRegion")
-        val offset = MainModule.mPrefs.getInt("system_volume_ios_classic_offset", 100).coerceIn(0, 200) - 100
+        val progress = findFieldIfExists(column, "progressViewBg")
+        val hooks = mutableListOf<Pair<Method, MethodHook>>()
+        val classic = MainModule.mPrefs.getStringAsInt("system_volume_ios_style", 1) == 2
+        val center = if (classic) Center(loader, dialog, column, root.type, hooks) else null
+        val vertical = if (classic) null else findClass("miui.systemui.widget.VerticalSeekBar", loader)
+        val compact = !classic && MainModule.mPrefs.getBoolean("system_volume_ios_compact")
+        var side = WeakReference<SideVolumeTrack>(null)
 
-        // The panel owns the attachment. A plugin loader must never retain its last window.
-        var active = WeakReference<ClassicVolumeHud>(null)
+        if (!classic) {
+            val listener = findClass("$name\$VolumeSeekBarChangeListener", loader)
+            fun tracking(active: Boolean) = object : MethodHook() {
+                override fun after(callback: AfterHookCallback) {
+                    if (callback.getThrowable() != null) return
+                    val bar = callback.getArg(0) as? SeekBar ?: return
+                    (bar.progressDrawable as? SideVolumeTrack)?.tracking(active)
+                }
+            }
+            hooks += findMethodExact(listener, "onStartTrackingTouch", SeekBar::class.java) to tracking(true)
+            hooks += findMethodExact(listener, "onStopTrackingTouch", SeekBar::class.java) to tracking(false)
+        }
+
         val update = object : MethodHook() {
             override fun after(callback: AfterHookCallback) {
                 if (callback.getThrowable() != null) return
                 val owner = callback.getThisObject()
-                val current = active.get()
-                if (expanded.getBoolean(owner)) {
-                    current?.close()
+                val panel = root.get(owner) as? View
+                val row = if (panel != null && showing.getBoolean(owner) && !expanded.getBoolean(owner)) {
+                    singleColumn(columns.get(owner) as List<*>, temp.get(owner), panel) { view.get(it) as? View }
+                } else null
+                val bar = row?.let { slider.get(it) as? SeekBar }
+                val container = row?.let { view.get(it) as? View }
+                val image = row?.let { icon.get(it) as? ImageView }
+                val previous = side.get()
+                if (row == null || panel == null || bar == null || container == null || image == null ||
+                    bar.parent !== container || vertical?.isInstance(bar) == false) {
+                    center?.close()
+                    previous?.restore()
                     return
                 }
-                if (!showing.getBoolean(owner)) return
-                val panel = root.get(owner) as? View ?: return
-                val rows = columns.get(owner) as List<*>
-                var selected: Any? = null
-                var container: View? = null
-                for (index in 0..rows.size) {
-                    val row = (if (index == rows.size) temp.get(owner) else rows[index]) ?: continue
-                    val candidate = view.get(row) as? View ?: continue
-                    if (candidate === container || !visibleColumn(candidate, panel)) continue
-                    if (selected != null) {
-                        current?.close()
-                        return
-                    }
-                    selected = row
-                    container = candidate
-                }
-                val bar = selected?.let { slider.get(it) as? SeekBar }
-                if (bar == null || container == null || bar.parent !== container) {
-                    current?.close()
+                val fill = progress?.get(row) as? View
+                if (center != null) {
+                    center.bind(owner, panel, row, container, bar, image, fill)
                     return
                 }
-                if (current != null && current.matches(panel, bar)) {
-                    current.refresh()
+                if (previous != null && bar.progressDrawable === previous) {
+                    previous.clearBackground()
                     return
                 }
-                current?.close()
-                val image = icon.get(selected) as? ImageView ?: return
-                val hud = ClassicVolumeHud(panel, container, bar, image, progress?.get(selected) as? View,
-                    shadow.get(owner) as? View, more.get(panel) as? View, offset) {
-                    val state = stream.get(selected)
-                    if (state == null || headset?.getBoolean(owner) == true || bluetooth?.getBoolean(state) == true ||
-                        remote?.getBoolean(state) == true) 0 else resource.getInt(selected)
-                }
-                hud.attach()
-                active = WeakReference(hud)
+                previous?.restore()
+                val track = SideVolumeTrack(bar, image, compact, fill)
+                track.attach()
+                side = WeakReference(track)
             }
         }
-        val insets = object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                val hud = active.get() ?: return
-                if (callback.getThisObject() === hud.panel) {
-                    hud.updateTouchRegion(region.get(callback.getArg(0)) as Region)
-                }
-            }
-        }
-        installHookGroup(listOf(
-            findMethodExact(root.type, "onComputeInternalInsets", info) to insets,
-            findMethodExact(dialog, "updateColumnH", column) to update,
-            findMethodExact(dialog, "updateTempColumnH", java.lang.Boolean.TYPE, java.lang.Boolean.TYPE) to update,
-            findMethodExact(dialog, "updateExpandedH", java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE) to update,
-            findMethodExact(dialog, "showVolumeDialogH", Integer.TYPE) to update,
-        ))
+        hooks += findMethodExact(dialog, "updateColumnH", column) to update
+        hooks += findMethodExact(dialog, "updateTempColumnH", java.lang.Boolean.TYPE, java.lang.Boolean.TYPE) to update
+        hooks += findMethodExact(dialog, "updateExpandedH", java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE) to update
+        hooks += findMethodExact(dialog, "showVolumeDialogH", Integer.TYPE) to update
+        installHookGroup(hooks)
     }
 
-    private fun visibleColumn(view: View, panel: View): Boolean {
+    // The temporary slot may alias a regular column. Never style an ambiguous or detached layout.
+    internal inline fun <T : Any> singleColumn(rows: List<T?>, temp: T?, panel: View, view: (T) -> View?): T? {
+        var selected: T? = null
+        var container: View? = null
+        for (index in 0..rows.size) {
+            val row = (if (index == rows.size) temp else rows[index]) ?: continue
+            val candidate = view(row) ?: continue
+            if (candidate === container || !visibleColumn(candidate, panel)) continue
+            if (selected != null) return null
+            selected = row
+            container = candidate
+        }
+        return selected
+    }
+
+    private class Center(loader: ClassLoader, dialog: Class<*>, column: Class<*>, root: Class<*>,
+        hooks: MutableList<Pair<Method, MethodHook>>) {
+        private val shadow = findField(dialog, "mShadowView")
+        private val more = findField(root, "mExpandButton")
+        private val resource = findField(column, "cachedIconRes")
+        private val headset = findFieldIfExists(dialog, "mIsHeadset")
+        private val stream = findField(column, "ss")
+        private val bluetooth = findFieldIfExists(stream.type, "routedToBluetooth")
+        private val remote = findFieldIfExists(stream.type, "dynamic")
+        private val offset = MainModule.mPrefs.getInt("system_volume_ios_classic_offset", 100).coerceIn(0, 200) - 100
+        private var active = WeakReference<ClassicVolumeHud>(null)
+
+        init {
+            val info = findClass("android.view.ViewTreeObserver\$InternalInsetsInfo", loader)
+            val region = findField(info, "touchableRegion")
+            hooks += findMethodExact(root, "onComputeInternalInsets", info) to object : MethodHook() {
+                override fun after(callback: AfterHookCallback) {
+                    if (callback.getThrowable() != null) return
+                    val hud = active.get() ?: return
+                    if (callback.getThisObject() === hud.panel) {
+                        hud.updateTouchRegion(region.get(callback.getArg(0)) as Region)
+                    }
+                }
+            }
+        }
+
+        fun close() = active.get()?.close()
+
+        fun bind(owner: Any, panel: View, row: Any, container: View, bar: SeekBar, image: ImageView, fill: View?) {
+            val current = active.get()
+            if (current != null && current.matches(panel, bar)) {
+                current.refresh()
+                return
+            }
+            current?.close()
+            val hud = ClassicVolumeHud(panel, container, bar, image, fill,
+                shadow.get(owner) as? View, more.get(panel) as? View, offset) {
+                val state = stream.get(row)
+                if (state == null || headset?.getBoolean(owner) == true || bluetooth?.getBoolean(state) == true ||
+                    remote?.getBoolean(state) == true) 0 else resource.getInt(row)
+            }
+            hud.attach()
+            active = WeakReference(hud)
+        }
+    }
+
+    internal fun visibleColumn(view: View, panel: View): Boolean {
         var current = view
         while (current !== panel) {
             if (current.visibility != View.VISIBLE) return false
@@ -186,7 +172,7 @@ internal object IosVolumeStyle {
 }
 
 /** MIUI rotates the canvas by -90° before drawing a horizontal progress drawable. */
-internal class SideVolumeTrack(bar: SeekBar, private val icon: View, private val compact: Boolean,
+internal class SideVolumeTrack(private val bar: SeekBar, private val icon: View, private val compact: Boolean,
     private val progress: View? = null) : Drawable(), View.OnAttachStateChangeListener {
     private val progressAlpha = progress?.alpha
     private var background = bar.background
@@ -196,13 +182,22 @@ internal class SideVolumeTrack(bar: SeekBar, private val icon: View, private val
     private val density = bar.resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val outline = Path()
-    private val collapse = Runnable { ModuleHelper.guarded { resize(1f) } }
+    private val collapse = Runnable { ModuleHelper.guarded { if (!closed && bar.isShown) resize(1f) } }
     private var animation: ValueAnimator? = null
     private var fraction = if (compact) 1f else 0f
     private var opacity = 255
     private var dirty = true
+    private var closed = false
 
-    fun clearBackground(bar: SeekBar) {
+    fun attach() {
+        clearBackground()
+        bar.progressDrawable = this
+        bar.thumb = null
+        bar.addOnAttachStateChangeListener(this)
+        if (bar.isAttachedToWindow) onViewAttachedToWindow(bar)
+    }
+
+    fun clearBackground() {
         if (bar.background != null) {
             background = bar.background
             bar.background = null
@@ -215,16 +210,16 @@ internal class SideVolumeTrack(bar: SeekBar, private val icon: View, private val
         if (!compact) scheduleSelf(collapse, SystemClock.uptimeMillis() + 1000)
     }
 
-    override fun onViewDetachedFromWindow(v: View) {
-        restore(v as SeekBar)
-    }
+    override fun onViewDetachedFromWindow(v: View) = restore()
 
-    fun restore(bar: SeekBar) {
+    fun restore() {
+        if (closed) return
+        closed = true
         bar.removeOnAttachStateChangeListener(this)
         unscheduleSelf(collapse)
         animation?.cancel()
         if (progress != null && progress.alpha == 0f && progressAlpha != null) progress.alpha = progressAlpha
-        icon.alpha = iconAlpha
+        if (icon.alpha == iconOpacity(fraction)) icon.alpha = iconAlpha
         if (bar.background == null) bar.background = background
         if (bar.progressDrawable === this) bar.progressDrawable = original
         if (bar.thumb == null) bar.thumb = thumb
@@ -251,8 +246,11 @@ internal class SideVolumeTrack(bar: SeekBar, private val icon: View, private val
         animator.start()
     }
 
+    private fun iconOpacity(value: Float) = iconAlpha * (1f - value) * (1f - value)
+
     private fun setWidthFraction(value: Float) {
-        icon.alpha = iconAlpha * (1f - value) * (1f - value)
+        val alpha = iconOpacity(value)
+        if (icon.alpha != alpha) icon.alpha = alpha
         if (fraction == value) return
         fraction = value
         dirty = true

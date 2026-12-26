@@ -12,7 +12,7 @@ internal class ModData(
     val pageTitle: String? = null,
     keywords: String = "",
 ) {
-    private val titleSearchKey = title.lowercase(Locale.ROOT)
+    val titleSearchKey = normalizeSearchText(title)
     val searchText = normalizeSearchText(if (keywords.isEmpty()) "$title $breadcrumbs" else "$title $breadcrumbs $keywords")
     private val breadcrumbsSortKey = breadcrumbs.lowercase(Locale.ROOT)
 
@@ -30,5 +30,12 @@ internal fun List<ModData>.matching(terms: List<String>): List<ModData> {
             else -> false
         }
     }
-    return filter { mod -> terms.all { it in mod.searchText } }
+    val exact = terms.singleOrNull() ?: terms.joinToString(" ")
+    val results = ArrayList<ModData>()
+    var titles = 0
+    for (mod in this) {
+        if (mod.titleSearchKey == exact) results.add(titles++, mod)
+        else if (terms.all { it in mod.searchText }) results.add(mod)
+    }
+    return results
 }

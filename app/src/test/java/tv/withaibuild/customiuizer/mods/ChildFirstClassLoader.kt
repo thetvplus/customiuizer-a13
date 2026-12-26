@@ -1,32 +1,20 @@
 package tv.withaibuild.customiuizer.mods
 
-import java.io.File
-import java.net.URL
+import android.provider.Settings
+import com.android.server.audio.AudioService
 import java.net.URLClassLoader
 
-class ChildFirstClassLoader(urls: Array<URL>, parent: ClassLoader) : URLClassLoader(urls, parent) {
-
-    override fun loadClass(name: String?, resolve: Boolean): Class<*>? {
-        val already = findLoadedClass(name)
-        if (already != null) return already
-
-        try {
-            return findClass(name)
-        } catch (ignored: ClassNotFoundException) {
+/** Reload the two mutable fixtures per test. Share Android parameter types with the hooks. */
+class ChildFirstClassLoader(parent: ClassLoader) : URLClassLoader(arrayOf(
+    AudioService::class.java.protectionDomain!!.codeSource.location,
+    Settings::class.java.protectionDomain!!.codeSource.location,
+), parent) {
+    @Synchronized override fun loadClass(name: String, resolve: Boolean): Class<*> {
+        if (!name.startsWith("com.android.server.audio.AudioService") && !name.startsWith("android.provider.Settings")) {
+            return super.loadClass(name, resolve)
         }
-
-        return super.loadClass(name, resolve)
-    }
-
-    companion object {
-        fun forTest(parent: ClassLoader): ChildFirstClassLoader {
-            val root = File(System.getProperty("user.dir", "."))
-            val candidates = listOf(
-                File(root, "app/build/tmp/kotlin-classes/debugUnitTest"),
-                File(root, "app/build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes"),
-            )
-            val urls = candidates.filter { it.exists() }.map { it.toURI().toURL() }.toTypedArray()
-            return ChildFirstClassLoader(urls, parent)
-        }
+        val type = findLoadedClass(name) ?: findClass(name)
+        if (resolve) resolveClass(type)
+        return type
     }
 }

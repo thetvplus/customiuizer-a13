@@ -6,7 +6,9 @@
 
 - Fixed settings headers overlapping the status bar. Updated light and dark themes, menus and groups across settings. Language and restart controls now live on the home page. Removed the releases link from About.
 - Under System → Audio → iOS volume HUD, choose the iOS 12 central HUD and adjust its vertical position. The side bar remains the default. Restart System UI to apply changes.
-- Clarified launcher settings. Set Recents to Horizontal before enabling iOS Deck, then restart the launcher.
+- Search prioritizes exact titles and recognizes volume style names, previous launcher names and Deck sizing options. Arabic search accepts localized digits and optional vowel marks.
+- Clarified launcher settings. Set Recents to Horizontal before enabling iOS Deck, then restart the launcher. Taps follow each card’s scale and rotation and skip tasks removed from Recents.
+- Restore native volume controls when switching temporary columns or expanding the panel. Limit screenshot quality changes to the matching encoder. Double tap to sleep now uses touch event timestamps.
 
 ## r2612.1 — 2026-12-25
 

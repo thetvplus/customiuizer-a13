@@ -64,7 +64,7 @@ class PreferenceSchemaTest {
         for (entry in PreferenceSchema.entries) {
             val constraint = entry.constraint
             if (constraint is PreferenceConstraint.IntRange && entry.defaultValue is Int) {
-                val value = entry.defaultValue as Int
+                val value = entry.defaultValue
                 assertTrue(
                     "${entry.key}: $value not in [${constraint.min}, ${constraint.max}]",
                     value in constraint.min..constraint.max

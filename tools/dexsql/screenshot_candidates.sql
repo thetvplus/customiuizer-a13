@@ -7,8 +7,9 @@ WITH savers AS (
     JOIN method_calls c ON c.file_id = m.file_id AND c.method_idx = m.method_idx
     WHERE s.value LIKE '%saveBitmapToUri: external storage%'
       AND m.method_kind IS NOT NULL
-      AND m.descriptor GLOB '*(Landroid/content/Context;Landroid/graphics/Bitmap;Landroid/net/Uri;Ljava/io/OutputStream;Landroid/graphics/Bitmap$CompressFormat;*Z)Z'
-      AND m.param_count IN (7, 8)
+      AND m.descriptor GLOB '*(Landroid/content/Context;Landroid/graphics/Bitmap;Landroid/net/Uri;Ljava/io/OutputStream;Landroid/graphics/Bitmap$CompressFormat;L*'
+      AND ((m.param_count = 7 AND m.descriptor LIKE '%;Z)Z')
+        OR (m.param_count = 8 AND m.descriptor LIKE '%;ZZ)Z'))
       AND c.callee = 'Landroid/graphics/Bitmap;->compress(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z'
 )
 SELECT DISTINCT d.source_path, d.entry_name, s.method_idx, s.descriptor, c.file_id AS caller_file, c.method AS caller

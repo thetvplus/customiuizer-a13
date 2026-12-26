@@ -149,11 +149,8 @@ open class Intent {
 
     open fun getBundleExtra(name: String): Bundle? = mExtras[name] as? Bundle
 
-    open fun <T : Parcelable> getParcelableExtra(name: String): T? =
-        mExtras[name] as? T
-
-    open fun getStringArrayExtra(name: String): Array<String>? =
-        mExtras[name] as? Array<String>
+    open fun <T> getParcelableExtra(name: String, type: Class<T>): T? =
+        mExtras[name]?.takeIf(type::isInstance)?.let(type::cast)
 
     open fun getIntArrayExtra(name: String): IntArray? =
         mExtras[name] as? IntArray

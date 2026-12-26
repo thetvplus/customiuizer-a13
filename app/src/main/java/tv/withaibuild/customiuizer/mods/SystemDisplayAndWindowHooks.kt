@@ -1,9 +1,12 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.animation.ObjectAnimator
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Bundle
 import android.os.Handler
+import android.view.MotionEvent
+import android.view.View
 import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
 import android.view.animation.Interpolator
@@ -108,43 +111,39 @@ object SystemDisplayAndWindowHooks {
     fun DoubleTapToSleepHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.NotificationsQuickSettingsContainer", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val view = param.thisObject as? android.view.View ?: return
-                XposedHelpers.setAdditionalInstanceField(view, "currentTouchTime", 0L)
-                XposedHelpers.setAdditionalInstanceField(view, "currentTouchX", 0F)
-                XposedHelpers.setAdditionalInstanceField(view, "currentTouchY", 0F)
+                if (param.throwable == null) (param.thisObject as? View)?.setOnTouchListener(SleepOnDoubleTap())
+            }
+        })
+    }
 
-                view.setOnTouchListener { v, event ->
-                    ModuleHelper.guarded(false) {
-                        if (event.action != android.view.MotionEvent.ACTION_DOWN) return@guarded false
+    internal class SleepOnDoubleTap : View.OnTouchListener {
+        private var lastDown = -1L
+        private var x = 0f
+        private var y = 0f
 
-                        val lastTouchTime = XposedHelpers.getAdditionalInstanceField(view, "currentTouchTime") as? Long ?: 0L
-                        val lastTouchX = XposedHelpers.getAdditionalInstanceField(view, "currentTouchX") as? Float ?: 0F
-                        val lastTouchY = XposedHelpers.getAdditionalInstanceField(view, "currentTouchY") as? Float ?: 0F
-
-                        var currentTouchTime = java.lang.System.currentTimeMillis()
-                        val currentTouchX = event.x
-                        val currentTouchY = event.y
-
-                        if (currentTouchTime - lastTouchTime < 250L &&
-                            kotlin.math.abs(currentTouchX - lastTouchX) < 100F &&
-                            kotlin.math.abs(currentTouchY - lastTouchY) < 100F
-                        ) {
-                            val keyguardMgr = v.context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-                            if (keyguardMgr?.isKeyguardLocked == true) {
-                                GlobalActions.commonSendAction(v.context, "GoToSleep")
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> lastDown = -1L
+                MotionEvent.ACTION_DOWN -> {
+                    val now = event.eventTime
+                    if (lastDown >= 0L && now - lastDown in 0L until 250L &&
+                        kotlin.math.abs(event.x - x) < 100f && kotlin.math.abs(event.y - y) < 100f) {
+                        lastDown = -1L
+                        ModuleHelper.guarded {
+                            val context = view.context
+                            if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+                                GlobalActions.commonSendAction(context, "GoToSleep")
                             }
-                            currentTouchTime = 0L
                         }
-
-                        XposedHelpers.setAdditionalInstanceField(view, "currentTouchTime", currentTouchTime)
-                        XposedHelpers.setAdditionalInstanceField(view, "currentTouchX", currentTouchX)
-                        XposedHelpers.setAdditionalInstanceField(view, "currentTouchY", currentTouchY)
-
-                        false
+                    } else {
+                        lastDown = now
+                        x = event.x
+                        y = event.y
                     }
                 }
             }
-        })
+            return false
+        }
     }
 
     @JvmStatic

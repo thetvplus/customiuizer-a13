@@ -885,6 +885,7 @@
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_recents_ios18_deck_size_auto"
 			android:title="@string/system_deck_size_auto_title"
+			miuizer:searchKeywords="@string/system_recents_ios18_deck_title"
 			android:summary="@string/system_deck_size_auto_summ"
 			android:defaultValue="true"
 			android:disableDependentsState="true"
@@ -893,6 +894,7 @@
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_system_recents_ios18_deck_size"
 			android:title="@string/system_deck_size_title"
+			miuizer:searchKeywords="@string/system_recents_ios18_deck_title"
 			android:summary="@string/system_deck_size_summ"
 			android:defaultValue="75"
 			miuizer:minValue="55"

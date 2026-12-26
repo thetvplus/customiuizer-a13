@@ -109,7 +109,7 @@ class SettingsNavigationTest {
             val style = key + "_style"
             val prefs = AppHelper.getSharedPrefs(activity)
             val index = searchIndex(activity::getString)
-            for (term in listOf("iOS 12", "iOS18")) {
+            for (term in listOf("iOS 12", "iOS18", "Central HUD", "Side bar")) {
                 assertTrue(term, index.matching(searchTerms(term)).any { it.key == style })
             }
             compose.onNodeWithTag("search.expand").performClick()
@@ -307,6 +307,20 @@ class SettingsNavigationTest {
             pref.callChangeListener("")
             assertFalse(prefs.contains(key))
         }
+    }
+
+    @Test fun localizedOptionLabelsLeadToTheSettingAndKeepItsAliases() {
+        val activity = org.robolectric.RuntimeEnvironment.getApplication()
+        fun check(locale: String, target: String, vararg terms: String) {
+            val config = android.content.res.Configuration(activity.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(locale))
+            val index = searchIndex(activity.createConfigurationContext(config)::getString)
+            for (query in terms) assertEquals(query, target, index.matching(searchTerms(query)).single().key)
+        }
+        check("zh-CN", "pref_key_system_volume_ios_style", "中央音量框", "侧边音量条")
+        check("zh-CN", "pref_key_launcher_mods", "启动器", "POCO")
+        check("zh-CN", "pref_key_system_recents_ios18_deck_size_auto", "Deck 自动")
+        check("ar", "pref_key_system_volume_ios_style", "لوحة الصَّوت في الوسط", "iOS ١٢", "iOS۱۸")
     }
 
     @Test fun everySearchTargetIsPresentInTheDestinationScreen() {

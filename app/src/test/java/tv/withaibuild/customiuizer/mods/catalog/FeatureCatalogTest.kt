@@ -53,8 +53,7 @@ class FeatureCatalogTest {
         processName: String,
         prefs: PrefMap<String, Any> = PrefMap()
     ): FeatureRuntime {
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = this.javaClass.classLoader!!
         val lpparam = when (processName) {
             "android" -> newSystemServerParam(classLoader)
@@ -340,8 +339,7 @@ class FeatureCatalogTest {
         val prefs = PrefMap<String, Any>()
         prefs["pref_key_system_autobrightness"] = true
 
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = ClassLoader.getSystemClassLoader().parent
         val lpparam = newSystemServerParam(classLoader)
         val server = FeatureDispatcher.createRuntime("android", lpparam, classLoader, prefs)
@@ -368,8 +366,7 @@ class FeatureCatalogTest {
             }
         } as SystemServerStartingParam
 
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = this.javaClass.classLoader!!
         val server = FeatureRuntime("android", throwingLpparam, classLoader, prefs)
 
@@ -396,8 +393,7 @@ class FeatureCatalogTest {
                 else -> null
             }
         } as SystemServerStartingParam
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = this.javaClass.classLoader!!
         val server = FeatureRuntime("android", throwingLpparam, classLoader, prefs)
         assertFalse(FeatureDispatcher.installById("autoBrightnessRange", server))
