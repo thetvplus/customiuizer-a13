@@ -19,7 +19,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.content.res.TypedArray
-import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Binder
@@ -43,11 +42,13 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.GridView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TableLayout
 import android.widget.TableRow
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.edit
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import miui.process.ForegroundInfo
@@ -475,142 +476,108 @@ object Various {
         ModuleHelper.findAndHookMethod("com.miui.powerkeeper.statemachine.ForceDozeController", lpparam.classLoader, "restoreWhiteListAppsIfQuitForceIdle", HookerClassHelper.DO_NOTHING)
     }
 
+    private const val SIDE_BAR_SOURCE = 9999
+
+    private class SideBarTouch(private val original: View.OnTouchListener) : View.OnTouchListener {
+        // The host listener handles the synthetic swipe. Ordinary touches fall through to View.onTouchEvent.
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(view: View, event: MotionEvent) =
+            event.source == SIDE_BAR_SOURCE && original.onTouch(view, event)
+    }
+
+    internal class SideBarReceiver(private val keepSwipe: Boolean) : BroadcastReceiver() {
+        private val action = GlobalActions.ACTION_PREFIX + "ShowSideBar"
+        private var target: WeakReference<ImageView>? = null
+
+        fun owns(view: Any?) = view != null && target?.get() === view
+
+        fun attach(view: ImageView) {
+            if (owns(view)) return
+            // The host installs its listener and background before attaching this handle.
+            val touch = if (keepSwipe) null else {
+                val info = XposedHelpers.getObjectField(view, "mListenerInfo") ?: return
+                XposedHelpers.getObjectField(info, "mOnTouchListener") as? View.OnTouchListener ?: return
+            }
+            if (target == null && !ModuleHelper.registerModuleReceiver(
+                    view.context, action, this, IntentFilter(action), Context.RECEIVER_EXPORTED)) return
+            target = WeakReference(view)
+            if (touch != null && touch !is SideBarTouch) {
+                // Only filter swipes on this handle. The host retains its own click and accessibility dispatch.
+                @SuppressLint("ClickableViewAccessibility")
+                view.setOnTouchListener(SideBarTouch(touch))
+            }
+            view.background = null
+        }
+
+        fun detach(view: View) {
+            if (!owns(view)) return
+            target = null
+            ModuleHelper.unregisterModuleReceiver(action)
+        }
+
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != action) return
+            ModuleHelper.guarded("Various.sideBarReceiver") {
+                val view = target?.get()?.takeIf { it.isAttachedToWindow } ?: return@guarded
+                val prefs = view.context.getSharedPreferences("sp_video_box", 0)
+                val stored = prefs.getInt("dock_line_location", 0)
+                val pos = intent.getBundleExtra("actionInfo")?.getInt("inDirection", stored) ?: stored
+                if (pos !in 0..1) return@guarded
+                if (pos != stored) prefs.edit { putInt("dock_line_location", pos) }
+                showSideBar(view, pos)
+            }
+        }
+    }
+
     private fun showSideBar(view: View, dockLocation: Int) {
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        val y = location[1]
-        val uptimeMillis = SystemClock.uptimeMillis()
-        val downEvent: MotionEvent
-        val moveEvent: MotionEvent
-        val upEvent: MotionEvent
-        if (dockLocation == 0) {
-            downEvent = MotionEvent.obtain(uptimeMillis, uptimeMillis, MotionEvent.ACTION_DOWN, 4f, (y + 15).toFloat(), 0)
-            moveEvent = MotionEvent.obtain(uptimeMillis, uptimeMillis + 20, MotionEvent.ACTION_MOVE, 160f, (y + 15).toFloat(), 0)
-            upEvent = MotionEvent.obtain(uptimeMillis, uptimeMillis + 21, MotionEvent.ACTION_UP, 160f, (y + 15).toFloat(), 0)
-        } else {
-            val x = location[0]
-            downEvent = MotionEvent.obtain(uptimeMillis, uptimeMillis, MotionEvent.ACTION_DOWN, (x - 4).toFloat(), (y + 15).toFloat(), 0)
-            moveEvent = MotionEvent.obtain(uptimeMillis, uptimeMillis + 20, MotionEvent.ACTION_MOVE, (x - 160).toFloat(), (y + 15).toFloat(), 0)
-            upEvent = MotionEvent.obtain(uptimeMillis, uptimeMillis + 21, MotionEvent.ACTION_UP, (x - 160).toFloat(), (y + 15).toFloat(), 0)
+        val now = SystemClock.uptimeMillis()
+        fun dispatch(action: Int, delay: Long, distance: Int) {
+            val x = if (dockLocation == 0) distance else location[0] - distance
+            val event = MotionEvent.obtain(now, now + delay, action, x.toFloat(), location[1] + 15f, 0)
+            try {
+                event.source = SIDE_BAR_SOURCE
+                view.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
         }
-        downEvent.setSource(9999)
-        moveEvent.setSource(9999)
-        upEvent.setSource(9999)
-        view.dispatchTouchEvent(downEvent)
-        view.dispatchTouchEvent(moveEvent)
-        view.dispatchTouchEvent(upEvent)
-        downEvent.recycle()
-        moveEvent.recycle()
-        upEvent.recycle()
+        dispatch(MotionEvent.ACTION_DOWN, 0, 4)
+        dispatch(MotionEvent.ACTION_MOVE, 20, 160)
+        dispatch(MotionEvent.ACTION_UP, 21, 160)
     }
 
     @JvmStatic
     fun AddSideBarExpandReceiverHook(lpparam: PackageReadyParam) {
-        val isHooked = booleanArrayOf(false, false)
-        val enableSideBar = MainModule.mPrefs.getBoolean("various_swipe_expand_sidebar")
-        if (!enableSideBar) {
+        val helper = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.gestural.RegionSamplingHelper",
+            lpparam.classLoader) ?: return
+        val keepSwipe = MainModule.mPrefs.getBoolean("various_swipe_expand_sidebar")
+        val receiver = SideBarReceiver(keepSwipe)
+        val detach = ModuleHelper.findAndHookMethod(helper, "onViewDetachedFromWindow", View::class.java, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                receiver.detach(param.getArg(0) as? View ?: return)
+            }
+        }) ?: return
+        val attach = ModuleHelper.findAndHookMethod(helper, "onViewAttachedToWindow", View::class.java, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable == null) receiver.attach(param.getArg(0) as? ImageView ?: return)
+            }
+        })
+        if (attach == null) {
+            detach.unhook()
+            return
+        }
+        if (!keepSwipe) {
             MainModule.getResHooks().setDensityReplacement("com.miui.securitycenter", "dimen", "sidebar_height_default", 8f)
             MainModule.getResHooks().setDensityReplacement("com.miui.securitycenter", "dimen", "sidebar_height_vertical", 8f)
         }
-        val regionSamplingHelper = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.gestural.RegionSamplingHelper", lpparam.classLoader)
-        if (regionSamplingHelper == null) {
-            XposedHelpers.log("AddSideBarExpandReceiverHook", "failed to find RegionSamplingHelper")
-            return
-        }
-        ModuleHelper.hookAllConstructors(regionSamplingHelper, object : MethodHook() {
-            private var originDockLocation = -1
-            override fun after(param: AfterHookCallback) {
-                if (isHooked[0]) return
-                isHooked[0] = true
-                val view = param.getArg(0) as? View ?: return
-                if (originDockLocation == -1) {
-                    originDockLocation = view.context.getSharedPreferences("sp_video_box", 0).getInt("dock_line_location", 0)
-                }
-                val showReceiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context?, intent: Intent?) {
-                        ModuleHelper.guarded("Various.sideBarReceiver") {
-                            val bundle = intent?.getBundleExtra("actionInfo")
-                            var pos = originDockLocation
-                            if (bundle != null) {
-                                pos = bundle.getInt("inDirection", 0)
-                                view.context.getSharedPreferences("sp_video_box", 0).edit().putInt("dock_line_location", pos).commit()
-                            }
-                            showSideBar(view, pos)
-                        }
-                    }
-                }
-                view.context.registerReceiver(showReceiver, IntentFilter(GlobalActions.ACTION_PREFIX + "ShowSideBar"), Context.RECEIVER_EXPORTED)
-                XposedHelpers.setAdditionalInstanceField(param.thisObject, "showReceiver", showReceiver)
-
-                if (!isHooked[1]) {
-                    isHooked[1] = true
-                    val myhandler = Handler(Looper.getMainLooper())
-                    val removeBg = object : Runnable {
-                        override fun run() {
-                            try {
-                                myhandler.removeCallbacks(this)
-                                if (!enableSideBar) {
-                                    val li = XposedHelpers.getObjectField(view, "mListenerInfo")
-                                    if (li != null) {
-                                        val mOnTouchListener = XposedHelpers.getObjectField(li, "mOnTouchListener")
-                                        if (mOnTouchListener != null) {
-                                            ModuleHelper.findAndHookMethod(mOnTouchListener.javaClass, "onTouch", View::class.java, MotionEvent::class.java, object : MethodHook() {
-                                                override fun before(param: BeforeHookCallback) {
-                                                    val me = param.getArg(1) as? MotionEvent ?: return
-                                                    if (me.source != 9999) {
-                                                        param.returnAndSkip(false)
-                                                    }
-                                                }
-                                            })
-                                        }
-                                    }
-                                    view.background?.let { bg ->
-                                        ModuleHelper.findAndHookMethod(bg.javaClass, "draw", Canvas::class.java, object : MethodHook() {
-                                            override fun before(param: BeforeHookCallback) {
-                                                param.returnAndSkip(null)
-                                            }
-                                        })
-                                    }
-                                    view.setBackground(null)
-                                }
-                            } catch (t: Throwable) {
-                                RuntimeFatality.throwIfFatal(t)
-                                XposedHelpers.log(t)
-                            }
-                        }
-                    }
-                    myhandler.postDelayed(removeBg, 150)
-                    XposedHelpers.setAdditionalInstanceField(param.thisObject, "sideBarHandler", myhandler)
-                    XposedHelpers.setAdditionalInstanceField(param.thisObject, "sideBarRemoveBg", removeBg)
-                }
-            }
-        })
-        ModuleHelper.findAndHookMethod(regionSamplingHelper, "onViewDetachedFromWindow", View::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                isHooked[0] = false
-                val showReceiver = XposedHelpers.getAdditionalInstanceField(param.thisObject, "showReceiver") as? BroadcastReceiver
-                if (showReceiver != null) {
-                    val view = param.getArg(0) as? View ?: return
-                    view.context.unregisterReceiver(showReceiver)
-                    XposedHelpers.removeAdditionalInstanceField(param.thisObject, "showReceiver")
-                }
-                val sideBarHandler = XposedHelpers.getAdditionalInstanceField(param.thisObject, "sideBarHandler") as? Handler
-                val sideBarRemoveBg = XposedHelpers.getAdditionalInstanceField(param.thisObject, "sideBarRemoveBg") as? Runnable
-                if (sideBarHandler != null && sideBarRemoveBg != null) {
-                    sideBarHandler.removeCallbacks(sideBarRemoveBg)
-                    XposedHelpers.removeAdditionalInstanceField(param.thisObject, "sideBarHandler")
-                    XposedHelpers.removeAdditionalInstanceField(param.thisObject, "sideBarRemoveBg")
-                }
-            }
-        })
-        val methods = XposedHelpers.findMethodsByExactParameters(regionSamplingHelper, Void.TYPE, Rect::class.java)
-        if (methods.isEmpty()) {
-            XposedHelpers.log("AddSideBarExpandReceiverHook", "Cannot find appropriate start method")
-            return
-        }
-        ModuleHelper.hookMethod(methods[0], object : MethodHook() {
+        val start = XposedHelpers.findMethodsByExactParameters(helper, Void.TYPE, Rect::class.java).singleOrNull() ?: return
+        val view = helper.declaredFields.singleOrNull { it.type == View::class.java } ?: return
+        view.isAccessible = true
+        ModuleHelper.hookMethod(start, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                param.returnAndSkip(null)
+                if (receiver.owns(view.get(param.thisObject))) param.returnAndSkip(null)
             }
         })
     }

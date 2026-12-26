@@ -189,6 +189,12 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
 
+## 锁屏点击和侧边栏
+
+- xaga 和 fuxi 的 SystemUI 中，`MiuiNotificationPanelViewController$createTouchHandler$1` 通过拦截和触摸两条路径把同一类事件交给 `KeyguardPanelViewInjector`。两者的第一个参数都是 `MotionEvent`。只有同一可见提示区域内的一次完整点击才调用系统的 `showGenericBouncer(boolean)`，系统负责身份验证。
+- xaga 的安全中心中，`j6.g` 是传入 `RegionSamplingHelper` 的侧边栏图像视图。`j6.k` 在构造时设置监听器和背景，采样器监听视图挂载与卸载。`j6.g.c()` 调用唯一的 `j(Rect)` 开始采样。仅在当前侧边栏实例上停止采样，旧实例退出不注销新实例的广播。
+- fuxi 安全中心未通过 DEX 校验。viva 与 veux 安全中心未匹配该采样类，SystemUI 的第二个 DEX 未通过 CRC 校验。以上为静态结论，仍需实机验证锁屏点击、侧边栏重建及保留侧滑。
+
 ## 闹钟和状态栏图标
 
 [闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)在 xaga 和 fuxi 上使用同一 ROM 的 services 与 SystemUI。veux 仅核实完整 services 的闹钟入口。viva 可单独验证的 DEX 未覆盖这条链，不判断其他条目缺失。

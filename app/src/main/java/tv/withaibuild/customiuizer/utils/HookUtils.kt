@@ -7,14 +7,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
-import android.view.View
 import miui.util.HapticFeedbackUtil
 import tv.withaibuild.customiuizer.BuildConfig
 import tv.withaibuild.customiuizer.R
@@ -312,17 +310,6 @@ object HookUtils {
         bitmap.setPixels(pix, 0, w, 0, 0, w, h)
         return bitmap
     }
-
-    @JvmStatic
-    fun isReallyVisible(view: View?): Boolean {
-        if (view == null || !view.isShown || view.alpha == 0f) return false
-        val actualPosition = Rect()
-        view.getGlobalVisibleRect(actualPosition)
-        return actualPosition.intersect(
-            Rect(0, 0, view.resources.displayMetrics.widthPixels, view.resources.displayMetrics.heightPixels)
-        )
-    }
-
 
     @JvmStatic
     fun containsStringPair(hayStack: Set<String>?, needle: String?): Boolean {

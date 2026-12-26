@@ -461,53 +461,64 @@ object SystemAudioAndVisualAndMoreHooks {
         ModuleHelper.findAndHookMethod("com.android.systemui.settings.brightness.BrightnessSliderView", lpparam.classLoader, "onFinishInflate", hook)
     }
 
-    private val startPos = FloatArray(2)
+    // MIUI can forward the same gesture through both intercept and touch callbacks.
+    internal class IndicationTap : MethodHook() {
+        private val bounds = Rect()
+        private val location = IntArray(2)
+        private var areaRef: WeakReference<View>? = null
+        private var downTime = -1L
+        private var x = 0f
+        private var y = 0f
+        private var slop = 0
 
-    private fun processLSEvent(param: AfterHookCallback) {
-        val event = param.getArg(0) as? MotionEvent ?: return
-        if (event.pointerCount > 1) return
-        val action = event.actionMasked
-        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return
-
-        val mKeyguardBottomArea = XposedHelpers.getObjectField(param.thisObject, "mBottomAreaView") as? ViewGroup ?: return
-        val mIndicationArea = XposedHelpers.getObjectField(mKeyguardBottomArea, "mIndicationArea") as? ViewGroup ?: return
-        if (!HookUtils.isReallyVisible(mIndicationArea)) return
-
-        val coord = IntArray(2)
-        mIndicationArea.getLocationOnScreen(coord)
-        val rect = Rect(coord[0], coord[1], coord[0] + mIndicationArea.width, coord[1] + mIndicationArea.height)
-        if (!rect.contains(event.x.toInt(), event.y.toInt())) return
-
-        if (action == MotionEvent.ACTION_DOWN) {
-            startPos[0] = event.x
-            startPos[1] = event.y
-        } else if (action == MotionEvent.ACTION_UP) try {
-            val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-            val slop = ViewConfiguration.get(mContext).scaledTouchSlop
-            if (Math.abs(event.x - startPos[0]) > slop || Math.abs(event.y - startPos[1]) > slop) return
-            val mPanelViewController = XposedHelpers.getObjectField(param.thisObject, "mPanelViewController")
-            val statusBarKeyguardViewManager = XposedHelpers.getObjectField(mPanelViewController, "statusBarKeyguardViewManager")
-
-            XposedHelpers.callMethod(statusBarKeyguardViewManager, "showGenericBouncer", true)
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
-            XposedHelpers.log(t)
+        override fun after(param: AfterHookCallback) {
+            val event = param.getArg(0) as? MotionEvent ?: return
+            val action = event.actionMasked
+            if (param.throwable != null || event.pointerCount != 1 || action == MotionEvent.ACTION_CANCEL) {
+                downTime = -1L
+                return
+            }
+            if (action != MotionEvent.ACTION_DOWN) {
+                if (downTime != event.downTime) return
+                if (kotlin.math.abs(event.rawX - x) > slop || kotlin.math.abs(event.rawY - y) > slop) {
+                    downTime = -1L
+                    return
+                }
+                if (action != MotionEvent.ACTION_UP) return
+            }
+            downTime = -1L
+            val owner = param.thisObject ?: return
+            val bottom = XposedHelpers.getObjectField(owner, "mBottomAreaView") ?: return
+            val area = XposedHelpers.getObjectField(bottom, "mIndicationArea") as? View ?: return
+            if (!area.isShown || area.alpha == 0f || !area.getLocalVisibleRect(bounds)) return
+            area.getLocationOnScreen(location)
+            bounds.offset(location[0], location[1])
+            if (event.rawX < bounds.left || event.rawX >= bounds.right ||
+                event.rawY < bounds.top || event.rawY >= bounds.bottom) return
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (areaRef?.get() !== area) areaRef = WeakReference(area)
+                x = event.rawX
+                y = event.rawY
+                slop = ViewConfiguration.get(area.context).scaledTouchSlop
+                downTime = event.downTime
+            } else if (areaRef?.get() === area) {
+                val panel = XposedHelpers.getObjectField(owner, "mPanelViewController") ?: return
+                val manager = XposedHelpers.getObjectField(panel, "statusBarKeyguardViewManager") ?: return
+                XposedHelpers.callMethod(manager, "showGenericBouncer", true)
+            }
         }
     }
 
     @JvmStatic
     fun TapToUnlockHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.keyguard.injector.KeyguardPanelViewInjector", lpparam.classLoader, "onTouchEvent", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                processLSEvent(param)
+        val owner = XposedHelpers.findClassIfExists("com.android.keyguard.injector.KeyguardPanelViewInjector", lpparam.classLoader) ?: return
+        val tap = IndicationTap()
+        for (method in owner.declaredMethods) {
+            if ((method.name == "onTouchEvent" || method.name == "onInterceptTouchEvent") &&
+                method.returnType == Boolean::class.javaPrimitiveType && method.parameterTypes.firstOrNull() == MotionEvent::class.java) {
+                ModuleHelper.hookMethod(method, tap)
             }
-        })
-
-        ModuleHelper.hookAllMethods("com.android.keyguard.injector.KeyguardPanelViewInjector", lpparam.classLoader, "onInterceptTouchEvent", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                processLSEvent(param)
-            }
-        })
+        }
     }
 
     @JvmStatic

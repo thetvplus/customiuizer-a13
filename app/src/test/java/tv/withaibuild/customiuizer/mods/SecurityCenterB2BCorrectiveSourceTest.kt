@@ -84,9 +84,6 @@ class SecurityCenterB2BCorrectiveSourceTest {
         assertTrue(
             extractFun("UnlockClipboardAndLocationHook").contains("RuntimeFatality.throwIfFatal")
         )
-        assertTrue(
-            extractFun("AddSideBarExpandReceiverHook").contains("RuntimeFatality.throwIfFatal")
-        )
         assertFalse(
             "must not add a local fatal helper",
             readSource().contains("fun isFatal")

@@ -3,6 +3,8 @@ package tv.withaibuild.customiuizer.mods
 import android.app.Activity
 import android.app.Application
 import android.app.KeyguardManager
+import android.content.Intent
+import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -247,6 +249,137 @@ class NativeStyleTest {
         assertSame(drip, start.getChildAt(0))
         assertSame(icons.parent, clock.parent)
         assertSame(clock, (icons.parent as ClockIconRow).getChildAt(1))
+    }
+
+    @Test fun sidebarFollowsTheAttachedHandleWithoutChangingOtherViewsOrLosingNativeSwipes() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val root = FrameLayout(activity)
+        activity.setContentView(root)
+        val events = mutableListOf<Pair<View, Int>>()
+        val touch = View.OnTouchListener { view, event -> events.add(view to event.actionMasked) }
+        fun handle() = ImageView(activity).also {
+            it.setBackgroundColor(Color.RED)
+            it.setOnTouchListener(touch)
+            root.addView(it)
+        }
+        val old = handle()
+        val current = handle()
+        val native = handle()
+        val receiver = Various.SideBarReceiver(false)
+        val swipe = Various.SideBarReceiver(true)
+        fun touchHandle(view: View, action: Int = MotionEvent.ACTION_DOWN) {
+            val event = MotionEvent.obtain(10, 10, action, 5f, 6f, 0)
+            try {
+                view.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        fun show(direction: Int) {
+            val info = Bundle().apply { putInt("inDirection", direction) }
+            activity.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "ShowSideBar").putExtra("actionInfo", info))
+            shadowOf(activity.mainLooper).idle()
+        }
+        try {
+            receiver.attach(old)
+            receiver.attach(current)
+            receiver.attach(current)
+            receiver.detach(old)
+            assertNull(current.background)
+            assertNotNull(native.background)
+            var clicks = 0
+            current.setOnClickListener { clicks++ }
+            touchHandle(current)
+            touchHandle(current, MotionEvent.ACTION_UP)
+            touchHandle(native)
+            show(2)
+            assertEquals(1, clicks)
+            assertEquals(listOf(native to MotionEvent.ACTION_DOWN), events)
+            events.clear()
+            show(1)
+            assertEquals(1, clicks)
+            val gesture = listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)
+            assertEquals(gesture.map { current to it }, events)
+            assertEquals(1, activity.getSharedPreferences("sp_video_box", 0).getInt("dock_line_location", -1))
+            events.clear()
+            receiver.detach(current)
+            show(0)
+            assertTrue(events.isEmpty())
+            receiver.attach(old)
+            show(0)
+            assertEquals(gesture.map { old to it }, events)
+            receiver.detach(old)
+            events.clear()
+            swipe.attach(native)
+            touchHandle(native)
+            assertEquals(listOf(native to MotionEvent.ACTION_DOWN), events)
+        } finally {
+            receiver.detach(old)
+            receiver.detach(current)
+            swipe.detach(native)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun lockScreenIndicationAcceptsOnlyOneCompleteTapOnTheOriginalView() {
+        class Panel {
+            val statusBarKeyguardViewManager = this
+            var requests = 0
+            fun showGenericBouncer(scrim: Boolean) { if (scrim) requests++ }
+        }
+        class Injector(var mIndicationArea: View) {
+            val mBottomAreaView = this
+            val mPanelViewController = Panel()
+        }
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val view = View(activity)
+            activity.setContentView(view)
+            val root = activity.window.decorView
+            root.measure(View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 500, 800)
+            val injector = Injector(view)
+            val tap = SystemAudioAndVisualAndMoreHooks.IndicationTap()
+            fun touch(action: Int, down: Long = 10L, x: Float = 120f, error: Throwable? = null) {
+                val event = MotionEvent.obtain(down, down + 10, action, x, 300f, 0)
+                val chain = FakeChain(null, injector, listOf(event), false, error)
+                try {
+                    if (error == null) assertEquals(false, tap.intercept(chain))
+                    else assertSame(error, assertThrows(IllegalStateException::class.java) { tap.intercept(chain) })
+                    assertEquals(1, chain.proceedCount)
+                } finally {
+                    event.recycle()
+                }
+            }
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_CANCEL)
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_MOVE, x = 400f)
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_UP, down = 20)
+            touch(MotionEvent.ACTION_DOWN)
+            val replacement = View(activity)
+            activity.addContentView(replacement, FrameLayout.LayoutParams(-1, -1))
+            replacement.layout(0, 0, 500, 800)
+            injector.mIndicationArea = replacement
+            touch(MotionEvent.ACTION_UP)
+            injector.mIndicationArea = view
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_UP, error = IllegalStateException())
+            touch(MotionEvent.ACTION_UP)
+            assertEquals(0, injector.mPanelViewController.requests)
+            repeat(2) { touch(MotionEvent.ACTION_DOWN) }
+            repeat(2) { touch(MotionEvent.ACTION_UP) }
+            assertEquals(1, injector.mPanelViewController.requests)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test fun lockScreenDoubleTapUsesEventTimeAndLeavesTouchDispatchToTheHost() {
