@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.isVisible
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
@@ -231,10 +232,10 @@ object SystemStatusBarMoreHooks {
                 if (!show.getBoolean(input) || MainModule.mPrefs.getStringAsInt("system_statusbaricons_wifistandard", 1) != 2) return
                 // Older MIUI refreshes the number only when visibility changes.
                 val text = label.get(param.thisObject) as? TextView ?: return
+                if (!text.isVisible) return
+                val rendered = text.text.toString().toIntOrNull() ?: return
                 val standard = code.getInt(input)
-                if (text.visibility == View.VISIBLE && standard > 0 && text.text.toString().toIntOrNull() != standard) {
-                    text.text = standard.toString()
-                }
+                if (standard > 0 && rendered != standard) text.text = String.format(text.textLocale, "%d", standard)
             }
         })
     }
@@ -265,7 +266,7 @@ object SystemStatusBarMoreHooks {
                 if (param.throwable != null || param.isSkipped || param.getArgsCount() != 1 || param.getArg(0) == null) return
                 if (!MainModule.mPrefs.getBoolean("system_networkindicator_wifi")) return
                 val activity = XposedHelpers.getObjectField(param.thisObject, "mWifiActivityView") as? View ?: return
-                if (activity.visibility == View.VISIBLE) activity.visibility = View.INVISIBLE
+                if (activity.isVisible) activity.visibility = View.INVISIBLE
             }
         }
         ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarWifiView", lpparam.classLoader, "applyWifiState", hideWifiActivity)

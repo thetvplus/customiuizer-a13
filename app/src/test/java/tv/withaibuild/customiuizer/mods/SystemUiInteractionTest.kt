@@ -256,6 +256,10 @@ class SystemUiInteractionTest {
             invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(7, false))) { throw failure }
         })
         assertEquals("6", wifi.mWifiStandardView.text.toString())
+        val custom = "Wi-Fi 6E"
+        wifi.mWifiStandardView.text = custom
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true)))
+        assertEquals(custom, wifi.mWifiStandardView.text.toString())
     }
 
     @Test fun clearingTheMobileOverrideRestoresTheNativeName() {
