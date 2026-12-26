@@ -20,7 +20,7 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 
 /** The native SeekBar remains the input target and the sole owner of stream progress. */
 internal class ClassicVolumeHud(
-    val panel: View,
+    private val panel: View,
     private val column: View,
     private val bar: SeekBar,
     private val icon: ImageView,
@@ -33,10 +33,10 @@ internal class ClassicVolumeHud(
     private val side = (155 * bar.resources.displayMetrics.density).roundToInt()
     private var originalWidth = bar.layoutParams.width
     private var originalHeight = bar.layoutParams.height
-    private val barAlpha = bar.alpha
-    private val iconAlpha = icon.alpha
-    private val progressVisibility = progress?.visibility
-    private val shadowVisibility = shadow?.visibility
+    private var barAlpha = bar.alpha
+    private var iconAlpha = icon.alpha
+    private var progressVisibility = progress?.visibility
+    private var shadowVisibility = shadow?.visibility
     private var background = column.background
     private val location = IntArray(2)
     private var nativeX = panel.translationX
@@ -49,9 +49,11 @@ internal class ClassicVolumeHud(
     private var glyph: Drawable? = null
     private var steps = -1
 
-    fun matches(root: View, slider: SeekBar) = !closed && root === panel && slider === bar
+    fun matches(container: View, slider: SeekBar, image: View, fill: View?) =
+        !closed && column === container && bar === slider && icon === image && progress === fill
 
     fun attach() {
+        panel.volumeStyle = this
         bar.addOnAttachStateChangeListener(this)
         column.overlay.add(this)
         if (bar.isAttachedToWindow) onViewAttachedToWindow(bar)
@@ -72,10 +74,22 @@ internal class ClassicVolumeHud(
             background = column.background
             column.background = null
         }
-        if (bar.alpha != 0f) bar.alpha = 0f
-        if (icon.alpha != 0f) icon.alpha = 0f
-        if (progress != null && progress.visibility != View.GONE) progress.visibility = View.GONE
-        if (shadow?.visibility == View.VISIBLE) shadow.visibility = View.INVISIBLE
+        if (bar.alpha != 0f) {
+            barAlpha = bar.alpha
+            bar.alpha = 0f
+        }
+        if (icon.alpha != 0f) {
+            iconAlpha = icon.alpha
+            icon.alpha = 0f
+        }
+        if (progress != null && progress.visibility != View.GONE) {
+            progressVisibility = progress.visibility
+            progress.visibility = View.GONE
+        }
+        if (shadow?.visibility == View.VISIBLE) {
+            shadowVisibility = View.VISIBLE
+            shadow.visibility = View.INVISIBLE
+        }
     }
 
     override fun onViewAttachedToWindow(v: View) {
@@ -87,6 +101,7 @@ internal class ClassicVolumeHud(
     fun close() {
         if (closed) return
         closed = true
+        if (panel.volumeStyle === this) panel.volumeStyle = null
         bar.removeOnAttachStateChangeListener(this)
         val observer = bar.viewTreeObserver
         if (observer.isAlive) observer.removeOnPreDrawListener(this)
@@ -96,8 +111,8 @@ internal class ClassicVolumeHud(
         if (bar.alpha == 0f) bar.alpha = barAlpha
         if (icon.alpha == 0f) icon.alpha = iconAlpha
         if (column.background == null) column.background = background
-        if (progress?.visibility == View.GONE && progressVisibility != null) progress.visibility = progressVisibility
-        if (shadow?.visibility == View.INVISIBLE && shadowVisibility != null) shadow.visibility = shadowVisibility
+        if (progress?.visibility == View.GONE) progressVisibility?.let { progress.visibility = it }
+        if (shadow?.visibility == View.INVISIBLE) shadowVisibility?.let { shadow.visibility = it }
         val params = bar.layoutParams
         if (params.width == side || params.height == side) {
             if (params.width == side) params.width = originalWidth

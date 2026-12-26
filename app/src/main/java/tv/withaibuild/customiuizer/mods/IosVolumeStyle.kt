@@ -18,12 +18,22 @@ import java.lang.reflect.Method
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
+import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findClass
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findField
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findFieldIfExists
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.installHookGroup
+
+// Dialogs can overlap during reinflation. The additional field must not retain its own panel.
+private const val VOLUME_STYLE = "a13.volume.style"
+internal var View.volumeStyle: Drawable?
+    get() = (XposedHelpers.getAdditionalInstanceField(this, VOLUME_STYLE) as? WeakReference<*>)?.get() as? Drawable
+    set(value) {
+        if (value == null) XposedHelpers.removeAdditionalInstanceField(this, VOLUME_STYLE)
+        else XposedHelpers.setAdditionalInstanceField(this, VOLUME_STYLE, WeakReference(value))
+    }
 
 /** The plugin owns the stream, route icon, gestures, safety warnings and expanded dialog. */
 internal object IosVolumeStyle {
@@ -45,7 +55,6 @@ internal object IosVolumeStyle {
         val center = if (classic) Center(loader, dialog, column, root.type, hooks) else null
         val vertical = if (classic) null else findClass("miui.systemui.widget.VerticalSeekBar", loader)
         val compact = !classic && MainModule.mPrefs.getBoolean("system_volume_ios_compact")
-        var side = WeakReference<SideVolumeTrack>(null)
 
         if (!classic) {
             val listener = findClass("$name\$VolumeSeekBarChangeListener", loader)
@@ -64,33 +73,33 @@ internal object IosVolumeStyle {
             override fun after(callback: AfterHookCallback) {
                 if (callback.getThrowable() != null) return
                 val owner = callback.getThisObject()
-                val panel = root.get(owner) as? View
-                val row = if (panel != null && showing.getBoolean(owner) && !expanded.getBoolean(owner)) {
+                val panel = root.get(owner) as? View ?: return
+                val row = if (showing.getBoolean(owner) && !expanded.getBoolean(owner)) {
                     singleColumn(columns.get(owner) as List<*>, temp.get(owner), panel) { view.get(it) as? View }
                 } else null
                 val bar = row?.let { slider.get(it) as? SeekBar }
                 val container = row?.let { view.get(it) as? View }
                 val image = row?.let { icon.get(it) as? ImageView }
-                val previous = side.get()
-                if (row == null || panel == null || bar == null || container == null || image == null ||
+                val previous = panel.volumeStyle
+                if (row == null || bar == null || container == null || image == null ||
                     bar.parent !== container || vertical?.isInstance(bar) == false) {
-                    center?.close()
-                    previous?.restore()
+                    when (previous) {
+                        is ClassicVolumeHud -> previous.close()
+                        is SideVolumeTrack -> previous.restore()
+                    }
                     return
                 }
                 val fill = progress?.get(row) as? View
                 if (center != null) {
-                    center.bind(owner, panel, row, container, bar, image, fill)
+                    center.bind(owner, panel, row, container, bar, image, fill, previous as? ClassicVolumeHud)
                     return
                 }
-                if (previous != null && bar.progressDrawable === previous) {
+                if (previous is SideVolumeTrack && previous.matches(bar, image, fill)) {
                     previous.clearBackground()
                     return
                 }
-                previous?.restore()
-                val track = SideVolumeTrack(bar, image, compact, fill)
-                track.attach()
-                side = WeakReference(track)
+                (previous as? SideVolumeTrack)?.restore()
+                SideVolumeTrack(panel, bar, image, compact, fill).attach()
             }
         }
         hooks += findMethodExact(dialog, "updateColumnH", column) to update
@@ -125,7 +134,6 @@ internal object IosVolumeStyle {
         private val bluetooth = findFieldIfExists(stream.type, "routedToBluetooth")
         private val remote = findFieldIfExists(stream.type, "dynamic")
         private val offset = MainModule.mPrefs.getInt("system_volume_ios_classic_offset", 100).coerceIn(0, 200) - 100
-        private var active = WeakReference<ClassicVolumeHud>(null)
 
         init {
             val info = findClass("android.view.ViewTreeObserver\$InternalInsetsInfo", loader)
@@ -133,19 +141,16 @@ internal object IosVolumeStyle {
             hooks += findMethodExact(root, "onComputeInternalInsets", info) to object : MethodHook() {
                 override fun after(callback: AfterHookCallback) {
                     if (callback.getThrowable() != null) return
-                    val hud = active.get() ?: return
-                    if (callback.getThisObject() === hud.panel) {
-                        hud.updateTouchRegion(region.get(callback.getArg(0)) as Region)
-                    }
+                    val panel = callback.getThisObject() as? View ?: return
+                    val hud = panel.volumeStyle as? ClassicVolumeHud ?: return
+                    hud.updateTouchRegion(region.get(callback.getArg(0)) as Region)
                 }
             }
         }
 
-        fun close() = active.get()?.close()
-
-        fun bind(owner: Any, panel: View, row: Any, container: View, bar: SeekBar, image: ImageView, fill: View?) {
-            val current = active.get()
-            if (current != null && current.matches(panel, bar)) {
+        fun bind(owner: Any, panel: View, row: Any, container: View, bar: SeekBar, image: ImageView,
+            fill: View?, current: ClassicVolumeHud?) {
+            if (current != null && current.matches(container, bar, image, fill)) {
                 current.refresh()
                 return
             }
@@ -157,7 +162,6 @@ internal object IosVolumeStyle {
                     remote?.getBoolean(state) == true) 0 else resource.getInt(row)
             }
             hud.attach()
-            active = WeakReference(hud)
         }
     }
 
@@ -172,9 +176,10 @@ internal object IosVolumeStyle {
 }
 
 /** MIUI rotates the canvas by -90° before drawing a horizontal progress drawable. */
-internal class SideVolumeTrack(private val bar: SeekBar, private val icon: View, private val compact: Boolean,
+internal class SideVolumeTrack(private val panel: View, private val bar: SeekBar,
+    private val icon: View, private val compact: Boolean,
     private val progress: View? = null) : Drawable(), View.OnAttachStateChangeListener {
-    private val progressAlpha = progress?.alpha
+    private var progressAlpha = progress?.alpha
     private var background = bar.background
     private val original = bar.progressDrawable
     private val thumb = bar.thumb
@@ -189,7 +194,11 @@ internal class SideVolumeTrack(private val bar: SeekBar, private val icon: View,
     private var dirty = true
     private var closed = false
 
+    fun matches(slider: SeekBar, image: View, fill: View?) =
+        !closed && bar === slider && bar.progressDrawable === this && icon === image && progress === fill
+
     fun attach() {
+        panel.volumeStyle = this
         clearBackground()
         bar.progressDrawable = this
         bar.thumb = null
@@ -202,7 +211,10 @@ internal class SideVolumeTrack(private val bar: SeekBar, private val icon: View,
             background = bar.background
             bar.background = null
         }
-        if (progress != null && progress.alpha != 0f) progress.alpha = 0f
+        if (progress != null && progress.alpha != 0f) {
+            progressAlpha = progress.alpha
+            progress.alpha = 0f
+        }
     }
 
     override fun onViewAttachedToWindow(v: View) {
@@ -215,10 +227,11 @@ internal class SideVolumeTrack(private val bar: SeekBar, private val icon: View,
     fun restore() {
         if (closed) return
         closed = true
+        if (panel.volumeStyle === this) panel.volumeStyle = null
         bar.removeOnAttachStateChangeListener(this)
         unscheduleSelf(collapse)
         animation?.cancel()
-        if (progress != null && progress.alpha == 0f && progressAlpha != null) progress.alpha = progressAlpha
+        if (progress != null && progress.alpha == 0f) progressAlpha?.let { progress.alpha = it }
         if (icon.alpha == iconOpacity(fraction)) icon.alpha = iconAlpha
         if (bar.background == null) bar.background = background
         if (bar.progressDrawable === this) bar.progressDrawable = original

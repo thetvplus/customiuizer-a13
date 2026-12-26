@@ -38,7 +38,7 @@ class NativeStyleTest {
         val original = bar.progressDrawable
         val thumb = bar.thumb
         val fill = View(app)
-        val style = SideVolumeTrack(bar, icon, false, fill)
+        val style = SideVolumeTrack(FrameLayout(app), bar, icon, false, fill)
         style.attach()
         assertEquals(0f, fill.alpha, 0f)
         bar.progress = 50
@@ -49,13 +49,33 @@ class NativeStyleTest {
         style.draw(canvas)
         assertEquals(Color.WHITE, bitmap.getPixel(20, 130))
         assertNotEquals(Color.WHITE, bitmap.getPixel(20, 30))
+        fill.alpha = .4f
+        style.clearBackground()
         icon.alpha = .6f
         style.restore()
         assertEquals(.6f, icon.alpha, 0f)
-        assertEquals(1f, fill.alpha, 0f)
+        assertEquals(.4f, fill.alpha, 0f)
         assertSame(original, bar.progressDrawable)
         assertSame(thumb, bar.thumb)
         assertEquals(50, bar.progress)
+    }
+
+    @Test fun dismissingAnOldDialogDoesNotReleaseTheNewPanelsTrack() {
+        val app = RuntimeEnvironment.getApplication()
+        val first = FrameLayout(app)
+        val second = FrameLayout(app)
+        val old = SideVolumeTrack(first, SeekBar(app), View(app), false)
+        val bar = SeekBar(app)
+        val current = SideVolumeTrack(second, bar, View(app), false)
+        old.attach()
+        current.attach()
+        assertSame(old, first.volumeStyle)
+        old.restore()
+        assertNull(first.volumeStyle)
+        assertSame(current, second.volumeStyle)
+        assertSame(current, bar.progressDrawable)
+        current.restore()
+        assertNull(second.volumeStyle)
     }
 
     @Test fun onlyOneVisibleVolumeColumnCanOwnTheCollapsedStyle() {
@@ -95,6 +115,7 @@ class NativeStyleTest {
             activity.setContentView(host)
             val hud = ClassicVolumeHud(panel, column, bar, icon, progress, shadow, null, 0) { 0 }
             hud.attach()
+            assertSame(hud, panel.volumeStyle)
             assertEquals(bar.layoutParams.width, bar.layoutParams.height)
             assertEquals(View.GONE, progress.visibility)
             panel.layout(100, 20, 255, 200)
@@ -120,17 +141,20 @@ class NativeStyleTest {
             hud.onPreDraw()
             hud.draw(canvas)
             assertEquals(bitmap.getPixel(15, 128), bitmap.getPixel(139, 128))
+            bar.alpha = .7f
+            progress.visibility = View.INVISIBLE
             bar.layoutParams.width = 48
             hud.refresh()
             bar.layoutParams.height = 240
             icon.alpha = .65f
             host.removeView(panel)
+            assertNull(panel.volumeStyle)
             assertEquals(.65f, icon.alpha, .001f)
             assertEquals(7f, panel.translationX, 0f)
-            assertEquals(1f, bar.alpha, 0f)
+            assertEquals(.7f, bar.alpha, 0f)
             assertEquals(48, bar.layoutParams.width)
             assertEquals(240, bar.layoutParams.height)
-            assertEquals(View.VISIBLE, progress.visibility)
+            assertEquals(View.INVISIBLE, progress.visibility)
             assertEquals(View.VISIBLE, shadow.visibility)
             assertEquals(1600, bar.progress)
         }
@@ -196,6 +220,14 @@ class NativeStyleTest {
         assertEquals(12, row.paddingEnd)
         assertEquals(8, bar.paddingTop)
         assertEquals(6, bar.paddingBottom)
+        bar.setPaddingRelative(0, 4, 56, 2)
+        row.align(bar, start, gap, icons, true, true, null)
+        assertEquals(0, start.paddingStart)
+        assertEquals(56, row.paddingEnd)
+        // PhoneStatusBarView.updateSafeInsets writes both edges, including real zeros.
+        bar.setPadding(0, 4, 0, 2)
+        row.align(bar, start, gap, icons, true, true, null)
+        assertEquals(0, row.paddingEnd)
         row.align(bar, start, gap, icons, false, true, null)
         assertEquals(View.GONE, gap.visibility)
         assertEquals(0, row.paddingEnd)
