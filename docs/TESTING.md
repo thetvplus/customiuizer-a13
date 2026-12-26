@@ -25,6 +25,8 @@ git diff --check
 
 ## 测试边界
 
+- 并发用例用 `runConcurrently` 同步起跑并向 JUnit 回传异常。需要固定先后顺序时，在注册、读取或发布位置控制时序，显式检查超时。验证结束时的有效数据和仍在使用的监听器。
+- Hook 回归通过 `FakeChain` 执行实际拦截器，核对目标签名、原方法执行次数、转交参数、返回值和异常。安装失败后检查重试是否只补缺项。Python 合同测试先用原实现通过同一用例，再注入错误确认断言能捕获它。
 - 优先断言真实行为、资源输入、回退、取消和所有者释放。静态门禁用于宿主不可直接执行的 ABI、打包输入或热路径约束。删除重复检查前保留其独立断言。测试数量、源码匹配和 Host JVM 耗时各自有适用范围。
 - #19 的 Python 检查核对两行信号的等级、样式、颜色资源及 shrinker keep 规则。原生信号还原和最终资源表需补验证。#14 的 `PowerMenuResourceTest` 覆盖短读、资源损坏、安装失败与失效，`AudioVisualizerLifecycleTest` 覆盖显示条件和迟到结果，`SecurityCenterB2BCorrectiveTest` 覆盖目标缺失隔离与普通/致命失败。各自的 ROM 缺口见 [样本记录](rom-intelligence/A13_SAMPLES.md#双排信号与-issue-14)。
 - 外部 ROM 的两个集成测试默认跳过。提供对应的 veux `super.img`、解包依赖和足够临时空间时，用 `A13_VEUX_SUPER_IMG` 指向样本后定向运行 `test_rom_intelligence.py`。缺少仓库内必需的源码、工具或测试输入应直接失败。
