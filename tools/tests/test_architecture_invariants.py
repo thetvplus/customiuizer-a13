@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 REPO = Path(__file__).resolve().parent.parent.parent
 SRC = REPO / "app" / "src" / "main" / "java"
 MAIN = SRC / "tv" / "withaibuild" / "customiuizer" / "MainModule.java"
-INPUT = SRC / "tv" / "withaibuild" / "customiuizer" / "installers" / "InputMethodInstaller.java"
+INSTALLERS = MAIN.parent / "installers"
 UTILS = SRC / "tv" / "withaibuild" / "customiuizer" / "mods" / "utils"
 CATALOG = SRC / "tv" / "withaibuild" / "customiuizer" / "mods" / "catalog"
 def read(rel: str) -> str:
@@ -18,7 +18,7 @@ class ArchitectureInvariantTest(unittest.TestCase):
         self.assertNotIn("VolumeCursorHook(lpparam);", text)
         self.assertNotIn("GboardPaddingHook(lpparam);", text)
     def test_input_method_installer_contains_real_hooks(self):
-        text = INPUT.read_text(encoding="utf-8")
+        text = (INSTALLERS / "InputMethodInstaller.kt").read_text(encoding="utf-8")
         self.assertIn("VolumeCursorHook", text)
         self.assertIn("GboardPaddingHook", text)
         self.assertIn("FixInputMethodBottomMarginHook", text)
@@ -41,7 +41,7 @@ class ArchitectureInvariantTest(unittest.TestCase):
         for cls in ("LauncherLayoutHooks", "LauncherSystemHooks", "LauncherAnimationHooks", "LauncherFolderHooks", "LauncherIconHooks"):
             self.assertNotIn(cls, text, f"MainModule still directly references {cls}")
     def test_launcher_installer_contains_package_ready_hooks(self):
-        text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / "LauncherInstaller.java").read_text(encoding="utf-8")
+        text = (INSTALLERS / "LauncherInstaller.kt").read_text(encoding="utf-8")
         self.assertIn("installPackageReady", text)
         self.assertIn("HorizontalSpacingRes", text)
         self.assertIn("DisableLauncherLogHook", text)
@@ -55,19 +55,19 @@ class ArchitectureInvariantTest(unittest.TestCase):
         for cls in ("SystemSettingsMoreHooks", "SystemNotificationMoreHooks"):
             self.assertNotIn(cls, text, f"MainModule still directly references {cls}")
     def test_settings_installer_contains_real_hooks(self):
-        text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / "SettingsInstaller.java").read_text(encoding="utf-8")
+        text = (INSTALLERS / "SettingsInstaller.kt").read_text(encoding="utf-8")
         self.assertIn("miuizerSettingsHook", text)
         self.assertIn("USBConfigSettingsHook", text)
     def test_security_center_installer_contains_real_hooks(self):
-        text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / "SecurityCenterInstaller.java").read_text(encoding="utf-8")
+        text = (INSTALLERS / "SecurityCenterInstaller.kt").read_text(encoding="utf-8")
         self.assertIn("AppInfoHook", text)
         self.assertIn("SkipSecurityScanHook", text)
     def test_wallpaper_media_phone_installers_contain_real_hooks(self):
         for name in ("WallpaperInstaller", "MediaInstaller", "PhoneInstaller"):
-            text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / f"{name}.java").read_text(encoding="utf-8")
+            text = (INSTALLERS / f"{name}.kt").read_text(encoding="utf-8")
             self.assertIn("install", text)
     def test_package_installer_router_only_routes_remaining_packages(self):
-        text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / "PackageInstallerRouter.java").read_text(encoding="utf-8")
+        text = (INSTALLERS / "PackageInstallerRouter.kt").read_text(encoding="utf-8")
         for pkg in ("com.miui.miwallpaper", "com.android.incallui", "com.miui.screenshot", "com.miui.gallery"):
             self.assertNotIn(pkg, text, f"PackageInstallerRouter still routes {pkg}")
     def test_main_module_delegates_wallpaper_media_phone_to_installers(self):
@@ -85,13 +85,13 @@ class ArchitectureInvariantTest(unittest.TestCase):
         self.assertNotIn("mPrefs.get", text)
         self.assertNotIn("ModuleHelper.findAndHookMethod", text)
     def test_generic_app_installer_contains_lbe_and_alarm_compat(self):
-        text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / "GenericAppInstaller.java").read_text(encoding="utf-8")
+        text = (INSTALLERS / "GenericAppInstaller.kt").read_text(encoding="utf-8")
         self.assertIn("SmartClipboardActionHook", text)
         self.assertIn("AlarmCompatHook", text)
         self.assertIn("StatusBarBackgroundHook", text)
         self.assertIn("VolumeMediaPlayerHook", text)
     def test_package_installer_router_only_package_installer(self):
-        text = (REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "installers" / "PackageInstallerRouter.java").read_text(encoding="utf-8")
+        text = (INSTALLERS / "PackageInstallerRouter.kt").read_text(encoding="utf-8")
         self.assertIn("com.miui.packageinstaller", text)
         self.assertNotIn("com.lbe.security.miui", text)
     def test_process_scope_is_single_source(self):

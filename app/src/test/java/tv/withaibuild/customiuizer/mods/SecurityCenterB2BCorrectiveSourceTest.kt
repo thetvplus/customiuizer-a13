@@ -13,7 +13,7 @@ class SecurityCenterB2BCorrectiveSourceTest {
 
     @Test
     fun installer_combinesAppsortAndSkip_withoutDeletingSkip() {
-        val installer = File("src/main/java/tv/withaibuild/customiuizer/installers/SecurityCenterInstaller.java")
+        val installer = File("src/main/java/tv/withaibuild/customiuizer/installers/SecurityCenterInstaller.kt")
             .readText()
         assertTrue(installer.contains("various_skip"))
         assertTrue(
@@ -22,7 +22,7 @@ class SecurityCenterB2BCorrectiveSourceTest {
         )
         assertFalse(
             Regex(
-                """if \(MainModule\.mPrefs\.getStringAsInt\("various_appsort", 1\) > 1\) Various\.AppsDefaultSortHook"""
+                """if \(prefs\.getStringAsInt\("various_appsort", 1\) > 1\) Various\.AppsDefaultSortHook"""
             ).containsMatchIn(installer)
         )
     }

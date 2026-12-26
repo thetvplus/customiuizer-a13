@@ -10,11 +10,11 @@ class SystemServerB3CSourceTest {
 
     @Test
     fun installerUsesCanonicalRuntimeFatality() {
-        val installer = File("src/main/java/tv/withaibuild/customiuizer/installers/SystemServerInstaller.java")
+        val installer = File("src/main/java/tv/withaibuild/customiuizer/installers/SystemServerInstaller.kt")
         if (!installer.isFile) fail("missing ${installer.absolutePath}")
         val text = installer.readText()
         assertTrue(text.contains("RuntimeFatality.throwIfFatal"))
-        assertFalse(text.contains("private static void rethrowIfFatal"))
+        assertFalse(text.contains("private fun rethrowIfFatal"))
     }
 
     @Test
