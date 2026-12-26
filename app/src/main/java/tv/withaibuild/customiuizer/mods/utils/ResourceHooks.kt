@@ -39,7 +39,12 @@ class ResourceHooks {
         val entry = current[id] ?: resolve(res, id, current) ?: return chain.proceed()
         val value = when (entry.type) {
             ReplacementType.OBJECT -> entry.value
-            ReplacementType.DENSITY -> (entry.value as Float) * res.displayMetrics.density
+            ReplacementType.DENSITY -> try {
+                (entry.value as Float) * res.displayMetrics.density
+            } catch (t: Throwable) {
+                logNonFatal(t)
+                null
+            }
             ReplacementType.ID -> moduleValue(getter, entry.value as Int, chain)
         } ?: return chain.proceed()
         return if (value is Float && (getter == Getter.OFFSET || getter == Getter.SIZE)) value.toInt() else value

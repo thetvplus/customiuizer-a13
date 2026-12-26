@@ -92,15 +92,17 @@ class HookerClassHelper private constructor() {
             beforeHook(before)
             var result = before.result
             var throwable = before.throwable
-            if (!before.skipped) {
+            if (before.skipped) {
+                RuntimeFatality.throwIfFatal(throwable)
+            } else {
                 try {
                     val args = before.rewritten
                     result = if (args == null) chain.proceed() else chain.proceed(args)
                 } catch (t: Throwable) {
+                    RuntimeFatality.throwIfFatal(t)
                     throwable = t
                 }
             }
-            RuntimeFatality.throwIfFatal(throwable)
             if (hasAfter) {
                 val after = AfterHookCallback(before, result, throwable)
                 afterHook(after)

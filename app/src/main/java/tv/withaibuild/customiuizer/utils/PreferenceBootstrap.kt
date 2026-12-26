@@ -109,15 +109,19 @@ class PreferenceBootstrap(
             listener = callback
             return true
         } catch (t: Throwable) {
-            try {
-                prefs.unregisterOnSharedPreferenceChangeListener(callback)
-            } catch (cleanup: Throwable) {
-                RuntimeFatality.throwIfFatal(cleanup)
-                XposedHelpers.log("PreferenceBootstrap listener rollback failed", cleanup)
-            }
+            rollbackListener(prefs, callback)
             RuntimeFatality.throwIfFatal(t)
             recordFailure("register_listener", t)
             return false
+        }
+    }
+
+    private fun rollbackListener(prefs: SharedPreferences, callback: OnSharedPreferenceChangeListener) {
+        try {
+            prefs.unregisterOnSharedPreferenceChangeListener(callback)
+        } catch (cleanup: Throwable) {
+            RuntimeFatality.throwIfFatal(cleanup)
+            XposedHelpers.log("PreferenceBootstrap listener rollback failed", cleanup)
         }
     }
 

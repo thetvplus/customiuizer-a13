@@ -14,7 +14,7 @@ class HookerClassHelperFatalityContractTest(unittest.TestCase):
     def test_only_shared_fatality_policy(self):
         self.assertNotIn("fun throwIfFatal", self.text)
         self.assertNotIn("throwIfOutOfMemory", self.text)
-        self.assertEqual(self.text.count("RuntimeFatality.throwIfFatal("), 3)
+        self.assertEqual(self.text.count("RuntimeFatality.throwIfFatal("), 4)
         policy = (UTILS / "RuntimeFatality.kt").read_text(encoding="utf-8")
         self.assertEqual(policy.count("fun throwIfFatal("), 1)
         for error in ("OutOfMemoryError", "ThreadDeath", "VirtualMachineError"):
@@ -32,7 +32,8 @@ class HookerClassHelperFatalityContractTest(unittest.TestCase):
 
     def test_host_failure_precedes_after_hook(self):
         body = self.method("intercept")
-        check = body.index("RuntimeFatality.throwIfFatal(throwable)")
+        check = body.index("RuntimeFatality.throwIfFatal(t)")
+        self.assertLess(body.index("RuntimeFatality.throwIfFatal(throwable)"), body.index("if (hasAfter)"))
         self.assertLess(body.index("chain.proceed()"), check)
         self.assertLess(body.index("chain.proceed(args)"), check)
         self.assertLess(check, body.index("if (hasAfter)"))
