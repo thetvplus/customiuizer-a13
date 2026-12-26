@@ -490,6 +490,7 @@ class SettingsNavigationTest {
             assertEquals(listOf("pref_key_system_statusbar_duo_btbattery"), duo.map { it.key })
             val keyboards = index.matching(searchTerms("Gboard")).map { it.key }
             assertTrue("pref_key_controls_hide_ime_dismiss_button" in keyboards)
+            assertTrue("pref_key_controls_imebackalticon" in keyboards)
             assertFalse("pref_key_controls_nonavbar" in keyboards)
             val destinations = index.groupBy { mod ->
                 val page = requireNotNull(SettingsPages.category(mod.category))

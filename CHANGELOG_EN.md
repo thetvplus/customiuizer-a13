@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Fixed 5G and refresh rate tiles potentially toggling NFC and restored tile tap vibration. The keyboard back icon setting for gesture navigation on Chinese ROMs is now under Keyboard.
 - Keep the original PIN keys on unfamiliar lock screen layouts. Floating window exclusions now use only the dedicated methods and leave shared system lists intact.
 - Fixed sticky floating windows and the volume-down double press for the flashlight on some HyperOS 1 devices. Power button double presses can now use a separate action at the same time.
 - Fixed icon title size and shadow settings on some launchers. Renaming an app now changes only the displayed name. Removing the alias shows the launcher's current name.

@@ -27,8 +27,6 @@ import tv.withaibuild.customiuizer.utils.HookUtils
 
 object SystemNotificationAndShareHooks {
 
-    private val hookedTiles = ArrayList<String>()
-
     @JvmStatic
     fun ColorizeNotificationCardHook(lpparam: PackageReadyParam) {
         val ColorScheme = XposedHelpers.findClassIfExists("com.android.systemui.monet.ColorScheme", lpparam.classLoader)
@@ -230,22 +228,19 @@ object SystemNotificationAndShareHooks {
 
     @JvmStatic
     fun QSHapticHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.android.systemui.qs.tileimpl.QSFactoryImpl", lpparam.classLoader, "createTileInternal", String::class.java, object : MethodHook() {
+        val tile = XposedHelpers.findClassIfExists("com.android.systemui.qs.tileimpl.QSTileImpl", lpparam.classLoader) ?: return
+        val state = XposedHelpers.findFieldIfExists(tile, "mState") ?: return
+        val availability = XposedHelpers.findFieldIfExists(state.type, "state") ?: return
+        val context = XposedHelpers.findFieldIfExists(tile, "mContext") ?: return
+        ModuleHelper.findAndHookMethod(tile, "click", View::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val tile = param.result ?: return
-                val tileClass = tile.javaClass.canonicalName ?: return
-                if (!hookedTiles.contains(tileClass)) {
-                    ModuleHelper.hookAllMethods(tileClass, lpparam.classLoader, "handleClick", object : MethodHook() {
-                        override fun after(param: AfterHookCallback) {
-                            val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                            val ignoreSystem = MainModule.mPrefs.getBoolean("system_qshaptics_ignore")
-                            val opt = MainModule.mPrefs.getStringAsInt("system_qshaptics", 1)
-                            if (opt == 2) HookUtils.performLightVibration(mContext, ignoreSystem)
-                            else if (opt == 3) HookUtils.performStrongVibration(mContext, ignoreSystem)
-                        }
-                    })
-                    hookedTiles.add(tileClass)
-                }
+                if (param.throwable != null || param.isSkipped) return
+                val prefs = MainModule.mPrefs
+                val mode = prefs.getStringAsInt("system_qshaptics", 1)
+                if (mode !in 2..3) return
+                val owner = param.thisObject ?: return
+                if (availability.getInt(state.get(owner) ?: return) == 0) return
+                HookUtils.performVibration(context.get(owner) as? Context, mode == 3, prefs.getBoolean("system_qshaptics_ignore"))
             }
         })
     }

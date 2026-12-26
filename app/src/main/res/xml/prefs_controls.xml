@@ -239,13 +239,6 @@
 			android:dependency="pref_key_controls_nonavbar"
 			android:title="@string/controls_hidenavbar_whenscreenshot_title"
 			/>
-		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
-			android:key="pref_key_controls_imebackalticon"
-			miuizer:searchKeywords="@string/settings_keywords_keyboard"
-			android:title="@string/controls_imebackalticon_title"
-			android:summary="@string/controls_imebackalticon_summ"
-			android:defaultValue="false"
-			android:dependency="pref_key_controls_nonavbar"/>
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_controls_navbarheight"
 			android:title="@string/controls_navbarheight_title"
@@ -269,6 +262,13 @@
 
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 			android:title="@string/prefs_group_keyboard" />
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_controls_imebackalticon"
+			miuizer:searchKeywords="@string/settings_keywords_keyboard"
+			android:title="@string/controls_imebackalticon_title"
+			android:summary="@string/controls_imebackalticon_summ"
+			android:defaultValue="false"
+			android:dependency="pref_key_controls_nonavbar"/>
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_nonavbar_fix_inputmethod"
 			miuizer:searchKeywords="@string/settings_keywords_keyboard"

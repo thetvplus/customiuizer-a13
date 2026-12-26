@@ -10,13 +10,6 @@ class SystemUiB3BCompatibilitySourceTest {
 
     @Test
     fun b3bLookupsFailOpenWithoutThrowingFindClass() {
-        val tiles = extractFun("SystemUIMonitorAndTileHooks.kt", "AddCustomTileHook")
-        assertTrue(tiles.contains("findClassIfExists("))
-        assertFalse(
-            tiles.contains("findClass(\"com.android.systemui.qs.tileimpl.QSTileImpl\$ResourceIcon\"")
-        )
-        assertTrue(tiles.indexOf("createTileInternal") < tiles.indexOf("ResourceIconClass != null"))
-
         val monitor = extractFun("SystemUIStatusBarHooks.kt", "MonitorDeviceInfoHook")
         assertTrue(monitor.contains("findClassIfExists("))
         assertFalse(

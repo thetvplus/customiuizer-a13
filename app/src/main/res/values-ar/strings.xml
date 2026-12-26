@@ -620,8 +620,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">إخفاء شريط الملاحة و كامل الشاشة مؤشر</string>
     <string name="controls_nonavbar_fix_inputmethod_title">اضبط الاستفادة المثلى من لوحة المفاتيح بشاشة كاملة</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">أضف تطبيقات طرق الإدخال إلى نطاق LSPosed أولًا.</string>
-    <string name="controls_imebackalticon_title">زر رجوع متكيّف</string>
-    <string name="controls_imebackalticon_summ">تغيير أيقونة الرجوع عند إدخال النص</string>
+    <string name="controls_imebackalticon_title">أيقونة الرجوع عند الكتابة</string>
+    <string name="controls_imebackalticon_summ">في النظام الصيني مع التنقل بالإيماءات، تعرض أيقونة الرجوع سهم الإخفاء عند ظهور لوحة المفاتيح</string>
     <string name="controls_hide_ime_dismiss_button_title">إخفاء لوحة المفاتيح أزِر</string>
     <string name="controls_hide_ime_dismiss_button_summ">إخفاء أسفل يسار اصرف زر بينما لوحة المفاتيح هو بوصة إيماءة تصفح</string>
     <string name="controls_navbarheight_title">ارتفاع شريط التنقل</string>

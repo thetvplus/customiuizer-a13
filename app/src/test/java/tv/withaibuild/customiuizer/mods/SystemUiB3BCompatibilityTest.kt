@@ -1,7 +1,10 @@
 package tv.withaibuild.customiuizer.mods
 
+import com.android.systemui.navigationbar.NavigationBar
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -40,8 +43,14 @@ class SystemUiB3BCompatibilityTest {
     }
 
     @Test
+    fun missingNfcTileLeavesTheFactoryUntouched() {
+        SystemUIMonitorAndTileHooks.AddCustomTileHook(lpparam(hidingClassLoader(NFC_TILE)))
+        assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
+    }
+
+    @Test
     fun addCustomTileMissingResourceIcon_stillInstallsIndependentTileHooks() {
-        SystemUIMonitorAndTileHooks.AddCustomTileHook(lpparam(parentClassLoader))
+        SystemUIMonitorAndTileHooks.AddCustomTileHook(lpparam(hidingClassLoader(RESOURCE_ICON)))
 
         assertTrue(
             FakeXposedInterface.recordedHooks.any {
@@ -66,6 +75,42 @@ class SystemUiB3BCompatibilityTest {
                 it.executable.declaringClass.name == RESOURCE_ICON
             }
         )
+    }
+
+    @Test
+    fun gestureBackIconOnlyCompletesSkippedDomesticUpdatesForItsDisplay() {
+        Controls.ImeBackAltIconHook(lpparam(parentClassLoader))
+        val bar = NavigationBar()
+        fun ime(visibility: Int, display: Int = 1, disposition: Int = 0) {
+            invokeRecordedRomHook(bar, "setImeWindowStatus", listOf(display, null, visibility, disposition, true))
+        }
+        ime(2, display = 0)
+        ime(2, disposition = 3)
+        bar.mEdgeBackGestureHandler.enabled = false
+        ime(2)
+        bar.mEdgeBackGestureHandler.enabled = true
+        assertTrue(bar.updates.isEmpty())
+        ime(2)
+        ime(2)
+        ime(0)
+        val failure = IllegalStateException("host")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(bar, "setImeWindowStatus", listOf(1, null, 2, 0, true)) { throw failure }
+        })
+        assertEquals(listOf(5, 4), bar.updates)
+        assertEquals(2, bar.modeChecks)
+        assertEquals(2, bar.syncs)
+    }
+
+    @Test
+    fun internationalBuildKeepsNativeImeHandling() {
+        try {
+            miui.os.Build.IS_INTERNATIONAL_BUILD = true
+            Controls.ImeBackAltIconHook(lpparam(parentClassLoader))
+            assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
+        } finally {
+            miui.os.Build.IS_INTERNATIONAL_BUILD = false
+        }
     }
 
     @Test

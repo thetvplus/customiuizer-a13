@@ -625,8 +625,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">截图时隐藏导航栏或手势提示线</string>
     <string name="controls_nonavbar_fix_inputmethod_title">修复输入法全面屏优化</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">手势线隐藏后，键盘底部边距优化(请将输入法App加入作用域)</string>
-    <string name="controls_imebackalticon_title">反应性返回键</string>
-    <string name="controls_imebackalticon_summ">切换返回键图标为输入模式中的替代方案</string>
+    <string name="controls_imebackalticon_title">键盘返回图标</string>
+    <string name="controls_imebackalticon_summ">国行系统使用手势导航时，键盘弹出后将返回图标切换为收起箭头</string>
     <string name="controls_hide_ime_dismiss_button_title">隐藏输入法收回按键</string>
     <string name="controls_hide_ime_dismiss_button_summ">在手势导航下隐藏输入法显示时底部左侧的收回按键</string>
     <string name="controls_navbarheight_title">导航栏高度</string>

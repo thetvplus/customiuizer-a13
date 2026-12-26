@@ -614,8 +614,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">Ocultar barra de navegação e indicador de tela cheia ao capturar uma tela</string>
     <string name="controls_nonavbar_fix_inputmethod_title">Corrigir otimização de teclado em tela cheia</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">Adicione apps no método de entrada ao escopo do LSPosed primeiro</string>
-    <string name="controls_imebackalticon_title">Botão voltar reativo</string>
-    <string name="controls_imebackalticon_summ">Alternar ícone do botão voltar para outro no modo de entrada</string>
+    <string name="controls_imebackalticon_title">Ícone de voltar do teclado</string>
+    <string name="controls_imebackalticon_summ">Na ROM chinesa com gestos, mostra a seta para ocultar o teclado ao abri-lo</string>
     <string name="controls_navbarheight_title">Altura da barra de navegação</string>
     <string name="controls_backlong_title">Ação de pressão longa para retornar</string>
     <string name="controls_homelong_title">Ação de pressão longa no botão de início</string>

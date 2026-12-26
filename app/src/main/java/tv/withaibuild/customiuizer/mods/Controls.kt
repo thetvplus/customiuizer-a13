@@ -11,6 +11,7 @@ import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -851,12 +852,39 @@ object Controls {
 
     @JvmStatic
     fun ImeBackAltIconHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.StatusBar", lpparam.classLoader, "setImeWindowStatus", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val mNavigationBarView = XposedHelpers.getObjectField(param.thisObject, "mNavigationBarView")
-                if (mNavigationBarView != null) XposedHelpers.callMethod(mNavigationBarView, "setNavigationIconHints", param.getArg(1), false)
-            }
-        })
+        val loader = lpparam.classLoader
+        val build = XposedHelpers.findClassIfExists("miui.os.Build", loader) ?: return
+        if (ModuleHelper.getStaticObjectFieldSilently(build, "IS_INTERNATIONAL_BUILD") != false) return
+        val nav = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.NavigationBar", loader) ?: return
+        val display = XposedHelpers.findFieldIfExists(nav, "mDisplayId") ?: return
+        val hints = XposedHelpers.findFieldIfExists(nav, "mNavigationIconHints") ?: return
+        val handler = XposedHelpers.findFieldIfExists(nav, "mEdgeBackGestureHandler") ?: return
+        val helper = XposedHelpers.findFieldIfExists(nav, "mNavBarHelper") ?: return
+        val gesture = XposedHelpers.findMethodExactIfExists(handler.type, "miuiEnableGesture") ?: return
+        val shown = XposedHelpers.findMethodExactIfExists(helper.type, "isImeShown", Integer.TYPE) ?: return
+        val calculate = XposedHelpers.findMethodExactIfExists(
+            "com.android.systemui.shared.recents.utilities.Utilities", loader, "calculateBackDispositionHints",
+            Integer.TYPE, Integer.TYPE, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType
+        ) ?: return
+        val apply = XposedHelpers.findMethodExactIfExists(nav, "setNavigationIconHints", Integer.TYPE) ?: return
+        val checkModes = XposedHelpers.findMethodExactIfExists(nav, "checkBarModes") ?: return
+        val syncFlags = XposedHelpers.findMethodExactIfExists(nav, "updateSystemUiStateFlags") ?: return
+        ModuleHelper.findAndHookMethod(nav, "setImeWindowStatus", Integer.TYPE, IBinder::class.java,
+            Integer.TYPE, Integer.TYPE, Boolean::class.javaPrimitiveType, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped) return
+                    val bar = param.thisObject ?: return
+                    // Only domestic MIUI gestures skip the host update. The token at index 1 is not a hint.
+                    if (param.getArg(0) != display.getInt(bar) || gesture.invoke(handler.get(bar)) != true) return
+                    val visible = shown.invoke(helper.get(bar), param.getArg(2)) == true
+                    val current = hints.getInt(bar)
+                    val next = calculate.invoke(null, current, param.getArg(3), visible, visible && param.getArg(4) == true) as Int
+                    if ((current xor next) and 1 == 0) return
+                    apply.invoke(bar, current xor 1)
+                    checkModes.invoke(bar)
+                    syncFlags.invoke(bar)
+                }
+            })
     }
 
     /**

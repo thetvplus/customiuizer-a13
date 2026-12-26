@@ -614,8 +614,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">Ẩn thanh điều hướng hoặc dòng nhắc cử chỉ khi chụp ảnh màn hình</string>
     <string name="controls_nonavbar_fix_inputmethod_title">Sửa lỗi tối ưu hóa bàn phím toàn màn hình</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">Trước tiên, thêm ứng dụng InputMethod vào phạm vi LSPosed</string>
-    <string name="controls_imebackalticon_title">Phản ứng phím quay lại</string>
-    <string name="controls_imebackalticon_summ">Chuyển đổi biểu tượng phím quay lại dưới dạng thay thế trong chế độ nhập liệu</string>
+    <string name="controls_imebackalticon_title">Biểu tượng quay lại khi nhập</string>
+    <string name="controls_imebackalticon_summ">Trên ROM Trung Quốc dùng cử chỉ, hiện mũi tên thu gọn khi mở bàn phím</string>
     <string name="controls_navbarheight_title">Chiều cao thanh điều hướng</string>
     <string name="controls_backlong_title">Thao tác nhấn giữ phím quay lại</string>
     <string name="controls_homelong_title">Thao tác nhấn giữ phím home</string>

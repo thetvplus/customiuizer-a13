@@ -189,6 +189,14 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
 
+## 磁贴与键盘返回图标
+
+[交互查询](../../tools/dexsql/systemui_interactions.sql)与方法解码覆盖 xaga、fuxi 的 SystemUI 和 veux、viva 独立通过 ZIP CRC、DEX 头摘要与校验和的 `classes.dex`。两份 HyperOS 的 `classes2.dex` 均未通过 CRC，不据此判定其他入口缺失。
+
+- `MiuiQSFactory.createTile(String, boolean)` 经单参重载调用 `createTileInternal(String)`。保留宿主的 `initialize` 和 `postStale`。仅为已开启的两个标识取用 `nfcTileProvider` 提供的新实例。原生 `handleSecondaryClick(View)` 转入 `handleClick(View)`，可改变 NFC 开关。自定义实例须先截断原动作。HyperOS 的 `handleShowStateMessage` 也需隔离。
+- `QSTileImpl.handleDestroy()` 对监听中的磁贴调用 `handleSetListening(false)`。5G 观察者和刷新频率服务随实例释放。振动使用公共 `QSTileImpl.click(View)` 和 `mState.state`。
+- `NavigationBar.setImeWindowStatus(int, IBinder, int, int, boolean)` 的第二参是令牌。国行手势导航会提前返回。只在本显示屏复用 `isImeShown` 与 `calculateBackDispositionHints` 更新返回图标位，保留输入法切换等其他标志。实机仍须确认手势模式下的图标可见性、磁贴点击、振动和实际开关状态。
+
 ## 导航栏附加按键
 
 xaga 的 SystemUI 中，`NavigationBarView.onFinishInflate()` 调用 `updateOrientationViews()` 准备横竖容器。`updateCurrentView()` 按宿主的垂直布局标志选择容器。`updateCurrentRotation()` 从窗口配置更新 `mCurrentRotation`，90° 时反转竖排顺序。附加按键分别在两个容器定位，初次绑定时无需从 Context 获取显示屏。`NavigationBarTransitions.applyDarkIntensity(float)` 通过 `mView` 对应当前导航栏。veux 同形解码只作线索。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。

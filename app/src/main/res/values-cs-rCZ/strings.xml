@@ -614,8 +614,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">Skrýt navigační lištu a celou obrazovku při snímání obrazovky</string>
     <string name="controls_nonavbar_fix_inputmethod_title">Opravit optimalizaci klávesnice na celou obrazovku</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">Přidat aplikace InputMethod do LSPosed rozsahu</string>
-    <string name="controls_imebackalticon_title">Reaktivní tlačítko Zpět</string>
-    <string name="controls_imebackalticon_summ">Přepnutí ikony tlačítka zpět na alternativní ikonu v režimu zadávání</string>
+    <string name="controls_imebackalticon_title">Ikona Zpět při psaní</string>
+    <string name="controls_imebackalticon_summ">V čínské ROM při navigaci gesty zobrazí šipku pro skrytí klávesnice</string>
     <string name="controls_navbarheight_title">Výška navigačního panelu</string>
     <string name="controls_backlong_title">Akce dlouhého stisku zpět</string>
     <string name="controls_homelong_title">Akce dlouhého stisku domů</string>

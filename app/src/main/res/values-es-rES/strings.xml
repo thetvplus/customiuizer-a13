@@ -613,8 +613,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">Esconder la barra de navegación e indicador de pantalla completa al tomar captura de pantalla</string>
     <string name="controls_nonavbar_fix_inputmethod_title">Corregir optimización de teclado en pantalla completa</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">Añadir primero el método de entrada al scope de LSPosed</string>
-    <string name="controls_imebackalticon_title">Reactivar el botón de regreso</string>
-    <string name="controls_imebackalticon_summ">Cambiar el ícono de botón atrás al alternativo en modo de entrada</string>
+    <string name="controls_imebackalticon_title">Icono de retroceso del teclado</string>
+    <string name="controls_imebackalticon_summ">En ROM chinas con gestos, muestra la flecha para ocultar el teclado al abrirlo</string>
     <string name="controls_navbarheight_title">Altura de la barra de navegación</string>
     <string name="controls_backlong_title">Acción de pulsación larga botón atrás</string>
     <string name="controls_homelong_title">Acción de pulsación larga botón inicio</string>

@@ -613,8 +613,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">Скрыть панель навигации и полноэкранный индикатор при скриншоте</string>
     <string name="controls_nonavbar_fix_inputmethod_title">Исправление оптимизации полноэкранной клавиатуры</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">Сначала добавьте приложение клавиатуры в LSPosed</string>
-    <string name="controls_imebackalticon_title">Динамическая кнопка Назад</string>
-    <string name="controls_imebackalticon_summ">Переключает иконку кнопки Назад на альтернативную в режиме ввода</string>
+    <string name="controls_imebackalticon_title">Значок «Назад» при вводе</string>
+    <string name="controls_imebackalticon_summ">В китайской прошивке при управлении жестами показывает стрелку для скрытия клавиатуры</string>
     <string name="controls_navbarheight_title">Высота панели</string>
     <string name="controls_backlong_title">Действие на долгое нажатие кнопки Назад</string>
     <string name="controls_homelong_title">Действие на долгое нажатие кнопки Домой</string>

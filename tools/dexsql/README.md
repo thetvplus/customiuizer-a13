@@ -10,6 +10,7 @@
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
 python -m tools.rom_catalog "$ROM" screenshot --query screenshot_candidates
 python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract --query duo_statusbar_contract
+python -m tools.rom_catalog "$ROM" systemui --query systemui_interactions
 python -m tools.rom_catalog "$ROM" systemui services --query notification_click_contract
 python -m tools.rom_catalog "$ROM" miui-framework --query notification_click_contract
 python -m tools.rom_catalog "$ROM" systemui plugin --query ios_volume_style_contract

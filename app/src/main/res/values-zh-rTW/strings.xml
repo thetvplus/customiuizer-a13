@@ -601,8 +601,8 @@
     <string name="controls_volumemedia_vibrate_summ">執行長按動作時振動</string>
     <string name="controls_mods_navbar">導航欄</string>
     <string name="controls_nonavbar_title">隱藏導航欄</string>
-    <string name="controls_imebackalticon_title">反應性返回鍵</string>
-    <string name="controls_imebackalticon_summ">切換返回鍵圖示為輸入模式中的替代方案</string>
+    <string name="controls_imebackalticon_title">鍵盤返回圖示</string>
+    <string name="controls_imebackalticon_summ">中國版系統使用手勢導覽時，鍵盤顯示後將返回圖示切換為收合箭頭</string>
     <string name="controls_hide_ime_dismiss_button_title">隱藏輸入法收回按鍵</string>
     <string name="controls_hide_ime_dismiss_button_summ">在手勢導覽下隱藏輸入法顯示時底部左側的收回按鍵</string>
     <string name="controls_navbarheight_title">導航欄高度</string>

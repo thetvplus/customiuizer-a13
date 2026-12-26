@@ -586,8 +586,8 @@ ss - iki basamaklı saniye(09)</string>
     <string name="controls_hidenavbar_whenscreenshot_title">Ekran görüntüsü alırken gezinme çubuğunu ve tam ekran göstergesini gizle</string>
     <string name="controls_nonavbar_fix_inputmethod_title">Tam ekran klavye optimizasyonunu düzeltin</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">Önce LSPosed kapsamına InputMethod uygulamalarını ekleyin</string>
-    <string name="controls_imebackalticon_title">Yeniden aktif Geri düğmesi</string>
-    <string name="controls_imebackalticon_summ">Giriş modunda geri düğmesi simgesini alternatif olarak değiştirin</string>
+    <string name="controls_imebackalticon_title">Klavye geri simgesi</string>
+    <string name="controls_imebackalticon_summ">Çin ROM’unda hareketle gezinirken klavye açıldığında gizleme okunu gösterir</string>
     <string name="controls_navbarheight_title">Gezinme çubuğu yüksekliği</string>
     <string name="controls_backlong_title">Geri uzun basma eylemi</string>
     <string name="controls_homelong_title">Ana sayfaya uzun basma eylemi</string>

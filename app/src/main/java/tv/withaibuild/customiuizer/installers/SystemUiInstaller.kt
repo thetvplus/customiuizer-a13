@@ -123,8 +123,10 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_removedismiss")) FeatureDispatcher.installById("hideDismissView", systemuiRuntime)
         if (prefs.getBoolean("system_drawer_removeshortcut")) SystemUINotificationHooks.HideNoficationAccessIconHook(lpparam)
         if (prefs.getBoolean("controls_nonavbar")) Controls.HideNavBarHook(lpparam)
-        else if (prefs.getBoolean("controls_hidenavbar_whenscreenshot")) FeatureDispatcher.installById("hideNavBarBeforeScreenshot", systemuiRuntime)
-        if (prefs.getBoolean("controls_imebackalticon")) Controls.ImeBackAltIconHook(lpparam)
+        else {
+            if (prefs.getBoolean("controls_hidenavbar_whenscreenshot")) FeatureDispatcher.installById("hideNavBarBeforeScreenshot", systemuiRuntime)
+            if (prefs.getBoolean("controls_imebackalticon")) Controls.ImeBackAltIconHook(lpparam)
+        }
         if (prefs.getBoolean("controls_hide_ime_dismiss_button")) Controls.HideImeDismissButtonHook(lpparam)
         if (prefs.getBoolean("system_visualizer")) SystemAudioAndVisualAndMoreHooks.AudioVisualizerHook(lpparam)
         if (prefs.getBoolean("system_nosilentvibrate")

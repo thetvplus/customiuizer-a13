@@ -614,8 +614,8 @@
     <string name="controls_hidenavbar_whenscreenshot_title">スクリーンショット時にナビゲーションバー、フルスクリーンインジケーターを非表示にする</string>
     <string name="controls_nonavbar_fix_inputmethod_title">フルスクリーンキーボードの最適化を修正</string>
     <string name="controls_nonavbar_fix_inputmethod_summ">始めに文字入力アプリをLSPosedのスコープに追加してください</string>
-    <string name="controls_imebackalticon_title">反応型の戻るボタン</string>
-    <string name="controls_imebackalticon_summ">入力モード時に戻るボタンのアイコンを別の物に変更します</string>
+    <string name="controls_imebackalticon_title">キーボードの戻るアイコン</string>
+    <string name="controls_imebackalticon_summ">中国版のジェスチャー操作時に、キーボードが開くと戻るアイコンを下向きの矢印に変更</string>
     <string name="controls_navbarheight_title">ナビゲーションバーの高さ</string>
     <string name="controls_backlong_title">バックボタン長押しのアクション</string>
     <string name="controls_homelong_title">ホームボタン長押しのアクション</string>
