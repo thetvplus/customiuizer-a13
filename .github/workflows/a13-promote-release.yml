@@ -1,0 +1,105 @@
+name: A13 Stable Release
+run-name: A13 Stable Release / build ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.build_run_id }} / ${{ github.event_name == 'workflow_run' && 'both' || inputs.destination }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Successful A13 Signed Build run ID (original artifact required)
+        type: string
+        required: true
+      destination:
+        description: Verify only, publish source, or publish source then Xposed
+        type: choice
+        required: true
+        default: actions-only
+        options: [actions-only, source, both]
+      authorization:
+        description: 'To publish, type: publish <versionName> from <build_run_id>'
+        type: string
+        required: false
+  workflow_run:
+    workflows: [A13 Signed Build]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a13-release-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-signed-build.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'workflow_run'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    outputs:
+      source_sha: ${{ steps.candidate.outputs.source_sha }}
+      apk_sha256: ${{ steps.candidate.outputs.apk_sha256 }}
+      run_attempt: ${{ steps.candidate.outputs.run_attempt }}
+      artifact_id: ${{ steps.candidate.outputs.artifact_id }}
+    steps:
+      - name: Checkout trusted tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: false
+      - name: Install pinned SDK
+        run: bash tools/ci_install_android_sdk.sh
+      - name: Verify original candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.build_run_id }}
+          RELEASE_DESTINATION: ${{ github.event_name == 'workflow_run' && 'both' || inputs.destination }}
+          RELEASE_AUTHORIZATION: ${{ inputs.authorization }}
+        run: python tools/signed_release.py fetch --directory "$RUNNER_TEMP/original-candidate"
+
+  publish:
+    needs: verify
+    if: github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-signed-build.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'workflow_run')) && needs.verify.outputs.artifact_id != '' && (github.event_name == 'workflow_run' || (inputs.destination != 'actions-only' && inputs.authorization != ''))
+    environment: release-publishing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - name: Checkout trusted tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: false
+      - name: Install pinned SDK
+        run: bash tools/ci_install_android_sdk.sh
+      - name: Publish verified original candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          A13_XPOSED_RELEASE_TOKEN: ${{ secrets.A13_XPOSED_RELEASE_TOKEN }}
+          BUILD_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.build_run_id }}
+          RELEASE_DESTINATION: ${{ github.event_name == 'workflow_run' && 'both' || inputs.destination }}
+          RELEASE_AUTHORIZATION: ${{ inputs.authorization }}
+          VERIFIED_SOURCE_SHA: ${{ needs.verify.outputs.source_sha }}
+          VERIFIED_APK_SHA256: ${{ needs.verify.outputs.apk_sha256 }}
+          VERIFIED_RUN_ATTEMPT: ${{ needs.verify.outputs.run_attempt }}
+          VERIFIED_ARTIFACT_ID: ${{ needs.verify.outputs.artifact_id }}
+        run: python tools/signed_release.py publish --directory "$RUNNER_TEMP/original-candidate"
