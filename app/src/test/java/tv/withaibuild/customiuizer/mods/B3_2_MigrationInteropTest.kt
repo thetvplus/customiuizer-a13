@@ -79,12 +79,9 @@ class B3_2_MigrationInteropTest {
     }
 
     @Test
-    fun `Various exposes zero-arg hook methods`() {
+    fun `Various exposes independent low battery and package scoped alarm hooks`() {
         val clazz = Class.forName("tv.withaibuild.customiuizer.mods.Various")
-        val methods = arrayOf("NoLowBatteryWarningHook", "AlarmCompatHook")
-        for (name in methods) {
-            val method = clazz.getMethod(name)
-            assertNotNull("$name missing", method)
-        }
+        assertNotNull(clazz.getMethod("NoLowBatteryWarningHook"))
+        assertNotNull(clazz.getMethod("AlarmCompatHook", String::class.java))
     }
 }

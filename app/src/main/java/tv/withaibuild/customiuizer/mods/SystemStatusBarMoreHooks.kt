@@ -1,5 +1,6 @@
 package tv.withaibuild.customiuizer.mods
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,7 +13,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import tv.withaibuild.customiuizer.MainModule
-import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
@@ -20,6 +20,7 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.HookUtils
+import java.lang.ref.WeakReference
 
 object SystemStatusBarMoreHooks {
 
@@ -27,184 +28,212 @@ object SystemStatusBarMoreHooks {
     fun HideIconsBattery1Hook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.views.MiuiBatteryMeterView", lpparam.classLoader, "initMiuiView", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val mBatteryIconView = XposedHelpers.getObjectField(param.thisObject, "mBatteryIconView") as? ImageView ?: return
-                mBatteryIconView.visibility = View.GONE
+                if (mBatteryIconView.visibility != View.GONE) mBatteryIconView.visibility = View.GONE
             }
         })
     }
 
     @JvmStatic
     fun HideIconsBattery2Hook(lpparam: PackageReadyParam) {
-        val hideNormalPercentage = MainModule.mPrefs.getBoolean("system_statusbaricons_battery2")
+        val loader = lpparam.classLoader
+        val meter = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.views.MiuiBatteryMeterView", loader) ?: return
+        val mark = XposedHelpers.findFieldIfExists(meter, "mBatteryPercentMarkView")
+        val percent = XposedHelpers.findFieldIfExists(meter, "mBatteryPercentView")
+        val charging = XposedHelpers.findFieldIfExists(meter, "mBatteryChargingView")
+        val inner = XposedHelpers.findFieldIfExists(meter, "mBatteryChargingInView")
         val batteryId = ResourceHooks.getFakeResId("batterview_in_statusbar")
-        if (hideNormalPercentage) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mBatteryView = XposedHelpers.getObjectField(param.thisObject, "mBattery") as? View ?: return
-                    mBatteryView.setTag(batteryId, true)
-                }
-            })
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.KeyguardStatusBarView", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mBatteryView = XposedHelpers.getObjectField(param.thisObject, "mBatteryView") as? View ?: return
-                    mBatteryView.setTag(batteryId, true)
-                }
-            })
+
+        fun hide(view: Any?) {
+            if (view is View && view.visibility != View.GONE) view.visibility = View.GONE
         }
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.views.MiuiBatteryMeterView", lpparam.classLoader, "updateChargeAndText", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (MainModule.mPrefs.getBoolean("system_statusbaricons_battery4")) {
-                    val mBatteryPercentMarkView = XposedHelpers.getObjectField(param.thisObject, "mBatteryPercentMarkView") as? TextView ?: return
-                    mBatteryPercentMarkView.visibility = View.GONE
-                }
-                if (MainModule.mPrefs.getBoolean("system_statusbaricons_battery3")) {
-                    val mBatteryChargingView = XposedHelpers.getObjectField(param.thisObject, "mBatteryChargingView") as? ImageView ?: return
-                    mBatteryChargingView.visibility = View.GONE
-                    try {
-                        val mBatteryChargingInView = XposedHelpers.getObjectField(param.thisObject, "mBatteryChargingInView") as? ImageView
-                        mBatteryChargingInView?.visibility = View.GONE
-                    } catch (ignore: Throwable) {
-                        if (ignore is OutOfMemoryError || ignore is ThreadDeath || ignore is VirtualMachineError) throw ignore
-}
-                }
-                if (hideNormalPercentage) {
-                    val mBatteryView = param.thisObject as? View ?: return
-                    if (mBatteryView.getTag(batteryId) != null) {
-                        val percentView = XposedHelpers.getObjectField(param.thisObject, "mBatteryPercentMarkView") as? View ?: return
-                        percentView.visibility = View.GONE
-                        val percentView2 = XposedHelpers.getObjectField(param.thisObject, "mBatteryPercentView") as? View ?: return
-                        percentView2.visibility = View.GONE
+
+        // Only the two status bars opt out of digits. The control center shares this meter class.
+        if (MainModule.mPrefs.getBoolean("system_statusbaricons_battery2")) {
+            fun markStatusBar(name: String, field: String) {
+                ModuleHelper.findAndHookMethod(name, loader, "onFinishInflate", object : MethodHook() {
+                    override fun after(param: AfterHookCallback) {
+                        if (param.throwable != null || param.isSkipped) return
+                        val view = XposedHelpers.getObjectField(param.thisObject, field) as? View ?: return
+                        if (!meter.isInstance(view)) return
+                        view.setTag(batteryId, true)
+                        if (MainModule.mPrefs.getBoolean("system_statusbaricons_battery2")) {
+                            hide(percent?.get(view))
+                            hide(mark?.get(view))
+                        }
                     }
+                })
+            }
+            markStatusBar("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", "mBattery")
+            markStatusBar("com.android.systemui.statusbar.phone.KeyguardStatusBarView", "mBatteryView")
+        }
+        ModuleHelper.findAndHookMethod(meter, "updateChargeAndText", object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
+                val view = param.thisObject as? View ?: return
+                val prefs = MainModule.mPrefs
+                val hideDigits = prefs.getBoolean("system_statusbaricons_battery2") && view.getTag(batteryId) == true
+                if (hideDigits) hide(percent?.get(view))
+                if (hideDigits || prefs.getBoolean("system_statusbaricons_battery4")) hide(mark?.get(view))
+                if (prefs.getBoolean("system_statusbaricons_battery3")) {
+                    hide(charging?.get(view))
+                    hide(inner?.get(view))
                 }
             }
         })
     }
 
-    private var lastState = false
+    private const val ALARM_OBSERVER = "systemui.alarmObserver"
 
-    private fun updateAlarmVisibility(thisObject: Any, state: Boolean) {
-        try {
-            var mIconController = XposedHelpers.getObjectField(thisObject, "mIconController")
-            if (!state) {
-                XposedHelpers.callMethod(mIconController, "setIconVisibility", "alarm_clock", false)
+    private class AlarmIcons(policy: Any, private val context: Context) : BroadcastReceiver() {
+        private val owner = WeakReference(policy)
+        private var next = 0L
+        private var hidden = false
+        private val observer = object : ContentObserver(Handler(context.mainLooper)) {
+            override fun onChange(selfChange: Boolean) {
+                if (!selfChange) ModuleHelper.guarded { update() }
+            }
+        }
+
+        fun start() {
+            val policy = owner.get() ?: return
+            val resolver = context.contentResolver
+            resolver.registerContentObserver(Settings.System.getUriFor("next_alarm_clock_formatted"), false, observer)
+            val filter = IntentFilter(Intent.ACTION_TIME_TICK).apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_LOCALE_CHANGED)
+                addAction("android.intent.action.USER_SWITCHED")
+            }
+            if (!ModuleHelper.registerModuleReceiver(context, "systemui.alarmReceiver", this, filter, Context.RECEIVER_NOT_EXPORTED)) {
+                resolver.unregisterContentObserver(observer)
                 return
             }
+            ModuleHelper.replaceModuleRegistration(ALARM_OBSERVER) {
+                owner.get()?.let { XposedHelpers.removeAdditionalInstanceField(it, ALARM_OBSERVER) }
+                owner.clear()
+                resolver.unregisterContentObserver(observer)
+            }
+            XposedHelpers.setAdditionalInstanceField(policy, ALARM_OBSERVER, this)
+            update()
+        }
 
-            val mContext = XposedHelpers.getObjectField(thisObject, "mContext") as? Context ?: return
-            val nowTime = java.lang.System.currentTimeMillis()
-            val nextTime = try {
-                XposedHelpers.getAdditionalInstanceField(thisObject, "mNextAlarmTime") as? Long
-            } catch (t: Throwable) {
-                if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                null
-            } ?: ModuleHelper.getNextMIUIAlarmTime(mContext)
-            var finalNextTime = nextTime
-            if (finalNextTime == 0L) finalNextTime = HookUtils.getNextStockAlarmTime(mContext)
+        override fun onReceive(context: Context, intent: Intent) {
+            ModuleHelper.guarded { update(refresh = intent.action != Intent.ACTION_TIME_TICK) }
+        }
 
-            var diffMSec = finalNextTime - nowTime
-            if (diffMSec < 0) diffMSec += 7 * 24 * 60 * 60 * 1000
-            val diffHours = (diffMSec - 59 * 1000) / (1000f * 60f * 60f)
-            val vis = diffHours <= MainModule.mPrefs.getInt("system_statusbaricons_alarmn", 0).toFloat()
-            XposedHelpers.callMethod(mIconController, "setIconVisibility", "alarm_clock", vis)
-            mIconController = XposedHelpers.getObjectField(thisObject, "miuiDripLeftStatusBarIconController")
-            XposedHelpers.callMethod(mIconController, "setIconVisibility", "alarm_clock", vis)
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            XposedHelpers.log(t)
+        fun update(nativeUpdate: Boolean = false, refresh: Boolean = true) {
+            val policy = owner.get() ?: return
+            // onMiuiAlarmChanged writes both icons, including the false case.
+            if (nativeUpdate) hidden = false
+            if (!XposedHelpers.getBooleanField(policy, "mHasAlarm")) {
+                hidden = false
+                return
+            }
+            if (refresh) {
+                val controller = ModuleHelper.getObjectFieldSilently(policy, "mNextAlarmController")
+                val user = ModuleHelper.getObjectFieldSilently(controller, "mCurrentUserId") as? Int
+                next = if (user != null && user != 0) 0L else {
+                    val miui = ModuleHelper.getNextMIUIAlarmTime(context)
+                    if (miui > 0L) miui else {
+                        val stock = ModuleHelper.getObjectFieldSilently(policy, "mNextAlarm") as? AlarmManager.AlarmClockInfo
+                        stock?.triggerTime ?: HookUtils.getNextStockAlarmTime(context)
+                    }
+                }
+            }
+            val hours = MainModule.mPrefs.getInt("system_statusbaricons_alarmn", 0)
+            val hide = hours > 0 && next - System.currentTimeMillis() > hours * 3_600_000L + 59_000L
+            if (hide == hidden) return
+            val slot = XposedHelpers.getObjectField(policy, "mSlotAlarmClock") as? String ?: return
+            val main = XposedHelpers.getObjectField(policy, "mIconController") ?: return
+            val left = ModuleHelper.getObjectFieldSilently(policy, "miuiDripLeftStatusBarIconController")
+            XposedHelpers.callMethod(main, "setIconVisibility", slot, !hide)
+            if (left != null && left !== ModuleHelper.NOT_EXIST_SYMBOL && left !== main) {
+                XposedHelpers.callMethod(left, "setIconVisibility", slot, !hide)
+            }
+            hidden = hide
         }
     }
 
     @JvmStatic
     fun HideIconsSelectiveAlarmHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy", lpparam.classLoader, object : MethodHook() {
+        val loader = lpparam.classLoader
+        val policyClass = "com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy"
+        ModuleHelper.hookAllConstructors(policyClass, loader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val thisObject = param.thisObject ?: return
-                val mContext = XposedHelpers.getObjectField(thisObject, "mContext") as? Context ?: return
-                XposedHelpers.setAdditionalInstanceField(thisObject, "mNextAlarmTime", ModuleHelper.getNextMIUIAlarmTime(mContext))
-                val resolver = mContext.contentResolver
-
-                val alarmObserver = object : ContentObserver(Handler(mContext.mainLooper)) {
-                    override fun onChange(selfChange: Boolean) {
-                        ModuleHelper.guarded {
-                            if (selfChange) return@guarded
-                            XposedHelpers.setAdditionalInstanceField(thisObject, "mNextAlarmTime", ModuleHelper.getNextMIUIAlarmTime(mContext))
-                            updateAlarmVisibility(thisObject, lastState)
-                        }
-                    }
-                }
-                resolver.registerContentObserver(Settings.System.getUriFor("next_alarm_clock_formatted"), false, alarmObserver)
-                ModuleHelper.replaceModuleRegistration(
-                    "systemui.alarmObserver",
-                    Runnable {
-                        ModuleHelper.guarded("SystemStatusBarMoreHooks.unregisterAlarmObserver") {
-                            resolver.unregisterContentObserver(alarmObserver)
-                        }
-                    }
-                )
-
-                val filter = IntentFilter().apply {
-                    addAction("android.intent.action.TIME_TICK")
-                    addAction("android.intent.action.TIME_SET")
-                    addAction("android.intent.action.TIMEZONE_CHANGED")
-                    addAction("android.intent.action.LOCALE_CHANGED")
-                }
-                val alarmReceiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context, intent: Intent) {
-                        ModuleHelper.guarded("SystemStatusBarMoreHooks.alarmReceiver") {
-                            updateAlarmVisibility(thisObject, lastState)
-                        }
-                    }
-                }
-                ModuleHelper.registerModuleReceiver(
-                    mContext,
-                    "systemui.alarmReceiver",
-                    alarmReceiver,
-                    filter,
-                    Context.RECEIVER_NOT_EXPORTED
-                )
+                if (param.throwable != null || param.isSkipped) return
+                val policy = param.thisObject ?: return
+                val context = XposedHelpers.getObjectField(policy, "mContext") as? Context ?: return
+                AlarmIcons(policy, context).start()
             }
         })
-
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.PhoneStatusBarPolicy", lpparam.classLoader, "updateAlarm", object : MethodHook() {
+        val update = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                lastState = XposedHelpers.getObjectField(param.thisObject, "mHasAlarm") as? Boolean ?: false
-                updateAlarmVisibility(param.thisObject ?: return, lastState)
+                if (param.throwable != null || param.isSkipped) return
+                val policy = param.thisObject ?: return
+                val icons = XposedHelpers.getAdditionalInstanceField(policy, ALARM_OBSERVER) as? AlarmIcons ?: return
+                icons.update(nativeUpdate = param.member.name == "onMiuiAlarmChanged")
             }
-        })
-
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy", lpparam.classLoader, "onMiuiAlarmChanged", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                lastState = XposedHelpers.getObjectField(param.thisObject, "mHasAlarm") as? Boolean ?: false
-                updateAlarmVisibility(param.thisObject ?: return, lastState)
-                param.returnAndSkip(null)
-            }
-        })
+        }
+        ModuleHelper.findAndHookMethod(policyClass, loader, "onMiuiAlarmChanged", update)
+        ModuleHelper.findAndHookMethodSilently("com.android.systemui.statusbar.phone.PhoneStatusBarPolicy", loader, "updateAlarm", update)
     }
 
     @JvmStatic
     fun HideIconsBluetoothHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy", lpparam.classLoader, "updateBluetooth", object : MethodHook() {
+        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy", lpparam.classLoader, "updateBluetooth", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val opt = MainModule.mPrefs.getString("system_statusbaricons_bluetooth", "1").toInt()
-                val isBluetoothConnected = XposedHelpers.callMethod(XposedHelpers.getObjectField(param.thisObject, "mBluetooth"), "isBluetoothConnected") as? Boolean ?: false
-                if (opt == 3 || (opt == 2 && !isBluetoothConnected)) {
-                    val mIconController = XposedHelpers.getObjectField(param.thisObject, "mIconController")
-                    XposedHelpers.callMethod(mIconController, "setIconVisibility", "bluetooth", false)
+                if (param.throwable != null || param.isSkipped) return
+                val policy = param.thisObject ?: return
+                when (MainModule.mPrefs.getStringAsInt("system_statusbaricons_bluetooth", 1)) {
+                    2 -> {
+                        val bluetooth = XposedHelpers.getObjectField(policy, "mBluetooth") ?: return
+                        if (XposedHelpers.callMethod(bluetooth, "isBluetoothConnected") != false) return
+                    }
+                    3 -> Unit
+                    else -> return
                 }
+                val slot = XposedHelpers.getObjectField(policy, "mSlotBluetooth") as? String ?: return
+                XposedHelpers.callMethod(XposedHelpers.getObjectField(policy, "mIconController"), "setIconVisibility", slot, false)
             }
         })
     }
 
     @JvmStatic
     fun DisplayWifiStandardHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarWifiView", lpparam.classLoader, "applyWifiState", object : MethodHook() {
+        val loader = lpparam.classLoader
+        val view = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.StatusBarWifiView", loader) ?: return
+        val state = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.StatusBarSignalPolicy\$WifiIconState", loader) ?: return
+        val code = XposedHelpers.findFieldIfExists(state, "wifiStandard") ?: return
+        val show = XposedHelpers.findFieldIfExists(state, "showWifiStandard") ?: return
+        val copy = XposedHelpers.findMethodExactIfExists(state, "copy") ?: return
+        val label = XposedHelpers.findFieldIfExists(view, "mWifiStandardView")
+        ModuleHelper.findAndHookMethod(view, "applyWifiState", state, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val wifiState = param.getArg(0)
-                if (wifiState != null) {
-                    val opt = MainModule.mPrefs.getStringAsInt("system_statusbaricons_wifistandard", 1)
-                    if (opt == 1) return
-                    val wifiStandard = XposedHelpers.getObjectField(wifiState, "wifiStandard") as? Int ?: 0
-                    XposedHelpers.setObjectField(wifiState, "showWifiStandard", opt == 2 && wifiStandard > 0)
+                val input = param.getArg(0) ?: return
+                val visible = when (MainModule.mPrefs.getStringAsInt("system_statusbaricons_wifistandard", 1)) {
+                    2 -> code.getInt(input) > 0
+                    3 -> false
+                    else -> return
+                }
+                if (show.getBoolean(input) == visible) return
+                // The signal policy also distributes this instance to other icon groups.
+                val local = copy.invoke(input) ?: return
+                if (local === input) return
+                show.setBoolean(local, visible)
+                param.args[0] = local
+            }
+
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped || label == null) return
+                val input = param.getArg(0) ?: return
+                if (!show.getBoolean(input) || MainModule.mPrefs.getStringAsInt("system_statusbaricons_wifistandard", 1) != 2) return
+                // Older MIUI refreshes the number only when visibility changes.
+                val text = label.get(param.thisObject) as? TextView ?: return
+                val standard = code.getInt(input)
+                if (text.visibility == View.VISIBLE && standard > 0 && text.text.toString().toIntOrNull() != standard) {
+                    text.text = standard.toString()
                 }
             }
         })
@@ -221,9 +250,9 @@ object SystemStatusBarMoreHooks {
                         "4G" -> param.result = "LTE"
                         "4G+" -> param.result = "LTE+"
                     }
-                } else {
+                } else if (MainModule.mPrefs.getBoolean("system_statusbar_mobiletype_single")) {
                     val mobileType = MainModule.mPrefs.getString("system_statusbar_mobile_showname", "")
-                    param.result = mobileType
+                    if (mobileType.isNotEmpty()) param.result = mobileType
                 }
             }
         })
@@ -233,8 +262,10 @@ object SystemStatusBarMoreHooks {
     fun NetworkIndicatorWifi(lpparam: PackageReadyParam) {
         val hideWifiActivity = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mWifiActivityView = XposedHelpers.getObjectField(param.thisObject, "mWifiActivityView")
-                XposedHelpers.callMethod(mWifiActivityView, "setVisibility", View.INVISIBLE)
+                if (param.throwable != null || param.isSkipped || param.getArgsCount() != 1 || param.getArg(0) == null) return
+                if (!MainModule.mPrefs.getBoolean("system_networkindicator_wifi")) return
+                val activity = XposedHelpers.getObjectField(param.thisObject, "mWifiActivityView") as? View ?: return
+                if (activity.visibility == View.VISIBLE) activity.visibility = View.INVISIBLE
             }
         }
         ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarWifiView", lpparam.classLoader, "applyWifiState", hideWifiActivity)

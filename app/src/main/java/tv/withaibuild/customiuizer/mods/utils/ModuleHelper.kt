@@ -23,6 +23,7 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.log
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -233,28 +234,36 @@ object ModuleHelper {
         null
     }
 
+    // Only an explicit empty value means "no alarm". A missing or unparseable
+    // MIUI setting must leave the platform alarm available to the caller.
     @JvmStatic
     fun getNextMIUIAlarmTime(context: Context): Long {
         try {
-            val alarm = Settings.System.getString(context.contentResolver, "next_alarm_clock_formatted")
-            if (alarm.isNullOrEmpty()) return 0
-            val utc = TimeZone.getTimeZone("UTC")
+            val alarm = Settings.System.getString(context.contentResolver, "next_alarm_clock_formatted") ?: return -1
+            if (alarm.isEmpty()) return 0
             val locale = Locale.getDefault()
             val pattern = DateFormat.getBestDateTimePattern(locale, if (DateFormat.is24HourFormat(context)) "EHm" else "Ehma")
-            val format = SimpleDateFormat(pattern, locale).apply { timeZone = utc }
-            val target = Calendar.getInstance(utc)
-            target.time = format.parse(alarm) ?: return 0
+            // Parse the weekday independently of local daylight saving transitions.
+            val format = SimpleDateFormat(pattern, locale).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }
+            val position = ParsePosition(0)
+            if (format.parse(alarm, position) == null || position.index != alarm.length) return -1
+            val target = format.calendar
             val next = Calendar.getInstance()
+            next.clear(Calendar.SECOND)
+            next.clear(Calendar.MILLISECOND)
+            val minute = next.timeInMillis
             next.add(Calendar.DAY_OF_MONTH, (target[Calendar.DAY_OF_WEEK] - next[Calendar.DAY_OF_WEEK] + 7) % 7)
             next.set(Calendar.HOUR_OF_DAY, target[Calendar.HOUR_OF_DAY])
             next.set(Calendar.MINUTE, target[Calendar.MINUTE])
-            next.clear(Calendar.SECOND)
-            next.clear(Calendar.MILLISECOND)
+            if (next.timeInMillis < minute) next.add(Calendar.DAY_OF_MONTH, 7)
             return next.timeInMillis
         } catch (t: Throwable) {
             throwIfFatal(t)
             log(t)
-            return 0
+            return -1
         }
     }
 

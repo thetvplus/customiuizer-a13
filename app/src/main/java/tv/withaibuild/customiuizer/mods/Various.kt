@@ -19,7 +19,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.content.res.TypedArray
-import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
@@ -880,52 +879,45 @@ object Various {
     }
 
     @JvmStatic
-    fun AlarmCompatHook() {
-        ModuleHelper.findAndHookMethod(Settings.System::class.java, "getStringForUser", ContentResolver::class.java, String::class.java, Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val key = param.getArg(1) as? String ?: return
-                if ("next_alarm_formatted" == key) {
-                    param.args[1] = "next_alarm_clock_formatted"
+    fun AlarmCompatHook(pkg: String) {
+        ModuleHelper.findAndHookMethod(Settings.System::class.java, "getStringForUser",
+            ContentResolver::class.java, String::class.java, Integer.TYPE, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.getArg(1) != "next_alarm_formatted" || param.throwable != null || param.isSkipped) return
+                    val prefs = MainModule.mPrefs
+                    if (!prefs.getBoolean("various_alarmcompat") ||
+                        (prefs["various_alarmcompat_apps"] as? Set<*>)?.contains(pkg) != true) return
+                    // Keep the caller's resolver and user. The MIUI key bypasses this branch.
+                    val value = (param.member as Method).invoke(null, param.getArg(0), "next_alarm_clock_formatted", param.getArg(2))
+                    if (value is String) param.result = value
                 }
-            }
-        })
+            })
     }
 
     @JvmStatic
     fun AlarmCompatServiceHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.android.server.alarm.AlarmManagerService", lpparam.classLoader, "onBootPhase", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if ((param.getArg(0) as? Int ?: -1) != 500) return
+        ModuleHelper.findAndHookMethod("com.android.server.alarm.AlarmManagerService", lpparam.classLoader,
+            "getNextAlarmClockImpl", Integer.TYPE, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    // The server context reads user 0. Never substitute that user's clock for another profile.
+                    if (param.throwable != null || param.isSkipped || param.getArg(0) != 0) return
+                    val uid = Binder.getCallingUid()
+                    if (uid !in 0 until 100_000) return
+                    val prefs = MainModule.mPrefs
+                    if (!prefs.getBoolean("various_alarmcompat")) return
+                    val apps = prefs["various_alarmcompat_apps"] as? Set<*> ?: return
+                    if (apps.isEmpty()) return
+                    val context = XposedHelpers.callMethod(param.thisObject, "getContext") as? Context ?: return
+                    val pkg = context.packageManager.getNameForUid(uid) ?: return
+                    if (pkg !in apps) return
 
-                val mContext = XposedHelpers.callMethod(param.thisObject, "getContext") as? Context ?: run {
-                    XposedHelpers.log("AlarmCompatServiceHook", "Context is NULL")
-                    return
-                }
-                val resolver = mContext.contentResolver
-                val alarmObserver = object : ContentObserver(Handler(mContext.mainLooper)) {
-                    override fun onChange(selfChange: Boolean) {
-                        ModuleHelper.guarded {
-                            if (selfChange) return@guarded
-                            XposedHelpers.setAdditionalInstanceField(param.thisObject, "mNextAlarmTime", ModuleHelper.getNextMIUIAlarmTime(mContext))
-                        }
-                    }
-                }
-                alarmObserver.onChange(false)
-                resolver.registerContentObserver(Settings.System.getUriFor("next_alarm_clock_formatted"), false, alarmObserver)
-            }
-        })
-
-        ModuleHelper.findAndHookMethod("com.android.server.alarm.AlarmManagerService", lpparam.classLoader, "getNextAlarmClockImpl", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.callMethod(param.thisObject, "getContext") as? Context ?: return
-                val pkgName = mContext.packageManager.getNameForUid(Binder.getCallingUid())
-                val mNextAlarmTime = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mNextAlarmTime")
-                if (mNextAlarmTime != null && pkgName != null && pkgName in MainModule.mPrefs.getStringSet("various_alarmcompat_apps")) {
-                    val time = mNextAlarmTime as? Long ?: 0L
+                    val time = ModuleHelper.getNextMIUIAlarmTime(context)
+                    if (time < 0) return
+                    val original = param.result as? AlarmManager.AlarmClockInfo
+                    if (original?.triggerTime == time) return
                     param.result = if (time == 0L) null else AlarmManager.AlarmClockInfo(time, null)
                 }
-            }
-        })
+            })
     }
 
     @JvmStatic

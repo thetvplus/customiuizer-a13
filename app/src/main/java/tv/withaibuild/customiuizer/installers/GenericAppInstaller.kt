@@ -31,7 +31,7 @@ object GenericAppInstaller {
 
         if (prefs.getBoolean("various_alarmcompat")
                 && prefs.getStringSet("various_alarmcompat_apps").contains(pkg)) {
-            Various.AlarmCompatHook()
+            Various.AlarmCompatHook(pkg)
         }
 
         val isStatusBarColor = prefs.getBoolean("system_statusbarcolor") && prefs.getStringSet("system_statusbarcolor_apps").contains(pkg)

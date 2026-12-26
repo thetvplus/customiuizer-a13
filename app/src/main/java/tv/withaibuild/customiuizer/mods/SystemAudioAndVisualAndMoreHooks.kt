@@ -268,52 +268,27 @@ object SystemAudioAndVisualAndMoreHooks {
         })
     }
 
-    private val formatterAlarm = SimpleDateFormat("H:m", Locale.ENGLISH)
-
     private fun hookUpdateTime(thisObject: Any, isSingle: Boolean) {
         try {
-            var mCurrentDate: TextView? = null
-            var mCurrentDateLarge: TextView? = null
-            if (isSingle) {
-                try {
-                    mCurrentDate = XposedHelpers.getObjectField(thisObject, "mCurrentDate") as? TextView
-                } catch (t: Throwable) {
-                    if (t is OutOfMemoryError) throw t
-                }
-                try {
-                    mCurrentDateLarge = XposedHelpers.getObjectField(thisObject, "mCurrentDateLarge") as? TextView
-                } catch (t: Throwable) {
-                    if (t is OutOfMemoryError) throw t
-                }
-            } else {
-                try {
-                    mCurrentDate = XposedHelpers.getObjectField(thisObject, "mLocalDate") as? TextView
-                } catch (t: Throwable) {
-                    if (t is OutOfMemoryError) throw t
-                }
-            }
-            if (mCurrentDate == null && mCurrentDateLarge == null) return
-
+            val mCurrentDate = ModuleHelper.getObjectFieldSilently(thisObject, if (isSingle) "mCurrentDate" else "mLocalDate") as? TextView
+            val mCurrentDateLarge = if (isSingle) ModuleHelper.getObjectFieldSilently(thisObject, "mCurrentDateLarge") as? TextView else null
             val mContext = mCurrentDate?.context ?: mCurrentDateLarge?.context ?: return
 
             var timestamp = ModuleHelper.getNextMIUIAlarmTime(mContext)
-            if (timestamp == 0L && MainModule.mPrefs.getBoolean("system_lsalarm_all"))
+            if (timestamp <= 0L && MainModule.mPrefs.getBoolean("system_lsalarm_all"))
                 timestamp = HookUtils.getNextStockAlarmTime(mContext)
-            if (timestamp == 0L) return
+            if (timestamp <= 0L) return
 
             val alarmStr = StringBuilder()
             alarmStr.append("\n").append(ModuleHelper.getModuleRes(mContext).getString(R.string.system_statusbaricons_alarm_title)).append(" ")
             val format = MainModule.mPrefs.getStringAsInt("system_lsalarm_format", 1)
             if (format == 1 || format == 3) {
                 val dateFormat = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), if (DateFormat.is24HourFormat(mContext)) "EHmm" else "EHmma"), Locale.getDefault())
-                dateFormat.timeZone = TimeZone.getDefault()
-                val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-                calendar.timeInMillis = timestamp
-                alarmStr.append(dateFormat.format(calendar.time))
+                alarmStr.append(dateFormat.format(Date(timestamp)))
             }
             if (format == 2 || format == 3) {
                 val timeStr = StringBuilder(DateUtils.getRelativeTimeSpanString(timestamp, java.lang.System.currentTimeMillis(), 0, DateUtils.FORMAT_ABBREV_RELATIVE))
-                timeStr.setCharAt(0, Character.toLowerCase(timeStr[0]))
+                if (timeStr.isNotEmpty()) timeStr[0] = timeStr[0].lowercaseChar()
                 alarmStr.append(if (format == 3) " ($timeStr)" else timeStr)
             }
             if (mCurrentDate != null) {
@@ -335,7 +310,7 @@ object SystemAudioAndVisualAndMoreHooks {
                 mCurrentDateLarge.append(span)
             }
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)
         }
     }
@@ -344,12 +319,14 @@ object SystemAudioAndVisualAndMoreHooks {
     fun LockScreenAlarmHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.keyguard.clock.MiuiKeyguardSingleClock", lpparam.classLoader, "updateTime", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val mMiuiBaseClock = XposedHelpers.getObjectField(param.thisObject, "mMiuiBaseClock")
                 if (mMiuiBaseClock != null) hookUpdateTime(mMiuiBaseClock, true)
             }
         })
         ModuleHelper.findAndHookMethod("com.android.keyguard.clock.MiuiKeyguardDualClock", lpparam.classLoader, "updateTime", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val mMiuiDualClock = XposedHelpers.getObjectField(param.thisObject, "mMiuiDualClock")
                 if (mMiuiDualClock != null) hookUpdateTime(mMiuiDualClock, false)
             }

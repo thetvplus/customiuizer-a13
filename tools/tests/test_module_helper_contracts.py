@@ -112,10 +112,7 @@ class ModuleHelperContracts(unittest.TestCase):
         self.ordered(body("addToStale"), "entry.key", "synchronized(queue)", "map[entry.key] !== queue", "queue.add(entry)")
         self.ordered(body("drainStale"), "synchronized(queue)", "tryRelease()", "map.remove(key, queue)", "queue.size < MAX_STALE_RECEIVERS")
 
-    def test_alarm_and_app_info_use_host_formats_and_user(self):
-        self.ordered(body("getNextMIUIAlarmTime"), '"next_alarm_clock_formatted"', 'getTimeZone("UTC")',
-                     'DateFormat.is24HourFormat(context)) "EHm" else "Ehma"', "format.parse(alarm)",
-                     "Calendar.DAY_OF_WEEK", "Calendar.HOUR_OF_DAY", "Calendar.MINUTE", "next.timeInMillis", "log(t)", "return 0")
+    def test_app_info_uses_host_package_and_user(self):
         text = body("openAppInfo")
         self.ordered(text, "miui.intent.action.APP_MANAGER_APPLICATION_DETAIL", "com.miui.securitycenter",
                      '"package_name", pkg', "miui.intent.extra.USER_ID", "context.startActivity(intent)",

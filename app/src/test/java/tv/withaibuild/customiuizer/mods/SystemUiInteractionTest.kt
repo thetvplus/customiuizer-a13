@@ -5,10 +5,18 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.pm.ApplicationInfo
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.core.net.toUri
+import androidx.core.widget.doAfterTextChanged
 import com.android.systemui.qs.tileimpl.MiuiQSFactory
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.tiles.MiuiNfcTile
+import com.android.systemui.statusbar.StatusBarWifiView
+import com.android.systemui.statusbar.connectivity.MobileSignalController
+import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy
+import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView
+import com.android.systemui.statusbar.views.MiuiBatteryMeterView
+import com.android.systemui.statusbar.phone.StatusBarSignalPolicy.WifiIconState
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -213,5 +221,104 @@ class SystemUiInteractionTest {
         assertEquals(0, row.mCurrentBackgroundTint)
         assertEquals(1, row.tintChanges)
         manager.cancel(1)
+    }
+
+    @Test fun wifiStandardDoesNotChangeTheStateSharedWithOtherViews() {
+        MainModule.mPrefs["system_statusbaricons_wifistandard"] = "2"
+        SystemStatusBarMoreHooks.DisplayWifiStandardHook(param)
+        val wifi = StatusBarWifiView(context)
+        val shared = WifiIconState(6, false)
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(shared))
+        assertFalse(shared.showWifiStandard)
+        assertEquals("6", wifi.mWifiStandardView.text.toString())
+        MainModule.mPrefs["system_statusbaricons_wifistandard"] = "1"
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(shared))
+        assertEquals(View.GONE, wifi.mWifiStandardView.visibility)
+    }
+
+    @Test fun wifiRoamingUpdatesTheNumberWithoutRebindingUnchangedText() {
+        MainModule.mPrefs["system_statusbaricons_wifistandard"] = "2"
+        SystemStatusBarMoreHooks.DisplayWifiStandardHook(param)
+        val wifi = StatusBarWifiView(context)
+        var updates = 0
+        wifi.mWifiStandardView.doAfterTextChanged { updates++ }
+        for (code in listOf(5, 6, 6)) {
+            val state = WifiIconState(code, true)
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(state)) { args ->
+                assertSame(state, args.single())
+                wifi.applyWifiState(state)
+            }
+            assertEquals("$code", wifi.mWifiStandardView.text.toString())
+        }
+        assertEquals(2, updates)
+        val failure = IllegalStateException("host")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(7, false))) { throw failure }
+        })
+        assertEquals("6", wifi.mWifiStandardView.text.toString())
+    }
+
+    @Test fun clearingTheMobileOverrideRestoresTheNativeName() {
+        val prefs = MainModule.mPrefs
+        prefs["system_4gtolte"] = true
+        SystemStatusBarMoreHooks.MobileNetworkTypeHook(param)
+        val mobile = MobileSignalController()
+        fun name() = invokeRecordedRomHook(mobile, "getMobileTypeName", listOf(4))
+        assertEquals("LTE+", name())
+        prefs["system_4gtolte"] = false
+        assertEquals("4G+", name())
+        prefs["system_statusbar_mobiletype_single"] = true
+        prefs["system_statusbar_mobile_showname"] = "LTE"
+        assertEquals("LTE", name())
+        prefs["system_statusbar_mobiletype_single"] = false
+        assertEquals("4G+", name())
+    }
+
+    @Test fun missingPercentMarkAndInnerBoltDoNotBlockOtherBatteryOptions() {
+        val prefs = MainModule.mPrefs
+        for (option in 2..4) prefs["system_statusbaricons_battery$option"] = true
+        SystemStatusBarMoreHooks.HideIconsBattery2Hook(param)
+        val status = MiuiBatteryMeterView(context)
+        val panel = MiuiBatteryMeterView(context)
+        val bar = MiuiPhoneStatusBarView().apply { mBattery = status }
+        invokeRecordedRomHook(bar, "onFinishInflate", emptyList())
+        for (meter in listOf(status, panel)) {
+            invokeRecordedRomHook(meter, "updateChargeAndText", emptyList())
+            assertEquals(View.GONE, meter.mBatteryChargingView.visibility)
+        }
+        assertEquals(View.GONE, status.mBatteryPercentView.visibility)
+        assertEquals(View.VISIBLE, panel.mBatteryPercentView.visibility)
+    }
+
+    @Test fun bluetoothUsesTheHostSlotAndKeepsConnectedDevicesVisible() {
+        val prefs = MainModule.mPrefs
+        prefs["system_statusbaricons_bluetooth"] = "2"
+        SystemStatusBarMoreHooks.HideIconsBluetoothHook(param)
+        val policy = MiuiPhoneStatusBarPolicy()
+        fun update() = invokeRecordedRomHook(policy, "updateBluetooth", emptyList())
+        update()
+        policy.mBluetooth.connected = true
+        update()
+        prefs["system_statusbaricons_bluetooth"] = "3"
+        update()
+        assertEquals(listOf(true, false, true, true, false), policy.mIconController.bluetooth)
+    }
+
+    @Test fun wifiActivityPreservesGoneAndFailedUpdates() {
+        MainModule.mPrefs["system_networkindicator_wifi"] = true
+        SystemStatusBarMoreHooks.NetworkIndicatorWifi(param)
+        val wifi = StatusBarWifiView(context)
+        val activity = wifi.mWifiActivityView
+        fun update() = invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true)))
+        update()
+        assertEquals(View.INVISIBLE, activity.visibility)
+        activity.visibility = View.GONE
+        update()
+        assertEquals(View.GONE, activity.visibility)
+        activity.visibility = View.VISIBLE
+        assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true))) { error("host") }
+        }
+        assertEquals(View.VISIBLE, activity.visibility)
     }
 }
