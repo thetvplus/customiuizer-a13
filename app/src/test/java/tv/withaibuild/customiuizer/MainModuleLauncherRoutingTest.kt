@@ -72,8 +72,6 @@ class MainModuleLauncherRoutingTest {
         prefs: Map<String, Any>,
         process: String = "com.miui.home"
     ): MainModule {
-        fakeSharedPreferences.setAll(prefs)
-        fakeSharedPreferences.failFirstRegister = true
         fakeSharedPreferences.reset()
         fakeSharedPreferences.failFirstRegister = true
         fakeSharedPreferences.setAll(prefs)

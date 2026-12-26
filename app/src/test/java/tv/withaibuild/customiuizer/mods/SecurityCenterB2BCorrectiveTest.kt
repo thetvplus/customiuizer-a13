@@ -143,13 +143,13 @@ class SecurityCenterB2BCorrectiveTest {
         Various.AppsDefaultSortHook(lpparam(parentClassLoader))
         val onCreate = requireNotNull(FakeXposedInterface.findHook(APP_MANAGER_MAIN, "onCreate"))
 
-        FakeXposedInterface.executeBefore(onCreate, AppManagerMainActivity(), Bundle())
+        onCreate.intercept(AppManagerMainActivity(), Bundle())
         assertEquals("missing fragment field must not install onActivityCreated", 0, onActivityCreatedCount())
 
-        FakeXposedInterface.executeBefore(onCreate, AppManagerMainActivityWithFragment(), Bundle())
+        onCreate.intercept(AppManagerMainActivityWithFragment(), Bundle())
         assertEquals(1, onActivityCreatedCount())
 
-        FakeXposedInterface.executeBefore(onCreate, AppManagerMainActivityWithFragment(), Bundle())
+        onCreate.intercept(AppManagerMainActivityWithFragment(), Bundle())
         assertEquals("repeat onCreate must not add another onActivityCreated interceptor", 1, onActivityCreatedCount())
     }
 
@@ -190,7 +190,7 @@ class SecurityCenterB2BCorrectiveTest {
     private fun runOnActivityCreatedCatch(failure: Throwable) {
         Various.AppsDefaultSortHook(lpparam(parentClassLoader))
         val onCreate = requireNotNull(FakeXposedInterface.findHook(APP_MANAGER_MAIN, "onCreate"))
-        FakeXposedInterface.executeBefore(onCreate, AppManagerMainActivityWithFragment(), Bundle())
+        onCreate.intercept(AppManagerMainActivityWithFragment(), Bundle())
         val nested = FakeXposedInterface.recordedHooks.find {
             it.executable.declaringClass.name == APPS_MANAGER_FRAGMENT &&
                 it.executable.name == "onActivityCreated"
@@ -198,7 +198,7 @@ class SecurityCenterB2BCorrectiveTest {
         assertNotNull(nested)
         AppsManagerFragment.getContextFailure = failure
         try {
-            FakeXposedInterface.executeBefore(nested!!, AppsManagerFragment(), Bundle())
+            nested!!.intercept(AppsManagerFragment(), Bundle())
         } finally {
             AppsManagerFragment.getContextFailure = null
         }

@@ -44,14 +44,14 @@ class MediaHookFailureBoundaryTest {
 
     @Test
     fun visualizerInstallationRollsBackIfPanelHookFails() {
-        FakeXposedInterface.failedHookName = "makeStatusBarView"
+        FakeXposedInterface.failHook("makeStatusBarView")
         SystemAudioAndVisualAndMoreHooks.AudioVisualizerHook(lpparam(parentClassLoader))
         assertEquals(emptyList<Any>(), FakeXposedInterface.recordedHooks)
     }
 
     @Test
     fun visualizerDropsIncompleteScreenPairAndKeepsMetadataFallback() {
-        FakeXposedInterface.failedHookName = "onScreenTurnedOn"
+        FakeXposedInterface.failHook("onScreenTurnedOn")
         SystemAudioAndVisualAndMoreHooks.AudioVisualizerHook(lpparam(parentClassLoader))
         assertEquals(
             listOf("notifyKeyguardState", "setPanelExpanded", "updateMediaMetaData", "makeStatusBarView"),

@@ -7,7 +7,6 @@ import android.util.SparseArray;
 import android.util.SparseIntArray;
 
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.libxposed.api.XposedInterface;
@@ -54,7 +53,6 @@ public class ResourceHooks {
     static final int KIND_TEXT_ARRAY = 12;
     static final int KIND_ANIMATION = 13;
 
-    private static final int KIND_COUNT = 14;
     private static final int[] KINDS = {
         KIND_INTEGER, KIND_LAYOUT, KIND_FRACTION, KIND_BOOLEAN,
         KIND_DIMENSION, KIND_DIMENSION_PIXEL_OFFSET, KIND_DIMENSION_PIXEL_SIZE,
@@ -86,14 +84,14 @@ public class ResourceHooks {
         0, 0, 0, 0
     };
 
-    private static final int ALL_METHODS_MASK = 0x00003fff; // (1 << 14) - 1
+    private static final int ALL_METHODS_MASK = (1 << KINDS.length) - 1;
     private static final int MAX_ACTIVE = 256;
 
     private final AtomicReference<InstallState> installState =
         new AtomicReference<>(InstallState.UNINSTALLED);
-    private final AtomicInteger installedMask = new AtomicInteger(0);
+    private int installedMask; // Only the thread holding INSTALLING writes this mask.
 
-    private final SparseIntArray fakes = new SparseIntArray();
+    private volatile SparseIntArray fakes = new SparseIntArray();
     private final ConcurrentHashMap<String, Pair<ReplacementType, Object>> unresolved =
         new ConcurrentHashMap<>();
     private final AtomicReference<SparseArray<Pair<ReplacementType, Object>>> active =
@@ -111,12 +109,13 @@ public class ResourceHooks {
      */
     private Object interceptResource(int kind, XposedInterface.Chain chain) throws Throwable {
         // Fastest: no state at all.
-        if (fakes.size() == 0 && unresolved.isEmpty() && active.get().size() == 0)
+        SparseIntArray fakeIds = fakes;
+        if (fakeIds.size() == 0 && unresolved.isEmpty() && active.get().size() == 0)
             return chain.proceed();
 
         int resId = (int) chain.getArg(0);
 
-        int modResId = fakes.get(resId);
+        int modResId = fakeIds.get(resId);
         if (modResId != 0) {
             Context mContext = ModuleHelper.findContext();
             if (mContext != null) {
@@ -159,61 +158,45 @@ public class ResourceHooks {
         }
 
         try {
-            boolean anyFailed = false;
-            for (int i = 0; i < KIND_COUNT; i++) {
-                final int bit = 1 << i;
-                // Try to claim this bit; if claimed, install and reset bit on failure.
-                while (true) {
-                    int mask = installedMask.get();
-                    if ((mask & bit) != 0) break;
-                    if (!installedMask.compareAndSet(mask, mask | bit)) continue;
-                    try {
-                        ModuleHelper.findAndHookMethod(
-                            Resources.class,
-                            NAMES[i],
-                            buildHookArgs(i, createReplacementHook(KINDS[i]))
-                        );
-                    } catch (Throwable t) {
-                        logNonFatal(t);
-                        installedMask.compareAndSet(mask | bit, mask);
-                        anyFailed = true;
+            for (int i = 0; i < KINDS.length; i++) {
+                int bit = 1 << i;
+                if ((installedMask & bit) != 0) continue;
+                try {
+                    if (ModuleHelper.findAndHookMethod(Resources.class, NAMES[i],
+                            buildHookArgs(i, createReplacementHook(KINDS[i]))) != null) {
+                        installedMask |= bit;
                     }
-                    break;
+                } catch (Throwable t) {
+                    logNonFatal(t);
                 }
             }
-
-            int finalMask = installedMask.get();
-            installState.set(finalMask == ALL_METHODS_MASK ? InstallState.INSTALLED : InstallState.PARTIAL_FAILED);
-        } catch (Throwable t) {
-            logNonFatal(t);
-            installState.set(InstallState.PARTIAL_FAILED);
+        } finally {
+            installState.set(installedMask == ALL_METHODS_MASK ? InstallState.INSTALLED : InstallState.PARTIAL_FAILED);
         }
     }
 
-    Class<?>[] getParamTypes(int index) {
+    private static Object[] buildHookArgs(int index, MethodHook callback) {
         switch (KINDS[index]) {
             case KIND_FRACTION:
-                return new Class<?>[] { int.class, int.class, int.class };
+                return new Object[] { int.class, int.class, int.class, callback };
             case KIND_DRAWABLE_FOR_DENSITY:
-                return new Class<?>[] { int.class, int.class, Resources.Theme.class };
+                return new Object[] { int.class, int.class, Resources.Theme.class, callback };
             default:
-                return new Class<?>[] { int.class };
+                return new Object[] { int.class, callback };
         }
-    }
-
-    Object[] buildHookArgs(int index, MethodHook callback) {
-        Class<?>[] paramTypes = getParamTypes(index);
-        Object[] hookArgs = new Object[paramTypes.length + 1];
-        System.arraycopy(paramTypes, 0, hookArgs, 0, paramTypes.length);
-        hookArgs[paramTypes.length] = callback;
-        return hookArgs;
     }
 
     public int addResource(String resName, int resId) {
         try {
             applyHooks();
             int fakeResId = getFakeResId(resName);
-            fakes.put(fakeResId, resId);
+            synchronized (this) {
+                if (fakes.get(fakeResId) != resId) {
+                    SparseIntArray updated = fakes.clone();
+                    updated.put(fakeResId, resId);
+                    fakes = updated;
+                }
+            }
             return fakeResId;
         } catch (Throwable t) {
             logNonFatal(t);
@@ -228,7 +211,6 @@ public class ResourceHooks {
         XposedInterface.Chain chain
     ) {
         try {
-            if (context == null || fakes.size() == 0) return null;
             Resources modRes = ModuleHelper.getModuleRes(context);
             return callModuleResource(modRes, kind, modResId, chain);
         } catch (Throwable t) {
@@ -297,14 +279,11 @@ public class ResourceHooks {
                 replacement = unresolved.get("*:" + resType + "/" + resName);
             if (replacement == null) return null;
 
-            // Copy-on-write to keep the hot path lock-free.
-            while (true) {
-                SparseArray<Pair<ReplacementType, Object>> copy = current.clone();
-                if (copy.size() >= MAX_ACTIVE) copy.removeAt(0);
-                copy.put(resId, replacement);
-                if (active.compareAndSet(current, copy)) break;
-                current = active.get();
-            }
+            // Never retry with a previously resolved value after a replacement invalidated the cache.
+            SparseArray<Pair<ReplacementType, Object>> copy = current.clone();
+            if (copy.size() >= MAX_ACTIVE) copy.removeAt(0);
+            copy.put(resId, replacement);
+            active.compareAndSet(current, copy);
         }
 
         try {

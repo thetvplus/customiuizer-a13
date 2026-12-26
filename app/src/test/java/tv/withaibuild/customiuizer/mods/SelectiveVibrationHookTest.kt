@@ -84,7 +84,7 @@ class SelectiveVibrationHookTest {
 
     @Test fun partialFrameworkFailureIsTerminalAndCannotDuplicateInitializationHooks() {
         val runtime = runtime()
-        FakeXposedInterface.failedHookName = "vibrate"
+        FakeXposedInterface.failHook("vibrate")
         assertFalse(FeatureDispatcher.installById("selectiveVibration", runtime))
         assertEquals(1, FakeXposedInterface.recordedHooks.size)
         assertFalse(FeatureDispatcher.installById("selectiveVibration", runtime))

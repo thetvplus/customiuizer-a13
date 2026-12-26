@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Fixed missing icons or text during concurrent resource registration and stale values after updates. Resource hooks that failed to install are retried on the next registration.
 - Fixed extra navigation buttons shifting in reverse portrait and when switching landscape orientations. The icons now update only when the tint changes between light and dark.
 - Fixed notification clicks sometimes ignoring the floating window setting. System UI keeps the reply draft and handles lock screen, cross-profile and full-screen notifications as usual.
 - Search apps by name and package together. Search recognizes hyphenated names and Arabic digits. Drag the results to dismiss the keyboard.

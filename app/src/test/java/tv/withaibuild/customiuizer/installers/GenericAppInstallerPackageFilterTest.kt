@@ -115,10 +115,10 @@ class GenericAppInstallerPackageFilterTest {
             GenericAppInstaller.install(param, "com.example.app")
             val hook = fake.findHook("android.app.Application", "attach")!!
             val before = fake.recordedHooks.size
-            fake.executeAfter(hook, fakeApplication("com.example.app"))
+            hook.intercept(fakeApplication("com.example.app"))
             val once = fake.recordedHooks.size
             org.junit.Assert.assertTrue("first attach must install real legacy hooks", once > before)
-            fake.executeAfter(hook, fakeApplication("com.example.app"))
+            hook.intercept(fakeApplication("com.example.app"))
             org.junit.Assert.assertEquals(once, fake.recordedHooks.size)
         } finally {
             tv.withaibuild.customiuizer.MainModule.mPrefs = previousPrefs

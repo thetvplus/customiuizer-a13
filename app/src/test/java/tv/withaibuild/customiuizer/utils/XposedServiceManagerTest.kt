@@ -177,7 +177,7 @@ class XposedServiceManagerTest {
         val connection = XposedServiceManager(source, executor) {}
         connection.start()
         assertEquals(1, source.unregisterCount)
-        assertTrue(source.activeListenerIdentities.isEmpty())
+        assertEquals(0, source.activeListenerCount)
         assertTrue(AppHelper.mirrorDirty)
     }
 

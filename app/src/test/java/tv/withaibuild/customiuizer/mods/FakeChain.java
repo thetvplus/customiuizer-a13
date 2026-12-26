@@ -1,6 +1,7 @@
 package tv.withaibuild.customiuizer.mods;
 
 import java.lang.reflect.Executable;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -14,7 +15,7 @@ public class FakeChain implements XposedInterface.Chain {
     private final Object result;
     private final Throwable failure;
 
-    public boolean proceeded = false;
+    public int proceedCount;
     public Object[] proceedArgs = null;
 
     public FakeChain(Executable executable, Object thisObject, List<Object> args, Object result, Throwable failure) {
@@ -47,25 +48,28 @@ public class FakeChain implements XposedInterface.Chain {
 
     @Override
     public Object proceed() throws Throwable {
-        proceeded = true;
-        if (failure != null) throw failure;
-        return result;
+        return proceedWith(thisObject);
     }
 
     @Override
     public Object proceed(Object[] args) throws Throwable {
-        proceedArgs = args;
-        return proceed();
+        return proceedWith(thisObject, args);
     }
 
     @Override
-    public Object proceedWith(Object thisObject) throws Throwable {
-        return proceed();
+    public Object proceedWith(Object receiver) throws Throwable {
+        return proceedWith(receiver, null);
     }
 
     @Override
-    public Object proceedWith(Object thisObject, Object[] args) throws Throwable {
-        proceedArgs = args;
-        return proceed();
+    public Object proceedWith(Object receiver, Object[] forwarded) throws Throwable {
+        proceedCount++;
+        proceedArgs = forwarded;
+        return callHost(receiver, forwarded == null ? args : Arrays.asList(forwarded));
+    }
+
+    protected Object callHost(Object receiver, List<Object> actual) throws Throwable {
+        if (failure != null) throw failure;
+        return result;
     }
 }

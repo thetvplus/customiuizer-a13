@@ -97,7 +97,7 @@ class ToastDurationHookTest {
 
     @Test fun partialFrameworkInstallationCannotBeRetriedAndDuplicateBusinessHooks() {
         val runtime = runtime()
-        FakeXposedInterface.failedHookName = "adjustWindowParamsLw"
+        FakeXposedInterface.failHook("adjustWindowParamsLw")
         assertFalse(FeatureDispatcher.installById("toastTime", runtime))
         assertEquals(2, FakeXposedInterface.recordedHooks.size)
         assertFalse(FeatureDispatcher.installById("toastTime", runtime))

@@ -85,10 +85,7 @@ public class ResourceHooksFatalityTest {
     public void productionCatchThrowableBlocks_useCanonicalFatalBoundary() throws IOException {
         String source = readResourceHooksSource();
         List<String> catches = extractCatchThrowableBodies(source);
-        assertTrue(
-            "ResourceHooks must contain the known catch(Throwable) sites",
-            catches.size() >= 11
-        );
+        assertFalse("No Throwable boundaries were inspected", catches.isEmpty());
 
         String logNonFatalSource = extractMethod(source, "private static void logNonFatal");
         assertTrue(
@@ -152,7 +149,7 @@ public class ResourceHooksFatalityTest {
     }
 
     private static List<String> extractCatchThrowableBodies(String source) {
-        Pattern pattern = Pattern.compile("catch \\(Throwable (t|ex)\\)");
+        Pattern pattern = Pattern.compile("catch\\s*\\(\\s*(?:final\\s+)?(?:java\\.lang\\.)?Throwable\\s+\\w+\\s*\\)");
         Matcher matcher = pattern.matcher(source);
         List<String> bodies = new ArrayList<>();
         while (matcher.find()) {

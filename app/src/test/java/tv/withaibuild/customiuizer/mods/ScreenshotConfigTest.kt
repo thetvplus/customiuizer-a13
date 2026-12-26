@@ -53,7 +53,7 @@ class ScreenshotConfigTest {
         for (hook in listOf(insert, update)) {
             val disabled = call(images)
             hook.intercept(disabled)
-            assertTrue(disabled.proceeded)
+            assertEquals(1, disabled.proceedCount)
             assertNull(disabled.proceedArgs)
         }
     }
@@ -71,8 +71,8 @@ class ScreenshotConfigTest {
             "pref_key_system_screenshot_quality" to 72, "pref_key_system_screenshot_format" to "4"))
         val failure = IOException()
         val save = object : FakeChain(null, null, listOf(null, image, null, output, CompressFormat.JPEG), null, null) {
-            override fun proceed(): Any {
-                assertEquals(CompressFormat.WEBP_LOSSY, proceedArgs[4])
+            override fun callHost(receiver: Any?, actual: List<Any?>): Any {
+                assertEquals(CompressFormat.WEBP_LOSSY, actual[4])
                 assertNull(compress(other))
                 assertNull(compress(image, CompressFormat.JPEG))
                 assertNull(compress(image, stream = OutputStream.nullOutputStream()))
@@ -85,7 +85,7 @@ class ScreenshotConfigTest {
 
         prefs.replaceSnapshot(mapOf("pref_key_system_screenshot" to true, "pref_key_system_screenshot_quality" to 85))
         val jpeg = object : FakeChain(null, null, save.args, true, null) {
-            override fun proceed(): Any {
+            override fun callHost(receiver: Any?, actual: List<Any?>): Any {
                 val wrapped = java.io.BufferedOutputStream(output)
                 assertEquals(85, compress(image, CompressFormat.JPEG, wrapped))
                 assertNull(compress(image, CompressFormat.JPEG, java.io.ByteArrayOutputStream()))

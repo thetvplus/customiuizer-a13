@@ -10,13 +10,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import tv.withaibuild.customiuizer.mods.catalog.CompatibilityState
 import tv.withaibuild.customiuizer.mods.diagnostics.DiagnosticRecorder
 import tv.withaibuild.customiuizer.mods.diagnostics.EnabledState
 import tv.withaibuild.customiuizer.mods.diagnostics.InstallOutcome
@@ -26,8 +23,8 @@ import tv.withaibuild.customiuizer.mods.utils.HookInstallResult
 import tv.withaibuild.customiuizer.mods.utils.HookTargetContract
 import tv.withaibuild.customiuizer.mods.utils.InstallPhase
 import tv.withaibuild.customiuizer.mods.utils.ProcessScope
-import tv.withaibuild.customiuizer.mods.catalog.RestartTarget
 import tv.withaibuild.customiuizer.utils.PrefMap
+import tv.withaibuild.customiuizer.utils.runConcurrently
 
 class FeatureInstallRegistryTest {
 
@@ -492,200 +489,79 @@ class FeatureInstallRegistryTest {
     }
 
     @Test
-    fun concurrentInstall_sameFeature_installerRunsOnce() {
-        val installCount = AtomicInteger(0)
-        val startBarrier = CyclicBarrier(4)
-        val s = spec(
-            id = "concurrent",
-            processScope = ProcessScope.SYSTEM_UI,
-            installPhase = InstallPhase.PACKAGE_READY,
+    fun concurrentInstall_aliasAndCanonicalRunCompatibilityAndInstallerOnce() {
+        val compatibilityCount = AtomicInteger()
+        val installCount = AtomicInteger()
+        FeatureInstallRegistry.register(spec(
+            id = "canonical",
+            aliases = setOf("alias"),
+            compatibilityCheck = {
+                compatibilityCount.incrementAndGet()
+                CompatibilityResult(CompatibilityState.COMPATIBLE, ReasonCode.PRIMARY_TARGET_FOUND, null, HookInstallResult.DISPATCHED)
+            },
             installer = { _, _ ->
                 installCount.incrementAndGet()
                 FeatureInstallResult.Installed()
             }
-        )
-        FeatureInstallRegistry.register(s)
-
-        val rt = runtime("concurrent-process")
-        val executor = Executors.newFixedThreadPool(4)
-        try {
-            val futures = (1..4).map {
-                executor.submit(Callable {
-                    startBarrier.await(1, TimeUnit.SECONDS)
-                    FeatureInstallRegistry.installById("concurrent", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
-                })
-            }
-            futures.forEach { it.get(5, TimeUnit.SECONDS) }
-        } finally {
-            executor.shutdown()
+        ))
+        val rt = runtime()
+        val results = runConcurrently(4) { index ->
+            val id = if (index % 2 == 0) "alias" else "canonical"
+            FeatureInstallRegistry.installById(id, ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
         }
 
+        assertEquals(1, results.count { it is FeatureInstallResult.Installed })
+        assertEquals(3, results.count { it is FeatureInstallResult.AlreadyInstalled || it is FeatureInstallResult.FailedTransient })
+        assertEquals(1, compatibilityCount.get())
         assertEquals(1, installCount.get())
+        assertEquals(FeatureInstallResult.AlreadyInstalled,
+            FeatureInstallRegistry.installById("alias", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt))
     }
 
     @Test
     fun concurrentInstall_sameFeature_onlyOneThreadOwnsInstalling() {
         val stateClaimed = CountDownLatch(1)
         val canFinish = CountDownLatch(1)
-        val s = spec(
-            id = "owning",
-            processScope = ProcessScope.SYSTEM_UI,
-            installPhase = InstallPhase.PACKAGE_READY,
-            installer = { _, _ ->
-                stateClaimed.countDown()
-                canFinish.await()
-                FeatureInstallResult.Installed()
+        FeatureInstallRegistry.register(spec(id = "owning", installer = { _, _ ->
+            stateClaimed.countDown()
+            check(canFinish.await(10, TimeUnit.SECONDS)) { "Second caller blocked on the installer" }
+            FeatureInstallResult.Installed()
+        }))
+        val rt = runtime()
+        fun install() = FeatureInstallRegistry.installById("owning", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
+
+        runConcurrently(
+            { assertEquals(FeatureInstallResult.Installed(), install()) },
+            {
+                try {
+                    assertTrue("Installer never started", stateClaimed.await(5, TimeUnit.SECONDS))
+                    assertTrue("Second caller should see the in-progress install", install() is FeatureInstallResult.FailedTransient)
+                } finally {
+                    canFinish.countDown()
+                }
             }
         )
-        FeatureInstallRegistry.register(s)
-
-        val rt = runtime("owning-process")
-        val executor = Executors.newFixedThreadPool(2)
-        try {
-            val first = executor.submit(Callable {
-                FeatureInstallRegistry.installById("owning", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
-            })
-            stateClaimed.await(5, TimeUnit.SECONDS)
-
-            val second = executor.submit(Callable {
-                FeatureInstallRegistry.installById("owning", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
-            })
-
-            assertTrue("second caller observes an in-progress install", second.get(5, TimeUnit.SECONDS) is FeatureInstallResult.FailedTransient)
-            canFinish.countDown()
-            assertEquals(FeatureInstallResult.Installed(), first.get(5, TimeUnit.SECONDS))
-        } finally {
-            canFinish.countDown()
-            executor.shutdown()
-        }
+        assertEquals(FeatureInstallResult.AlreadyInstalled, install())
     }
 
     @Test
-    fun concurrentInstall_sameFeature_otherThreadNeverRunsCompatibility() {
-        val compatibilityCount = AtomicInteger(0)
-        val latch = CountDownLatch(1)
-        val s = spec(
-            id = "compatOnce",
-            processScope = ProcessScope.SYSTEM_UI,
-            installPhase = InstallPhase.PACKAGE_READY,
-            compatibilityCheck = {
-                compatibilityCount.incrementAndGet()
-                latch.countDown()
-                CompatibilityResult(CompatibilityState.COMPATIBLE, ReasonCode.PRIMARY_TARGET_FOUND, null, HookInstallResult.DISPATCHED)
-            },
-            installer = { _, _ ->
+    fun concurrentInstall_differentFeaturesAndProcessesAreIndependent() {
+        val calls = ConcurrentLinkedQueue<Pair<String, String>>()
+        val ids = listOf("featureA", "featureB")
+        for (id in ids) {
+            FeatureInstallRegistry.register(spec(id = id, installer = { rt, _ ->
+                calls.add(id to rt.processName)
                 FeatureInstallResult.Installed()
-            }
-        )
-        FeatureInstallRegistry.register(s)
-
-        val rt = runtime("compatOnce-process")
-        val executor = Executors.newFixedThreadPool(4)
-        try {
-            val futures = (1..4).map {
-                executor.submit(Callable {
-                    FeatureInstallRegistry.installById("compatOnce", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
-                })
-            }
-            latch.await(5, TimeUnit.SECONDS)
-            futures.forEach { it.get(5, TimeUnit.SECONDS) }
-        } finally {
-            executor.shutdown()
+            }))
         }
-
-        assertEquals(1, compatibilityCount.get())
-    }
-
-    @Test
-    fun concurrentInstall_aliasAndCanonical_shareSameStateKey() {
-        var installCount = AtomicInteger(0)
-        val s = spec(
-            id = "canonicalAlias",
-            aliases = setOf("alias_one"),
-            processScope = ProcessScope.SYSTEM_UI,
-            installPhase = InstallPhase.PACKAGE_READY,
-            installer = { _, _ ->
-                installCount.incrementAndGet()
-                FeatureInstallResult.Installed()
-            }
-        )
-        FeatureInstallRegistry.register(s)
-
-        val rt = runtime("alias-process")
-        val executor = Executors.newFixedThreadPool(2)
-        try {
-            val f1 = executor.submit(Callable { FeatureInstallRegistry.installById("canonicalAlias", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt) })
-            val f2 = executor.submit(Callable { FeatureInstallRegistry.installById("alias_one", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt) })
-            val f1Result = f1.get(5, TimeUnit.SECONDS)
-            val f2Result = f2.get(5, TimeUnit.SECONDS)
-            val installedResults = listOf(f1Result, f2Result).filterIsInstance<FeatureInstallResult.Installed>()
-            assertEquals("exactly one of canonical/alias installs", 1, installedResults.size)
-            assertTrue(
-                "the non-installing call resolves through the shared state",
-                f1Result !is FeatureInstallResult.Installed ||
-                (f2Result is FeatureInstallResult.AlreadyInstalled || f2Result is FeatureInstallResult.FailedTransient)
-            )
-            assertTrue(
-                "the non-installing call resolves through the shared state",
-                f2Result !is FeatureInstallResult.Installed ||
-                (f1Result is FeatureInstallResult.AlreadyInstalled || f1Result is FeatureInstallResult.FailedTransient)
-            )
-        } finally {
-            executor.shutdown()
+        val targets = ids.flatMap { id -> listOf(id to "process-a", id to "process-b") }
+        runConcurrently(targets.size) { index ->
+            val (id, process) = targets[index]
+            assertEquals(FeatureInstallResult.Installed(),
+                FeatureInstallRegistry.installById(id, ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime(process)))
         }
-
-        assertEquals(1, installCount.get())
-    }
-
-    @Test
-    fun concurrentInstall_differentFeatures_canRunIndependently() {
-        val aCount = AtomicInteger(0)
-        val bCount = AtomicInteger(0)
-        val a = spec(id = "featureA", processScope = ProcessScope.SYSTEM_UI, installPhase = InstallPhase.PACKAGE_READY, installer = { _, _ -> aCount.incrementAndGet(); FeatureInstallResult.Installed() })
-        val b = spec(id = "featureB", processScope = ProcessScope.SYSTEM_UI, installPhase = InstallPhase.PACKAGE_READY, installer = { _, _ -> bCount.incrementAndGet(); FeatureInstallResult.Installed() })
-        FeatureInstallRegistry.register(a)
-        FeatureInstallRegistry.register(b)
-
-        val rt = runtime("independent-process")
-        val executor = Executors.newFixedThreadPool(2)
-        try {
-            val f1 = executor.submit(Callable { FeatureInstallRegistry.installById("featureA", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt) })
-            val f2 = executor.submit(Callable { FeatureInstallRegistry.installById("featureB", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt) })
-            f1.get(5, TimeUnit.SECONDS)
-            f2.get(5, TimeUnit.SECONDS)
-        } finally {
-            executor.shutdown()
-        }
-
-        assertEquals(1, aCount.get())
-        assertEquals(1, bCount.get())
-    }
-
-    @Test
-    fun concurrentInstall_sameFeatureDifferentProcess_canRunIndependently() {
-        val installCount = AtomicInteger(0)
-        val s = spec(
-            id = "perProcess",
-            processScope = ProcessScope.SYSTEM_UI,
-            installPhase = InstallPhase.PACKAGE_READY,
-            installer = { _, _ ->
-                installCount.incrementAndGet()
-                FeatureInstallResult.Installed()
-            }
-        )
-        FeatureInstallRegistry.register(s)
-
-        val executor = Executors.newFixedThreadPool(2)
-        try {
-            val f1 = executor.submit(Callable { FeatureInstallRegistry.installById("perProcess", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime("process-a")) })
-            val f2 = executor.submit(Callable { FeatureInstallRegistry.installById("perProcess", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime("process-b")) })
-            f1.get(5, TimeUnit.SECONDS)
-            f2.get(5, TimeUnit.SECONDS)
-        } finally {
-            executor.shutdown()
-        }
-
-        assertEquals(2, installCount.get())
+        assertEquals(targets.size, calls.size)
+        assertEquals(targets.toSet(), calls.toSet())
     }
 
     @Test
@@ -792,70 +668,59 @@ class FeatureInstallRegistryTest {
         val a = spec(id = "conflict", condition = { true })
         val b = spec(id = "conflict", condition = { false })
 
-        val executor = Executors.newFixedThreadPool(2)
-        try {
-            val f1 = executor.submit(Callable { FeatureInstallRegistry.register(a); null })
-            val f2 = executor.submit(Callable { FeatureInstallRegistry.register(b); null })
-            val r1Succeeded = try {
-                f1.get(5, TimeUnit.SECONDS)
+        val specs = listOf(a, b)
+        val registered = runConcurrently(2) { index ->
+            try {
+                FeatureInstallRegistry.register(specs[index])
                 true
-            } catch (_: Exception) {
+            } catch (_: IllegalArgumentException) {
                 false
             }
-            val r2Succeeded = try {
-                f2.get(5, TimeUnit.SECONDS)
-                true
-            } catch (_: Exception) {
-                false
-            }
-            assertTrue("exactly one conflicting registration succeeds", r1Succeeded xor r2Succeeded)
-        } finally {
-            executor.shutdown()
         }
+
+        assertEquals(1, registered.count { it })
+        val result = FeatureInstallRegistry.installById("conflict", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime())
+        assertEquals(if (registered.first()) FeatureInstallResult.Installed() else FeatureInstallResult.Disabled, result)
     }
 
     @Test
     fun failedAliasRegistration_leavesNoPartialMappings() {
-        val a = spec(id = "aliasA", aliases = setOf("shared_alias"))
-        val b = spec(id = "aliasB", aliases = setOf("shared_alias"))
-        FeatureInstallRegistry.register(a)
-
+        FeatureInstallRegistry.register(spec(id = "aliasA", aliases = setOf("shared_alias")))
+        val rejected = spec(id = "aliasB", aliases = linkedSetOf("fresh_alias", "shared_alias"))
         assertThrows(IllegalArgumentException::class.java) {
-            FeatureInstallRegistry.register(b)
+            FeatureInstallRegistry.register(rejected)
         }
 
-        // Re-registering a new canonical that does not conflict should still work,
-        // proving the alias map was not left in a half-updated state.
-        val c = spec(id = "aliasC")
-        FeatureInstallRegistry.register(c)
-        assertEquals(FeatureInstallResult.Installed(), FeatureInstallRegistry.installById("aliasC", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime()))
+        val rt = runtime()
+        fun install(id: String) = FeatureInstallRegistry.installById(id, ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt)
+        assertEquals(FeatureInstallResult.Installed(), install("shared_alias"))
+        assertEquals(FeatureInstallResult.AlreadyInstalled, install("aliasA"))
+        assertTrue(install("aliasB") is FeatureInstallResult.FailedPermanent)
+        assertTrue(install("fresh_alias") is FeatureInstallResult.FailedPermanent)
+        FeatureInstallRegistry.register(spec(id = "aliasB", aliases = setOf("fresh_alias")))
+        assertEquals(FeatureInstallResult.Installed(), install("fresh_alias"))
+        assertEquals(FeatureInstallResult.AlreadyInstalled, install("aliasB"))
     }
 
     @Test
-    fun failedCanonicalRegistration_leavesNoPartialMappings() {
-        val a = spec(id = "canonicalDup")
-        val b = spec(id = "canonicalDup", condition = { false })
-        FeatureInstallRegistry.register(a)
-
+    fun failedCanonicalRegistration_preservesOriginalAndDoesNotReserveNewAlias() {
+        FeatureInstallRegistry.register(spec(id = "canonicalDup"))
         assertThrows(IllegalArgumentException::class.java) {
-            FeatureInstallRegistry.register(b)
+            FeatureInstallRegistry.register(spec(id = "canonicalDup", aliases = setOf("fresh_alias"), condition = { false }))
         }
 
-        val c = spec(id = "canonicalFree")
-        FeatureInstallRegistry.register(c)
-        assertEquals(FeatureInstallResult.Installed(), FeatureInstallRegistry.installById("canonicalFree", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime()))
+        FeatureInstallRegistry.register(spec(id = "fresh_alias"))
+        val rt = runtime()
+        for (id in listOf("canonicalDup", "fresh_alias")) {
+            assertEquals(FeatureInstallResult.Installed(),
+                FeatureInstallRegistry.installById(id, ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, rt))
+        }
     }
 
     @Test
     fun idempotentSameSpecConcurrentRegistration_succeeds() {
         val s = spec(id = "idempotentReg")
-        val executor = Executors.newFixedThreadPool(4)
-        try {
-            val futures = (1..4).map { executor.submit(Callable { FeatureInstallRegistry.register(s) }) }
-            futures.forEach { it.get(5, TimeUnit.SECONDS) }
-        } finally {
-            executor.shutdown()
-        }
+        runConcurrently(4) { FeatureInstallRegistry.register(s) }
 
         assertEquals(FeatureInstallResult.Installed(), FeatureInstallRegistry.installById("idempotentReg", ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY, runtime()))
     }

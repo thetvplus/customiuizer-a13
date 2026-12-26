@@ -176,7 +176,7 @@ class Batch11BehaviorTest {
 
         val result = hook.intercept(chain)
         assertNull("Original method is skipped", result)
-        assertFalse("chain.proceed is not called", chain.proceeded)
+        assertEquals("chain.proceed is not called", 0, chain.proceedCount)
         assertSame("declineRequest called with client", client, service.declinedClient)
     }
 
@@ -210,7 +210,7 @@ class Batch11BehaviorTest {
         )
 
         val result = hook.intercept(chain)
-        assertTrue("chain proceeded", chain.proceeded)
+        assertEquals("chain proceeded", 1, chain.proceedCount)
         assertEquals(false, result)
     }
 
@@ -225,7 +225,7 @@ class Batch11BehaviorTest {
         )
 
         val result = hook.intercept(chain)
-        assertTrue("chain proceeded", chain.proceeded)
+        assertEquals("chain proceeded", 1, chain.proceedCount)
         assertEquals(true, result)
     }
 
@@ -240,7 +240,7 @@ class Batch11BehaviorTest {
         )
 
         val result = hook.intercept(chain)
-        assertTrue("chain proceeded", chain.proceeded)
+        assertEquals("chain proceeded", 1, chain.proceedCount)
         assertEquals(true, result)
     }
 
@@ -267,8 +267,8 @@ class Batch11BehaviorTest {
 
         assertNull(summaryHook.intercept(summaryChain))
         assertNull(bundlingHook.intercept(bundlingChain))
-        assertFalse(summaryChain.proceeded)
-        assertFalse(bundlingChain.proceeded)
+        assertEquals(0, summaryChain.proceedCount)
+        assertEquals(0, bundlingChain.proceedCount)
     }
 
     @Test
@@ -286,7 +286,7 @@ class Batch11BehaviorTest {
         )
 
         assertNull(bundlingHook.intercept(chain))
-        assertFalse("bundling skipped when list size < threshold", chain.proceeded)
+        assertEquals("bundling skipped when list size < threshold", 0, chain.proceedCount)
     }
 
     @Test
@@ -305,7 +305,7 @@ class Batch11BehaviorTest {
         )
 
         val result = bundlingHook.intercept(chain)
-        assertTrue("bundling proceeds when threshold met", chain.proceeded)
+        assertEquals("bundling proceeds when threshold met", 1, chain.proceedCount)
         assertEquals(Unit, result)
     }
 
@@ -331,7 +331,7 @@ class Batch11BehaviorTest {
         )
 
         assertNull(summaryHook.intercept(chain))
-        assertFalse("summary skipped when per-package count < threshold", chain.proceeded)
+        assertEquals("summary skipped when per-package count < threshold", 0, chain.proceedCount)
     }
 
     class FakeAppLockService {

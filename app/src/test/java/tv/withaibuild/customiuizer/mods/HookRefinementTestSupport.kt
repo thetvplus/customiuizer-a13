@@ -1,6 +1,5 @@
 package tv.withaibuild.customiuizer.mods
 
-import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.catalog.FeatureDispatcher
@@ -27,24 +26,20 @@ internal fun refinementRuntime(prefs: PrefMap<String, Any>): FeatureRuntime {
 /** Explicitly dispatch nested synthetic calls; the JVM does not install real ART hooks. */
 internal fun invokeRecordedRomHook(owner: Any, name: String, args: List<Any?>,
     proceed: ((List<Any?>) -> Any?)? = null): Any? {
-    val record = requireNotNull(FakeXposedInterface.findHook(owner.javaClass.name, name))
-    val chain = Proxy.newProxyInstance(FakeXposedInterface::class.java.classLoader,
-        arrayOf(XposedInterface.Chain::class.java)) { _, method, forwarded ->
-        when (method.name) {
-            "getExecutable" -> record.executable
-            "getThisObject" -> owner
-            "getArgs" -> args
-            "getArg" -> args[forwarded?.firstOrNull() as Int]
-            "proceed" -> {
-                val actual = (forwarded?.firstOrNull() as? Array<*>)?.toList() ?: args
-                if (proceed != null) proceed(actual) else try {
-                    (record.executable as Method).apply { isAccessible = true }.invoke(owner, *actual.toTypedArray())
-                } catch (wrapped: InvocationTargetException) {
-                    throw wrapped.targetException
-                }
+    val record = FakeXposedInterface.recordedHooks.singleOrNull {
+        val target = it.executable
+        target.declaringClass === owner.javaClass && target.name == name && target.parameterCount == args.size
+    } ?: error("Expected one hook for ${owner.javaClass.name}#$name with ${args.size} arguments")
+    return record.hook.intercept(object : FakeChain(record.executable, owner, args, null, null) {
+        override fun callHost(receiver: Any?, actual: List<Any?>): Any? {
+            if (proceed != null) return proceed(actual)
+            val method = record.executable as Method
+            method.isAccessible = true
+            return try {
+                method.invoke(receiver, *actual.toTypedArray())
+            } catch (wrapped: InvocationTargetException) {
+                throw wrapped.targetException
             }
-            else -> null
         }
-    } as XposedInterface.Chain
-    return record.hook.intercept(chain)
+    })
 }

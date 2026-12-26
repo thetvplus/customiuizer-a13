@@ -1,9 +1,5 @@
 package tv.withaibuild.customiuizer.mods
 
-import android.content.res.Configuration
-import android.content.res.FakeAssetManagerFactory
-import android.content.res.Resources
-import android.util.DisplayMetrics
 import android.view.Surface
 import com.android.server.wm.DisplayPolicy
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
@@ -40,17 +36,9 @@ class StatusBarHeightRefinementTest {
         val target = requireNotNull(FakeXposedInterface.findHook(DisplayPolicy::class.java.name, method)).executable
         assertEquals(DisplayPolicy::class.java.getDeclaredMethod(method, Int::class.javaPrimitiveType), target)
 
-        var density = 2.75f
-        val policy = DisplayPolicy().apply {
-            mUiContext = object : FakeContext() {
-                override fun getResources(): Resources {
-                    val metrics = DisplayMetrics().also { it.density = density }
-                    return object : Resources(FakeAssetManagerFactory.create(), metrics, Configuration()) {
-                        override fun getDisplayMetrics() = metrics
-                    }
-                }
-            }
-        }
+        val context = FakeContext()
+        context.resources.displayMetrics.density = 2.75f
+        val policy = DisplayPolicy().apply { mUiContext = context }
         var nativeCalls = 0
         assertEquals(96, invokeRecordedRomHook(policy, method, listOf(Surface.ROTATION_90)) {
             nativeCalls++
@@ -59,7 +47,7 @@ class StatusBarHeightRefinementTest {
         assertEquals(1, nativeCalls)
         assertEquals(Surface.ROTATION_90, policy.mDisplayContent.lastRotation)
 
-        density = 2f
+        context.resources.displayMetrics.density = 2f
         prefs["system_statusbarheight"] = 50
         assertEquals(70, invokeRecordedRomHook(policy, method, listOf(Surface.ROTATION_270)) { 95 })
         assertEquals(Surface.ROTATION_270, policy.mDisplayContent.lastRotation)

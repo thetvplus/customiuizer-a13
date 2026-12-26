@@ -80,7 +80,7 @@ class SystemUiInstallerOnCreateContractTest {
         val app = SystemUIApplication()
         val recorded = FakeXposedInterface.findHook("com.android.systemui.SystemUIApplication", "onCreate")
         assertNotNull("SystemUIApplication#onCreate hook must be installed", recorded)
-        FakeXposedInterface.executeAfter(recorded!!, app)
+        recorded!!.intercept(app)
         return app
     }
 

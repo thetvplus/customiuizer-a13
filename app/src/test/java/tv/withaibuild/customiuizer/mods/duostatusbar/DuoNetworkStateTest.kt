@@ -2,7 +2,7 @@ package tv.withaibuild.customiuizer.mods.duostatusbar
 
 import org.junit.Assert.*
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
+import tv.withaibuild.customiuizer.utils.runConcurrently
 
 class DuoNetworkStateTest {
     @Test fun ambiguousNativeDataSimFlagsMustNotSelectTheLastController() {
@@ -329,12 +329,10 @@ class DuoNetworkStateTest {
     @Test fun interleavedNativeThreadsPublishCompleteBoundedSnapshots() {
         val state = DuoNetworkState()
         state.subscriptions(10, -1, true)
-        val start = CountDownLatch(1)
-        val wifi = Thread { start.await(); repeat(10000) { state.wifi(true, true, it % 5) } }
-        val mobile = Thread { start.await(); repeat(10000) { state.mobile(0, 10, it % 5, true) } }
-        wifi.start(); mobile.start(); start.countDown()
-        wifi.join(10000); mobile.join(10000)
-        assertFalse(wifi.isAlive); assertFalse(mobile.isAlive)
+        runConcurrently(
+            { repeat(10_000) { state.wifi(true, true, it % 5) } },
+            { repeat(10_000) { state.mobile(0, 10, it % 5, true) } }
+        )
         assertEquals(3, state.snapshot and 3)
         assertEquals(4, DuoNetworkState.wifiLevel(state.snapshot))
         assertEquals(4, DuoNetworkState.cellLevel(state.snapshot))
