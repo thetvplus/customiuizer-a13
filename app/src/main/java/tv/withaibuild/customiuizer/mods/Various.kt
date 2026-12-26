@@ -516,8 +516,8 @@ object Various {
         }
 
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != action) return
             ModuleHelper.guarded("Various.sideBarReceiver") {
+                if (intent.action != action) return@guarded
                 val view = target?.get()?.takeIf { it.isAttachedToWindow } ?: return@guarded
                 val prefs = view.context.getSharedPreferences("sp_video_box", 0)
                 val stored = prefs.getInt("dock_line_location", 0)
