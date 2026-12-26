@@ -130,7 +130,7 @@ class AppLocaleControllerTest {
 
     @Test
     fun backupRestoreForcesOneFullReconciliation() {
-        AppLocaleController.invalidateFastPath(prefs)
+        prefs.edit().also(AppLocaleController::stageReconcileMarker).apply()
 
         assertEquals(
             "",

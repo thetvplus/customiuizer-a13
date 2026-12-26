@@ -841,12 +841,14 @@ ss - iki basamaklı saniye(09)</string>
     <string name="restart_systemui">Arayüzü yeniden başlat</string>
     <string name="restart_securitycenter">Güvenlik merkezini yeniden başlat</string>
     <string name="backup_restore">Ayarlar yönetimi</string>
-    <string name="backup_restore_choose">Yedekler /sdcard/Documents/CustoMIUIzer konumunda saklanır</string>
+    <string name="reset_settings_confirm">Dil ve ana ekran simgesi dahil tüm ayarlar sıfırlansın mı?</string>
+    <string name="component_update_failed">Bazı sistem bileşenleri güncellenemedi. Ana ekran simgelerini ve otomatik döndürme kutucuğunu kontrol edin.</string>
+    <string name="backup_restore_choose">Yedekten geri yükleme geçerli ayarların üzerine yazar.</string>
     <string name="do_backup">Yedekle</string>
     <string name="do_restore">Eski haline getir</string>
     <string name="storage_unavailable">Uygun herhangi bir depolamaya erişim sağlanamıyor</string>
     <string name="storage_cannot_backup">Yedekleme dosyası oluşturulamadı</string>
-    <string name="storage_cannot_restore">Ayarlar yedeği bulunamadı</string>
+    <string name="storage_cannot_restore">Yedek geri yüklenemedi. Dosyayı kontrol edip tekrar deneyin.</string>
     <string name="backup_ok">Ayarlar başarıyla yedeklendi!</string>
     <string name="restore_ok">Ayarlar başarıyla geri yüklendi!</string>
     <string name="select_app">Uygulamayı seç</string>

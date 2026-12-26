@@ -1,8 +1,6 @@
 package tv.withaibuild.customiuizer.utils
 
-import android.content.ComponentName
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -14,6 +12,7 @@ import java.util.HashSet
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
 import java.util.Locale
+import tv.withaibuild.customiuizer.settings.acceptsPreferenceValue
 
 /**
  * A13 backup / restore owner.
@@ -234,7 +233,13 @@ object BackupRestore {
                 continue
             }
             val mapped = LEGACY_KEY_ALIASES[rawKey] ?: rawKey
-            if (mapped != rawKey) migrated++
+            if (mapped != rawKey) {
+                if (raw.containsKey(mapped)) {
+                    deprecatedIgnored++
+                    continue
+                }
+                migrated++
+            }
             if (mapped in NON_EXPORTABLE_KEYS) {
                 deprecatedIgnored++
                 continue
@@ -292,167 +297,67 @@ object BackupRestore {
         }
     }
 
-    @JvmStatic
-    fun reconcileLauncherIcon(
-        packageManager: PackageManager,
-        componentName: ComponentName,
-        enabled: Boolean?,
-    ): Boolean {
-        return try {
-            val target = when (enabled) {
-                null, true -> PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                else -> PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }
-            packageManager.setComponentEnabledSetting(
-                componentName,
-                target,
-                PackageManager.DONT_KILL_APP,
-            )
-            true
-        } catch (t: Throwable) {
-            rethrowIfFatal(t)
-            false
-        }
-    }
-
-    @JvmStatic
     fun performRestore(
         inputStream: InputStream,
         prefs: SharedPreferences,
         installedPackages: Set<String>,
-        launcherReconciler: ((Boolean?) -> Boolean)? = null,
-    ): RestoreResult = inputStream.use { stream ->
-        val bytes = try {
-            readBoundedInputStream(stream) ?: return@use RestoreResult(
-                status = Status.FAILURE,
-                commitSucceeded = false,
-                commitConfirmedDurable = false,
-            )
-        } catch (oom: OutOfMemoryError) {
-            throw oom
-        } catch (t: Throwable) {
-            rethrowIfFatal(t)
-            return@use RestoreResult(
-                status = Status.FAILURE,
-                commitSucceeded = false,
-                commitConfirmedDurable = false,
-            )
-        }
-
-        val rawRoot = try {
+        reconcile: (() -> Boolean)? = null,
+    ): RestoreResult {
+        val raw = try {
+            // A document provider may report a read failure only when closing.
+            val bytes = inputStream.use { readBoundedInputStream(it) } ?: return RestoreResult(Status.FAILURE)
             decodeBackup(bytes)
-        } catch (oom: OutOfMemoryError) {
-            throw oom
         } catch (t: Throwable) {
             rethrowIfFatal(t)
-            return@use RestoreResult(
-                status = Status.FAILURE,
-                commitSucceeded = false,
-                commitConfirmedDurable = false,
-            )
+            return RestoreResult(Status.FAILURE)
         }
 
-        val (entriesAfterValidation, validationCounts) = validateAndNormalizeEntries(rawRoot)
-        val invalidSkipped = validationCounts.invalidSkipped
-        val deprecatedIgnored = validationCounts.deprecatedIgnored
-        val migrated = validationCounts.migrated
-        var restored = validationCounts.restored
-
-        val (sanitizedEntries, appSelectionsSanitized) = try {
-            val sanitized = AppSelectionSanitizer.sanitizeRestoredEntries(
-                entriesAfterValidation,
-                installedPackages,
-            )
-            Pair(sanitized.entries, sanitized.changedPrimaryCount)
-        } catch (oom: OutOfMemoryError) {
-            throw oom
-        } catch (t: Throwable) {
-            rethrowIfFatal(t)
-            return@use RestoreResult(
-                status = Status.FAILURE,
-                invalidSkipped = invalidSkipped,
-                deprecatedIgnored = deprecatedIgnored,
-                migrated = migrated,
-                appSelectionsSanitized = 0,
-                restored = restored,
-                commitSucceeded = false,
-                commitConfirmedDurable = false,
-            )
+        val (entries, counts) = validateAndNormalizeEntries(raw)
+        val mismatches = entries.count { (key, value) ->
+            when {
+                AppSelectionSanitizer.isMultiAppSelectionKey(key) -> value !is Set<*>
+                AppSelectionSanitizer.isSingleAppSelectionKey(key) -> value !is String
+                key.endsWith("_app_user") || key.endsWith("_activity_user") -> value !is Int
+                else -> !acceptsPreferenceValue(key, value)
+            }
         }
-
-        restored = sanitizedEntries.size
-        val snapshot = capturePreRestoreSnapshot(prefs)
-
-        val primaryEditor = prefs.edit()
-        primaryEditor.clear()
-        putSupportedPreferenceEntries(primaryEditor, sanitizedEntries)
-        AppLocaleController.stageReconcileMarker(primaryEditor)
-        val primaryCommit = primaryEditor.commit()
-
-        if (!primaryCommit) {
-            val rollbackEditor = prefs.edit()
-            rollbackEditor.clear()
-            putSupportedPreferenceEntries(rollbackEditor, snapshot)
-            val rollbackCommit = rollbackEditor.commit()
-            return@use RestoreResult(
-                status = Status.FAILURE,
-                restored = restored,
-                deprecatedIgnored = deprecatedIgnored,
-                invalidSkipped = invalidSkipped,
-                migrated = migrated,
-                appSelectionsSanitized = appSelectionsSanitized,
-                commitSucceeded = false,
-                commitConfirmedDurable = false,
-                deviceReconciled = false,
-                rollbackAttempted = true,
-                rollbackSucceeded = rollbackCommit,
-            )
+        if (mismatches > 0 || (raw.isNotEmpty() && entries.isEmpty())) {
+            return counts.copy(restored = 0, invalidSkipped = counts.invalidSkipped + mismatches)
         }
-
-        val launcherEnabled = prefs.getBoolean("pref_key_miuizer_launchericon", true)
-        val launcherReconciled = launcherReconciler?.invoke(launcherEnabled) ?: true
-        val status = if (launcherReconciled) Status.SUCCESS else Status.PARTIAL_FAILURE
-
-        RestoreResult(
-            status = status,
-            restored = restored,
-            deprecatedIgnored = deprecatedIgnored,
-            invalidSkipped = invalidSkipped,
-            migrated = migrated,
-            appSelectionsSanitized = appSelectionsSanitized,
-            commitSucceeded = true,
-            commitConfirmedDurable = true,
-            deviceReconciled = launcherReconciled,
-            rollbackAttempted = false,
-            rollbackSucceeded = false,
-        )
+        val sanitized = AppSelectionSanitizer.sanitizeRestoredEntries(entries, installedPackages)
+        return replacePreferences(prefs, sanitized.entries, counts.copy(
+            restored = sanitized.entries.size,
+            appSelectionsSanitized = sanitized.changedPrimaryCount,
+        ), reconcile)
     }
 
-    @JvmStatic
-    fun performRestore(
-        inputStream: InputStream,
-        packageManager: PackageManager,
+    internal fun reset(prefs: SharedPreferences, reconcile: () -> Boolean): RestoreResult =
+        replacePreferences(prefs, emptyMap(), RestoreResult(Status.FAILURE), reconcile)
+
+    private fun replacePreferences(
         prefs: SharedPreferences,
-        componentName: ComponentName? = null,
+        entries: Map<String, Any?>,
+        counts: RestoreResult,
+        reconcile: (() -> Boolean)?,
     ): RestoreResult {
-        val installedPackages = try {
-            AppSelectionSanitizer.queryInstalledPackageNames(packageManager)
-        } catch (oom: OutOfMemoryError) {
-            throw oom
-        } catch (t: Throwable) {
-            rethrowIfFatal(t)
-            return RestoreResult(
-                status = Status.FAILURE,
-                commitSucceeded = false,
-                commitConfirmedDurable = false,
-            )
+        val snapshot = capturePreRestoreSnapshot(prefs)
+        val editor = prefs.edit().clear()
+        putSupportedPreferenceEntries(editor, entries)
+        AppLocaleController.stageReconcileMarker(editor)
+        if (!editor.commit()) {
+            // SharedPreferences changes its in-memory map even when the disk write fails.
+            val rollback = prefs.edit().clear()
+            putSupportedPreferenceEntries(rollback, snapshot)
+            return counts.copy(restored = 0, rollbackAttempted = true, rollbackSucceeded = rollback.commit())
         }
 
-        val reconciler: ((Boolean?) -> Boolean)? = if (componentName != null) { enabled ->
-            reconcileLauncherIcon(packageManager, componentName, enabled)
-        } else null
-
-        return performRestore(inputStream, prefs, installedPackages, reconciler)
+        val applied = reconcile?.invoke() ?: true
+        return counts.copy(
+            status = if (applied) Status.SUCCESS else Status.PARTIAL_FAILURE,
+            commitSucceeded = true,
+            commitConfirmedDurable = true,
+            deviceReconciled = applied,
+        )
     }
 
     private fun rethrowIfFatal(throwable: Throwable?) {

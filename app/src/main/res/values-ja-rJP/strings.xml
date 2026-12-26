@@ -873,12 +873,14 @@
     <string name="permission_bluetooth">Bluetooth デバイスを表示するには、アプリの設定で付近のデバイスへのアクセスを許可してください。</string>
     <string name="reset_settings_failed">リセット後の設定を保存できませんでした</string>
     <string name="reset_settings_done">リセットが完了しました。再起動をしてください</string>
-    <string name="backup_restore_choose">バックアップは「/sdcard/Documents/CustoMIUIzer/」に保存されます</string>
+    <string name="reset_settings_confirm">言語やホーム画面のアイコンを含むすべての設定をリセットしますか？</string>
+    <string name="component_update_failed">一部のシステムコンポーネントを更新できませんでした。ホーム画面のアイコンと自動回転タイルを確認してください。</string>
+    <string name="backup_restore_choose">バックアップを復元すると、現在の設定は上書きされます。</string>
     <string name="do_backup">バックアップ</string>
     <string name="do_restore">復元</string>
     <string name="storage_unavailable">適切なストレージが確保できません</string>
     <string name="storage_cannot_backup">バックアップファイルの作成に失敗しました</string>
-    <string name="storage_cannot_restore">設定のバックアップがありません</string>
+    <string name="storage_cannot_restore">復元できませんでした。ファイルを確認してもう一度お試しください。</string>
     <string name="backup_ok">設定のバックアップが完了しました!</string>
     <string name="restore_ok">設定の復元が完了しました!</string>
     <string name="select_app">アプリを選択</string>

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Backup and restore now run in the background after you select a document. Restore validates the file and setting types before replacing your settings. Current keys take precedence over older aliases. Restoring or resetting settings also updates the app language, launcher icons and auto-rotate tile.
+- Fixed the language shown after rotating the screen following a restore. An old volume panel can no longer reset the style of a new one. Invalid shortcut results leave the draft intact.
 - Fixed missing icons or text during concurrent resource registration and stale values after updates. Resource hooks that failed to install are retried on the next registration.
 - Fixed extra navigation buttons shifting in reverse portrait and when switching landscape orientations. The icons now update only when the tint changes between light and dark.
 - Fixed notification clicks sometimes ignoring the floating window setting. System UI keeps the reply draft and handles lock screen, cross-profile and full-screen notifications as usual.

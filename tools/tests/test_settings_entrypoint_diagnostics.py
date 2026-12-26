@@ -8,6 +8,9 @@ REPO = Path(__file__).resolve().parent.parent.parent
 SRC = REPO / "app/src/main/java/tv/withaibuild/customiuizer"
 FILES = {path.stem: path for path in (
     SRC / "AboutFragment.kt",
+    SRC / "PreferenceFragmentBase.kt",
+    SRC / "settings/SettingsComponent.kt",
+    SRC / "settings/SettingsTransfer.kt",
     SRC / "Credentials.kt",
     SRC / "utils/XposedServiceManager.kt",
     SRC / "PrefsProvider.kt",
@@ -18,6 +21,8 @@ OPERATIONS = (
     "XposedServiceManager.registerService",
     "PrefsProvider.openTestAsset",
     "System.writeQqsCount",
+    "SettingsComponent.$name",
+    "SettingsTransfer",
 )
 SETTINGS_DIAGNOSTICS = SRC / "utils/SettingsDiagnostics.kt"
 
@@ -73,6 +78,11 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
             with self.subTest(operation=op):
                 body = self._extract_catch_body_after_call(op)
                 self.assertIsNotNone(body, f"could not find catch body for {op}")
+                if op.startswith(("SettingsComponent.", "SettingsTransfer")):
+                    # These handlers catch Exception or RuntimeException, never VM errors.
+                    owner = self.texts[op.partition(".")[0]]
+                    self.assertNotRegex(owner, r"catch\s*\([^)]*:\s*(?:Throwable|\w*Error)\b")
+                    continue
                 if op == "XposedServiceManager.registerService":
                     self.assertIn("RuntimeFatality.throwIfFatal(t)", body)
                     continue

@@ -872,12 +872,14 @@
     <string name="permission_bluetooth">Чтобы увидеть устройства Bluetooth, разрешите доступ к устройствам поблизости в настройках приложения.</string>
     <string name="reset_settings_failed">Не удалось сохранить настройки после сброса.</string>
     <string name="reset_settings_done">Сброс завершен. Пожалуйста, перезагрузитесь</string>
-    <string name="backup_restore_choose">Выберите желаемое дейстие</string>
+    <string name="reset_settings_confirm">Сбросить все настройки, включая язык и значок на рабочем столе?</string>
+    <string name="component_update_failed">Не удалось обновить некоторые компоненты системы. Проверьте значки на рабочем столе и плитку автоповорота.</string>
+    <string name="backup_restore_choose">Восстановление из копии заменит текущие настройки.</string>
     <string name="do_backup">Сохранить</string>
     <string name="do_restore">Восстановить</string>
     <string name="storage_unavailable">Не удалось получить доступ к подходящему хранилищу</string>
     <string name="storage_cannot_backup">Ошибка при создании файла</string>
-    <string name="storage_cannot_restore">Не найдено сохранённых настроек</string>
+    <string name="storage_cannot_restore">Не удалось восстановить настройки. Проверьте файл и повторите попытку.</string>
     <string name="backup_ok">Настройки успешно сохранены!</string>
     <string name="restore_ok">Настройки успешно восстановлены!</string>
     <string name="select_app">Выбрать приложение</string>

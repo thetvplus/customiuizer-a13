@@ -866,12 +866,14 @@
     <string name="permission_bluetooth">请在应用权限中允许附近的设备，以显示蓝牙设备。</string>
     <string name="reset_settings_failed">未能保存重置后的设置</string>
     <string name="reset_settings_done">重置成功，请重启设备</string>
-    <string name="backup_restore_choose">请选择所需操作</string>
+    <string name="reset_settings_confirm">重置所有设置？界面语言将跟随系统，桌面图标将恢复显示。</string>
+    <string name="component_update_failed">部分系统组件未能更新，请检查桌面图标和自动旋转磁贴。</string>
+    <string name="backup_restore_choose">恢复备份会覆盖当前设置。</string>
     <string name="do_backup">备份</string>
     <string name="do_restore">恢复</string>
     <string name="storage_unavailable">无法访问任何合适的存储空间</string>
     <string name="storage_cannot_backup">创建备份文件失败</string>
-    <string name="storage_cannot_restore">没有找到设置备份</string>
+    <string name="storage_cannot_restore">无法恢复备份，请检查文件后重试。</string>
     <string name="backup_ok">设置备份成功！</string>
     <string name="restore_ok">设置恢复成功！</string>
     <string name="select_app">选择应用</string>

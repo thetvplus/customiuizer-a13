@@ -872,12 +872,14 @@
     <string name="permission_bluetooth">Permite el acceso a dispositivos cercanos en los ajustes de la aplicación para ver los dispositivos Bluetooth.</string>
     <string name="reset_settings_failed">No se pudieron guardar los ajustes restablecidos.</string>
     <string name="reset_settings_done">Reseteo finalizado. Por favor reinicie</string>
-    <string name="backup_restore_choose">Los respaldos se almacenan en /sdcard/Documents/CustoMIUIzer/</string>
+    <string name="reset_settings_confirm">¿Restablecer todos los ajustes, incluidos el idioma y el icono de inicio?</string>
+    <string name="component_update_failed">No se pudieron actualizar algunos componentes del sistema. Revisa los iconos de inicio y el botón de rotación automática.</string>
+    <string name="backup_restore_choose">Al restaurar la copia se reemplazarán los ajustes actuales.</string>
     <string name="do_backup">Copia de seguridad</string>
     <string name="do_restore">Restaurar</string>
     <string name="storage_unavailable">No se tiene acceso a ningún almacenamiento</string>
     <string name="storage_cannot_backup">Error al crear copia de seguridad</string>
-    <string name="storage_cannot_restore">No se encontró copia de seguridad</string>
+    <string name="storage_cannot_restore">No se pudo restaurar la copia. Comprueba el archivo e inténtalo de nuevo.</string>
     <string name="backup_ok">¡Copia de seguridad creada correctamente!</string>
     <string name="restore_ok">¡Los ajustes se restauraron correctamente!</string>
     <string name="select_app">Seleccinar una app</string>

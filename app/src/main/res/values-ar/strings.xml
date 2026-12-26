@@ -883,12 +883,14 @@
     <string name="permission_bluetooth">اسمح بالوصول إلى الأجهزة المجاورة في إعدادات التطبيق لعرض أجهزة البلوتوث.</string>
     <string name="reset_settings_failed">تعذّر حفظ الإعدادات بعد إعادة ضبطها</string>
     <string name="reset_settings_done">تمت إعادة ضبط الإعدادات. أعد تشغيل الجهاز.</string>
-    <string name="backup_restore_choose">تُحفظ النسخ الاحتياطية في ‎/sdcard/Documents/CustoMIUIzer/‎</string>
+    <string name="reset_settings_confirm">هل تريد إعادة ضبط جميع الإعدادات، بما فيها اللغة وأيقونة الشاشة الرئيسية؟</string>
+    <string name="component_update_failed">تعذّر تحديث بعض مكوّنات النظام. تحقّق من أيقونات الشاشة الرئيسية ومربّع التدوير التلقائي.</string>
+    <string name="backup_restore_choose">ستحلّ الإعدادات في النسخة الاحتياطية محلّ إعداداتك الحالية.</string>
     <string name="do_backup">إنشاء نسخة احتياطية</string>
     <string name="do_restore">استعادة</string>
     <string name="storage_unavailable">تعذّر الوصول إلى مساحة تخزين مناسبة</string>
     <string name="storage_cannot_backup">تعذّر إنشاء ملف النسخة الاحتياطية</string>
-    <string name="storage_cannot_restore">لم يتم العثور على نسخة احتياطية للإعدادات</string>
+    <string name="storage_cannot_restore">تعذّرت استعادة النسخة الاحتياطية. تحقّق من الملف وحاول مجددًا.</string>
     <string name="backup_ok">تم إنشاء نسخة احتياطية من الإعدادات</string>
     <string name="restore_ok">تمت استعادة الإعدادات</string>
     <string name="select_app">اختر تطبيقًا</string>

@@ -126,14 +126,13 @@ class SelectorDiagnosticsContractTest(unittest.TestCase):
         delivery = self._brace_body(text, text.index("{", delivery_start))
         self.assertIn("!isResumed", delivery)
         self.assertIn("parentFragmentManager.isStateSaved", delivery)
-        self.assertIn("val target = targetFragment ?: return", delivery)
+        self.assertIn("val target = selectorOwner() as? MultiAction ?: return", delivery)
         self.assertNotIn("target.isAdded", delivery, "MultiAction is on the back stack")
-        self.assertIn('File(filesDir, "shortcuts/tmp.png")', delivery)
-        self.assertIn('if (pendingIcon.renameTo(iconFile)) result.putExtra("shortcut_icon",', delivery)
+        self.assertIn('File(requireContext().filesDir, "shortcuts/tmp.png")', delivery)
         self.assertLess(delivery.index("parentFragmentManager.isStateSaved"), delivery.index("takeResult()"))
-        self.assertLess(delivery.index("takeResult()"), delivery.index("pendingIcon.renameTo"))
-        self.assertLess(delivery.index("pendingIcon.renameTo"), delivery.index("target.onActivityResult"))
-        self.assertLess(delivery.index("target.onActivityResult"), delivery.index("finish()"))
+        self.assertLess(delivery.index("takeResult()"), delivery.index("pending.renameTo"))
+        self.assertLess(delivery.index("pending.renameTo"), delivery.index("target.onShortcutSelected"))
+        self.assertLess(delivery.index("target.onShortcutSelected"), delivery.index("finish()"))
 
     def test_shortcut_defers_navigation_and_retries_on_resume(self):
         text = self.texts["ShortcutSelector"]
@@ -142,12 +141,6 @@ class SelectorDiagnosticsContractTest(unittest.TestCase):
         self.assertIn("view?.post(deliverResult)", resume)
         self.assertIn("ready.observe(viewLifecycleOwner)", text)
         self.assertIn("view?.removeCallbacks(deliverResult)", text)
-
-    def test_shortcut_persist_icon_continues_after_catch(self):
-        text = self.texts["ShortcutSelector"]
-        self.assertIn('"shortcut_contents"', text)
-        self.assertIn('"shortcut_name"', text)
-        self.assertIn('"shortcut_intent"', text)
 
     def _extract_catch_body_after_call(self, operation):
         """Find the catch { ... } block containing a SettingsDiagnostics.failure call."""

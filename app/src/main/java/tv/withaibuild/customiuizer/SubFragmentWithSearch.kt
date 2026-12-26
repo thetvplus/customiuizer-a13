@@ -59,6 +59,19 @@ open class SubFragmentWithSearch : SubFragment() {
     private var appType by mutableStateOf(AppTypeFilter.ALL)
     @Composable protected open fun SelectionDialog() = Unit
     protected open fun selectApp(row: AppSelectionRow) = Unit
+
+    protected fun selectorOwner(): SubFragment? {
+        val args = arguments ?: return null
+        return parentFragmentManager.getFragment(args, "selector.owner") as? SubFragment
+    }
+
+    internal fun returnSelection(app: AppData) {
+        if (!isResumed || parentFragmentManager.isStateSaved || app.user < 0) return
+        val owner = selectorOwner() ?: return
+        owner.onAppSelected(requireArguments().getInt("selector.request"), app)
+        finish()
+    }
+
     protected open fun longSelectApp(row: AppSelectionRow): Boolean = false
     protected open val activityRows = false
     protected open val showAppTypeFilter = false

@@ -1,7 +1,5 @@
 package tv.withaibuild.customiuizer.subs
 
-import android.app.Activity
-import android.content.ComponentName
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,7 +10,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.Preference
 import miui.os.Build
-import tv.withaibuild.customiuizer.CredentialsLauncher
+import tv.withaibuild.customiuizer.settings.SettingsComponent
 import tv.withaibuild.customiuizer.PrefsProvider
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
@@ -21,7 +19,7 @@ import tv.withaibuild.customiuizer.prefs.EditTextPreferenceEx
 import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 import tv.withaibuild.customiuizer.prefs.PreferenceEx
 import tv.withaibuild.customiuizer.prefs.SeekBarPreference
-import tv.withaibuild.customiuizer.qs.AutoRotateService
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
@@ -52,14 +50,7 @@ class System : SubFragment() {
                 }
             }
             "pref_key_system_cat_screen" -> {
-                findPreference<Preference>("pref_key_system_orientationlock")?.setOnPreferenceChangeListener { _, newValue ->
-                    val act = activity ?: return@setOnPreferenceChangeListener true
-                    val pm = act.packageManager
-                    val enabled = newValue as? Boolean ?: false
-                    val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                    pm.setComponentEnabledSetting(ComponentName(act, AutoRotateService::class.java), state, PackageManager.DONT_KILL_APP)
-                    true
-                }
+                SettingsComponent.Rotation.bind(this)
 
                 findPreference<Preference>("pref_key_system_autobrightness_cat")?.setOnPreferenceClickListener {
                     openSubFragment(System_AutoBrightness(), null, Helpers.SettingsType.Preference, Helpers.ActionBarType.HomeUp, R.string.system_autobrightness_title, R.xml.prefs_system_autobrightness)
@@ -321,21 +312,7 @@ class System : SubFragment() {
                     true
                 }
 
-                findPreference<Preference>("pref_key_system_credentials")?.setOnPreferenceChangeListener { _, newValue ->
-                    val act = activity ?: return@setOnPreferenceChangeListener true
-                    val pm = act.packageManager
-                    val enabled = newValue as? Boolean ?: false
-                    val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                    pm.setComponentEnabledSetting(ComponentName(act, CredentialsLauncher::class.java), state, PackageManager.DONT_KILL_APP)
-                    true
-                }
-
-                findPreference<CheckBoxPreferenceEx>("pref_key_system_credentials")?.apply {
-                    val act = activity
-                    if (act != null) {
-                        isChecked = act.packageManager.getComponentEnabledSetting(ComponentName(act, CredentialsLauncher::class.java)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                    }
-                }
+                SettingsComponent.Credentials.bind(this)
                 if (Helpers.isDeviceEncrypted(context)) {
                     findPreference<CheckBoxPreferenceEx>("pref_key_system_nopassword")?.apply {
                         isChecked = false
@@ -463,20 +440,14 @@ class System : SubFragment() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (resultCode == Activity.RESULT_OK) {
-            val key = when (requestCode) {
-                0 -> "pref_key_system_shortcut_app"
-                1 -> "pref_key_system_clock_app"
-                2 -> "pref_key_system_calendar_app"
-                else -> null
-            }
-            key?.let {
-                val user = data?.getIntExtra("user", 0) ?: 0
-                AppHelper.appPrefs?.edit()?.putString(it, data?.getStringExtra("app"))?.putInt("${it}_user", user)?.apply()
-            }
+    internal override fun onAppSelected(requestCode: Int, app: AppData) {
+        val key = when (requestCode) {
+            0 -> "pref_key_system_shortcut_app"
+            1 -> "pref_key_system_clock_app"
+            2 -> "pref_key_system_calendar_app"
+            else -> return
         }
-        super.onActivityResult(requestCode, resultCode, data)
+        AppHelper.appPrefs?.edit()?.putString(key, app.iconKey)?.putInt("${key}_user", app.user)?.apply()
     }
 
     private fun checkUSBPermission(): Boolean {

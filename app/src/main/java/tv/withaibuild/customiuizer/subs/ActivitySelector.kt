@@ -1,7 +1,6 @@
 @file:Suppress("DEPRECATION")
 package tv.withaibuild.customiuizer.subs
 
-import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -28,13 +27,7 @@ class ActivitySelector : SubFragmentWithSearch() {
         }
     }
 
-    override fun selectApp(row: AppSelectionRow) {
-        if (SelectorResultDelivery.canDeliverFromSource(isAdded, targetFragment != null)) {
-            val result = Intent().putExtra("activity", row.app.iconKey).putExtra("user", row.app.user)
-            targetFragment?.onActivityResult(targetRequestCode, Activity.RESULT_OK, result)
-            finish()
-        }
-    }
+    override fun selectApp(row: AppSelectionRow) = returnSelection(row.app)
 
     override fun longSelectApp(row: AppSelectionRow): Boolean {
         val intent = Intent().apply {

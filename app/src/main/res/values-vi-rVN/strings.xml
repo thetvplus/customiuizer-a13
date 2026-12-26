@@ -873,12 +873,14 @@
     <string name="permission_bluetooth">Cho phép truy cập thiết bị ở gần trong cài đặt ứng dụng để xem các thiết bị Bluetooth.</string>
     <string name="reset_settings_failed">Không thể lưu cài đặt sau khi đặt lại.</string>
     <string name="reset_settings_done">Đặt lại thành công. Vui lòng khởi động lại</string>
-    <string name="backup_restore_choose">Vui lòng chọn hành động mong muốn</string>
+    <string name="reset_settings_confirm">Đặt lại mọi cài đặt, bao gồm ngôn ngữ và biểu tượng trên màn hình chính?</string>
+    <string name="component_update_failed">Không thể cập nhật một số thành phần hệ thống. Hãy kiểm tra các biểu tượng trên màn hình chính và ô tự động xoay.</string>
+    <string name="backup_restore_choose">Khôi phục bản sao lưu sẽ ghi đè các cài đặt hiện tại.</string>
     <string name="do_backup">Sao lưu</string>
     <string name="do_restore">Khôi phục</string>
     <string name="storage_unavailable">Không thể truy cập bất kỳ bộ nhớ phù hợp nào</string>
     <string name="storage_cannot_backup">Không thể tạo tệp sao lưu</string>
-    <string name="storage_cannot_restore">Không tìm thấy bản sao lưu cài đặt nào</string>
+    <string name="storage_cannot_restore">Không thể khôi phục bản sao lưu. Hãy kiểm tra tệp rồi thử lại.</string>
     <string name="backup_ok">Sao lưu cài đặt thành công!</string>
     <string name="restore_ok">Khôi phục cài đặt thành công!</string>
     <string name="select_app">Chọn ứng dụng</string>

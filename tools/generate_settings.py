@@ -1,4 +1,4 @@
-"""Compile a localized search index from A13 preference pages and detail routes."""
+"""Compile search entries and persisted value types from the A13 preference pages."""
 from pathlib import Path
 import re
 import sys
@@ -121,6 +121,23 @@ def generate(root: Path) -> str:
     if details:
         raise ValueError(f"Unreachable detail routes: {sorted(details)}")
     lines.extend(["    sortWith(ModData.displayOrder)", "}", ""])
+    # Validate known storage types before replacing preferences, including hidden settings.
+    types = {"CheckBoxPreferenceEx": "Boolean", "SeekBarPreference": "Int",
+             "ListPreferenceEx": "String", "EditTextPreferenceEx": "String"}
+    persisted = {}
+    for tree in trees.values():
+        for node in tree.iter():
+            kind = types.get(node.tag.rsplit(".", 1)[-1])
+            if kind and A + "key" in node.attrib:
+                name = key(node)
+                if persisted.setdefault(name, kind) != kind:
+                    raise ValueError(f"Conflicting storage types for {name}")
+    lines.append("internal fun acceptsPreferenceValue(key: String, value: Any?): Boolean = when (key) {")
+    for kind in sorted(set(persisted.values())):
+        cases = [f'"{name}"' for name, value in sorted(persisted.items()) if value == kind]
+        lines.append("    " + ",\n    ".join(cases) + f" -> value is {kind}")
+    # Dynamic keys and historical A13 entries have no widget in the current XML.
+    lines.extend(["    else -> true", "}", ""])
     return "\n".join(lines)
 
 

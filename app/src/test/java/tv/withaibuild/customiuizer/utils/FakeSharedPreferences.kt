@@ -8,6 +8,7 @@ class FakeSharedPreferences : SharedPreferences {
     private val listeners = ArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
 
     var commitResult: Boolean = true
+    var failNextDiskWrite: Boolean = false
 
     /** Successful listener registrations observed by this fake. */
     @JvmField
@@ -76,6 +77,7 @@ class FakeSharedPreferences : SharedPreferences {
         registerException = null
         registerFailureAfterSideEffect = null
         commitResult = true
+        failNextDiskWrite = false
         failFirstRegister = false
         firstRegisterFailed = false
     }
@@ -197,7 +199,11 @@ class FakeSharedPreferences : SharedPreferences {
         }
 
         override fun commit(): Boolean {
-            return applyAndReturn(commitResult)
+            if (!failNextDiskWrite) return applyAndReturn(commitResult)
+            // A local disk failure happens after Android has published the new in-memory map.
+            failNextDiskWrite = false
+            apply()
+            return false
         }
 
         override fun apply() {

@@ -141,6 +141,70 @@ class BackupRestoreTest {
         }
     }
 
+    @Test fun mismatchedSettingTypesRejectTheEntireBackupBeforeCommit() {
+        for ((key, wrongValue) in mapOf(
+            "pref_key_miuizer_locale" to 1,
+            "pref_key_system_ignorecalls_apps" to "com.example",
+            "pref_key_miuizer_launchericon" to "true",
+            "pref_key_system_volume_ios_classic_offset" to "10",
+            "pref_key_system_volume_ios_style" to false,
+        )) {
+            val prefs = FakeSharedPreferences().apply { put("pref_key_keep", 7) }
+            val data = BackupFormatV2.encode(mapOf(key to wrongValue, "pref_key_other" to true))
+            val result = BackupRestore.performRestore(data.inputStream(), prefs, emptySet()) {
+                error("Rejected backup must not change components")
+            }
+            assertEquals(key, BackupRestore.Status.FAILURE, result.status)
+            assertEquals(key, mapOf("pref_key_keep" to 7), prefs.all)
+        }
+    }
+
+    @Test fun committedPreferencesAreKeptWhenTheDeviceRejectsAComponentChange() {
+        val prefs = FakeSharedPreferences()
+        val bytes = BackupFormatV2.encode(mapOf("pref_key_miuizer_launchericon" to false))
+        val result = BackupRestore.performRestore(bytes.inputStream(), prefs, emptySet()) { false }
+        assertEquals(BackupRestore.Status.PARTIAL_FAILURE, result.status)
+        assertTrue(result.commitSucceeded)
+        assertFalse(result.deviceReconciled)
+        assertFalse(prefs.getBoolean("pref_key_miuizer_launchericon", true))
+    }
+
+    @Test fun failedResetRestoresThePreviousSettingsAndLocaleMarker() {
+        val prefs = FakeSharedPreferences().apply {
+            put(AppLocaleController.LOCALE_PREF_KEY, "ar")
+            put(AppLocaleController.APPLIED_LOCALE_PREF_KEY, "ar")
+            failNextDiskWrite = true
+        }
+        val before = prefs.all
+        val result = BackupRestore.reset(prefs) { error("No component changes before commit") }
+        assertTrue(result.rollbackAttempted)
+        assertTrue(result.rollbackSucceeded)
+        assertEquals(before, prefs.all)
+    }
+
+    @Test fun providerCloseFailureLeavesPreferencesUntouched() {
+        val data = BackupFormatV2.encode(mapOf("pref_key_new" to true))
+        val stream = object : ByteArrayInputStream(data) {
+            override fun close() = throw java.io.IOException("provider close failed")
+        }
+        val prefs = FakeSharedPreferences().apply { put("pref_key_keep", 7) }
+        val result = BackupRestore.performRestore(stream, prefs, emptySet())
+        assertEquals(BackupRestore.Status.FAILURE, result.status)
+        assertEquals(mapOf("pref_key_keep" to 7), prefs.all)
+    }
+
+    @Test fun currentSettingWinsOverHistoricalAliasRegardlessOfOrder() {
+        val entries = listOf("pref_key_system_defaultusb" to "mtp", "pref_key_system_usb_default_function" to "charging")
+        for (ordered in listOf(entries, entries.reversed())) {
+            val prefs = FakeSharedPreferences()
+            val encoded = BackupFormatV2.encode(ordered.toMap())
+            val result = BackupRestore.performRestore(encoded.inputStream(), prefs, emptySet())
+            assertTrue(result.isSuccess)
+            assertEquals("mtp", prefs.getString("pref_key_system_defaultusb", null))
+            assertFalse(prefs.contains("pref_key_system_usb_default_function"))
+        }
+    }
+
     @Test
     fun generateBackupFilenameHasR13Prefix() {
         val filename = BackupRestore.generateBackupFilename()
@@ -168,7 +232,7 @@ class BackupRestoreTest {
 
         val dest = FakeSharedPreferences()
         dest.put("pref_key_keep", "old")
-        dest.commitResult = false
+        dest.failNextDiskWrite = true
         val result = BackupRestore.performRestore(
             ByteArrayInputStream(encoded.toByteArray()),
             dest,
@@ -177,6 +241,7 @@ class BackupRestoreTest {
         )
         assertEquals(BackupRestore.Status.FAILURE, result.status)
         assertTrue(result.rollbackAttempted)
+        assertTrue(result.rollbackSucceeded)
         assertEquals("old", dest.getString("pref_key_keep", null))
     }
 

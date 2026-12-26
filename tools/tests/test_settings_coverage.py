@@ -48,6 +48,15 @@ class SettingsCoverageTest(unittest.TestCase):
                           ("first", "R.string.first", ("R.string.one", "R.string.heading"), ("@string/alias",)),
                           ("second", "R.string.second", (), ())], list(search_rows(group)))
 
+    def test_same_preference_cannot_be_restored_as_two_storage_types(self):
+        root = self.fixture()
+        xml = root / "app/src/main/res/xml/prefs_conflict.xml"
+        xml.write_text('<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">'
+                       '<SeekBarPreference android:key="pref_key_miuizer_locale" />'
+                       '</PreferenceScreen>', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "pref_key_miuizer_locale"):
+            generate(root)
+
     def test_unrouted_page_fails(self):
         root = self.fixture()
         (root / "app/src/main/res/xml/prefs_orphan.xml").write_text("<PreferenceScreen />", encoding="utf-8")

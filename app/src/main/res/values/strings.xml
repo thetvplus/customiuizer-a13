@@ -929,12 +929,14 @@
     <string name="permission_bluetooth">Allow nearby devices in app settings to list Bluetooth devices.</string>
     <string name="reset_settings_failed">Could not save the reset settings.</string>
     <string name="reset_settings_done">Reset done. Please reboot</string>
-    <string name="backup_restore_choose">Backups are stored in /sdcard/Documents/CustoMIUIzer/</string>
+    <string name="reset_settings_confirm">Reset all settings, including the language and launcher icon?</string>
+    <string name="component_update_failed">Some system components could not be updated. Check the launcher icons and the auto-rotate tile.</string>
+    <string name="backup_restore_choose">Restoring a backup replaces your current settings.</string>
     <string name="do_backup">Backup</string>
     <string name="do_restore">Restore</string>
     <string name="storage_unavailable">Unable to get access to any suitable storage</string>
     <string name="storage_cannot_backup">Failed to create backup file</string>
-    <string name="storage_cannot_restore">No settings backup found</string>
+    <string name="storage_cannot_restore">Could not restore the backup. Check the file and try again.</string>
     <string name="backup_ok">Settings were backed up successfully!</string>
     <string name="restore_ok">Settings were successfully restored!</string>
     <string name="select_app">Select app</string>

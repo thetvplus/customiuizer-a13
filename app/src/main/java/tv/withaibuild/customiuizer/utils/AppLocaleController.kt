@@ -79,7 +79,7 @@ object AppLocaleController {
 
         val target = toLocaleListCompat(tag)
         val current = getCurrentApplicationLocales(context)
-        if (localeListsEqual(current, target)) {
+        if (current != null && localeListsEqual(current, target)) {
             syncAppliedMarker(prefs, tag)
             return false
         }
@@ -98,11 +98,6 @@ object AppLocaleController {
         }
         if (applied) syncAppliedMarker(prefs, tag)
         return applied
-    }
-
-    @JvmStatic
-    fun invalidateFastPath(prefs: SharedPreferences?) {
-        prefs?.edit()?.putString(APPLIED_LOCALE_PREF_KEY, RECONCILE_MARKER)?.apply()
     }
 
     /**
@@ -146,13 +141,13 @@ object AppLocaleController {
         }
     }
 
-    private fun getCurrentApplicationLocales(context: Context?): LocaleListCompat = try {
+    private fun getCurrentApplicationLocales(context: Context?): LocaleListCompat? = try {
         val provider = applicationLocaleProvider
         when {
             provider != null -> provider()
             context != null -> {
                 val manager = context.getSystemService(LocaleManager::class.java)
-                if (manager == null) LocaleListCompat.getEmptyLocaleList()
+                if (manager == null) null
                 else LocaleListCompat.wrap(manager.applicationLocales)
             }
             else -> LocaleListCompat.getEmptyLocaleList()
@@ -160,7 +155,7 @@ object AppLocaleController {
     } catch (t: Throwable) {
         if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
         Log.w(TAG, "Unable to read application locales", t)
-        LocaleListCompat.getEmptyLocaleList()
+        null
     }
 
     private fun localeListsEqual(first: LocaleListCompat, second: LocaleListCompat): Boolean =

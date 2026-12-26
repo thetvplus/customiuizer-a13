@@ -2,8 +2,14 @@ package tv.withaibuild.customiuizer
 
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.app.Activity
 import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.net.toUri
 import android.graphics.Insets
+import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -22,13 +28,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 import tv.withaibuild.customiuizer.settings.searchIndex
+import tv.withaibuild.customiuizer.subs.ActivitySelector
+import tv.withaibuild.customiuizer.subs.AppSelector
 import tv.withaibuild.customiuizer.subs.CategorySelector
+import tv.withaibuild.customiuizer.subs.MultiAction
+import tv.withaibuild.customiuizer.subs.ShortcutSelectionResult
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.subs.System_AutoBrightness
 import tv.withaibuild.customiuizer.subs.System_ScreenshotConfig
 import tv.withaibuild.customiuizer.subs.System_NoScreenLock
 import tv.withaibuild.customiuizer.subs.WiFiList
 import tv.withaibuild.customiuizer.utils.AppHelper
+import tv.withaibuild.customiuizer.utils.AppLocaleController
+import tv.withaibuild.customiuizer.utils.BackupFormatV2
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.matching
 import tv.withaibuild.customiuizer.utils.searchTerms
@@ -220,6 +234,150 @@ class SettingsNavigationTest {
             }
             compose.runOnIdle {
                 assertTrue(activity.supportFragmentManager.findFragmentById(R.id.fragment_container) is WiFiList)
+            }
+        }
+    }
+
+    @Test fun resetCancellationPreservesDataAndDocumentRestoreReconcilesAllThreeComponents() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val before = prefs.all
+            val menu = compose.onNodeWithTag("menu.expand")
+            menu.performClick()
+            compose.onNodeWithText(activity.getString(R.string.reset_settings)).performClick()
+            compose.onNodeWithText(activity.getString(R.string.reset_settings_confirm)).assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(android.R.string.cancel)).performClick()
+            assertEquals(before, prefs.all)
+            menu.performClick()
+            compose.onNodeWithText(activity.getString(R.string.backup_restore)).performClick()
+            compose.onNodeWithText(activity.getString(R.string.backup_restore_choose)).assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(R.string.do_restore)).performClick()
+            val intent = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals("android.intent.action.OPEN_DOCUMENT", intent.action)
+            assertEquals(before, prefs.all)
+            val backup = BackupFormatV2.encode(mapOf(
+                "pref_key_miuizer_launchericon" to false,
+                "pref_key_system_credentials" to true,
+                "pref_key_system_orientationlock" to true,
+                AppLocaleController.LOCALE_PREF_KEY to "ar",
+            ))
+            val file = activity.cacheDir.resolve("test.cui2").also { it.writeBytes(backup) }
+            shadowOf(activity).receiveResult(intent, Activity.RESULT_OK, Intent().setData(file.toUri()))
+            val done = activity.getString(R.string.restore_ok)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(done).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("ar", AppLocaleController.getUserLocale(prefs))
+            assertEquals("", prefs.getString(AppLocaleController.APPLIED_LOCALE_PREF_KEY, null))
+            fun state(name: String) = activity.packageManager.getComponentEnabledSetting(
+                ComponentName(activity, "tv.withaibuild.customiuizer.$name"))
+            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, state("GateWayLauncher"))
+            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, state("CredentialsLauncher"))
+            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, state("qs.AutoRotateService"))
+            controller.recreate()
+            val home = controller.get().supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+            assertEquals("ar", home.findPreference<ListPreferenceEx>(AppLocaleController.LOCALE_PREF_KEY)?.value)
+            compose.onNodeWithText(done).assertIsDisplayed()
+        }
+    }
+
+    @Test fun confirmedResetRestoresTheLauncherAndStagesTheSystemLanguage() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            prefs.edit().putString(AppLocaleController.LOCALE_PREF_KEY, "ar")
+                .putString(AppLocaleController.APPLIED_LOCALE_PREF_KEY, "ar")
+                .putBoolean("pref_key_miuizer_launchericon", false).apply()
+            val alias = ComponentName(activity, "tv.withaibuild.customiuizer.GateWayLauncher")
+            activity.packageManager.setComponentEnabledSetting(alias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP)
+            compose.onNodeWithTag("menu.expand").performClick()
+            compose.onNodeWithText(activity.getString(R.string.reset_settings)).performClick()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            val done = activity.getString(R.string.reset_settings_done)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(done).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals("auto", AppLocaleController.getUserLocale(prefs))
+            assertEquals("", prefs.getString(AppLocaleController.APPLIED_LOCALE_PREF_KEY, null))
+            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, activity.packageManager.getComponentEnabledSetting(alias))
+        }
+    }
+
+    @Test fun activityPickerSurvivesRecreationAndOnlySavesTheFinalSelection() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_test_action_picker"
+            val previous = AppHelper.appPrefs
+            AppHelper.appPrefs = prefs
+            try {
+                fun current() = controller.get().supportFragmentManager.findFragmentById(R.id.fragment_container)
+                prefs.edit().putInt("${key}_action", 20).apply()
+                val args = Bundle().apply { putString("key", key) }
+                compose.runOnIdle {
+                    (current() as MainFragment).openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit,
+                        Helpers.ActionBarType.Edit, R.string.select_activity)
+                }
+                val label = activity.getString(R.string.launcher_gestures_activity)
+                compose.onAllNodesWithText(label).onLast().performClick()
+                val app = activity.packageName
+                compose.waitUntil(5_000) { compose.onAllNodesWithText(app).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasText(app) and hasText(activity.getString(R.string.secondary_user))).performClick()
+                compose.runOnIdle { assertTrue(current() is ActivitySelector) }
+                controller.recreate()
+                val picked = AppData("Activity", app, "ExampleActivity", true, false, 999)
+                compose.runOnIdle { (current() as ActivitySelector).returnSelection(picked) }
+                compose.runOnIdle {
+                    assertTrue(current() is MultiAction)
+                    assertFalse(prefs.contains("${key}_activity"))
+                    (current() as MultiAction).confirmEdit()
+                }
+                assertEquals(picked.iconKey, prefs.getString("${key}_activity", null))
+                assertEquals(999, prefs.getInt("${key}_activity_user", -1))
+            } finally {
+                AppHelper.appPrefs = previous
+            }
+        }
+    }
+
+    @Test fun cancellingTheAppPickerPreservesTheDraftAndIgnoresLateResults() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_test_app_picker"
+            val previous = AppHelper.appPrefs
+            AppHelper.appPrefs = prefs
+            try {
+                val fm = activity.supportFragmentManager
+                fun current() = fm.findFragmentById(R.id.fragment_container)
+                prefs.edit().putInt("${key}_action", 8).apply()
+                val draft = MultiAction()
+                val args = Bundle().apply { putString("key", key) }
+                val picked = AppData("App", "com.example.app", "Main", true, false, 10)
+                val shortcut = ShortcutSelectionResult("com.example.app|Entry", "Shortcut", "intent:#Intent;end")
+                compose.runOnIdle {
+                    (current() as MainFragment).openSubFragment(draft, args, Helpers.SettingsType.Edit,
+                        Helpers.ActionBarType.Edit, R.string.select_app)
+                }
+                compose.runOnIdle {
+                    draft.onAppSelected(0, picked)
+                    draft.onShortcutSelected(shortcut, null)
+                    draft.onShortcutSelected(ShortcutSelectionResult("other|Broken"), null)
+                }
+                compose.onAllNodesWithText(activity.getString(R.string.launcher_gestures_launch)).onLast().performClick()
+                val picker = compose.runOnIdle { current() as AppSelector }
+                compose.runOnIdle { fm.popBackStackImmediate() }
+                compose.runOnIdle {
+                    picker.returnSelection(picked.copy(user = 0))
+                    assertSame(draft, current())
+                    assertFalse(prefs.contains("${key}_app"))
+                    draft.confirmEdit()
+                }
+                assertEquals(picked.iconKey, prefs.getString("${key}_app", null))
+                assertEquals(10, prefs.getInt("${key}_app_user", -1))
+                assertEquals(shortcut.component, prefs.getString("${key}_shortcut", null))
+                assertEquals(shortcut.name, prefs.getString("${key}_shortcut_name", null))
+                assertEquals(shortcut.intentUri, prefs.getString("${key}_shortcut_intent", null))
+            } finally {
+                AppHelper.appPrefs = previous
             }
         }
     }

@@ -10,6 +10,7 @@ import tv.withaibuild.customiuizer.subs.AppSelector
 import tv.withaibuild.customiuizer.subs.ColorSelector
 import tv.withaibuild.customiuizer.subs.MultiAction
 import tv.withaibuild.customiuizer.subs.SortableList
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.Helpers
 
 open class SubFragment : PreferenceFragmentBase() {
@@ -146,13 +147,19 @@ open class SubFragment : PreferenceFragmentBase() {
 
     open fun saveSharedPrefs() = Unit
 
-    // AppSelector and its nested activity picker deliver results to this exact back-stack entry.
-    @Suppress("DEPRECATION")
     protected fun openAppSelector(args: Bundle, title: Int = R.string.select_apps, requestCode: Int = 0) {
-        val selector = AppSelector()
-        selector.setTargetFragment(this, requestCode)
-        openSubFragment(selector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, title)
+        openSelector(AppSelector(), args, title, requestCode)
     }
+
+    // FragmentManager stores the caller's identity in the arguments and resolves it after recreation.
+    protected fun openSelector(page: SubFragmentWithSearch, args: Bundle, title: Int, requestCode: Int = 0) {
+        if (!isAdded || parentFragmentManager.isStateSaved) return
+        parentFragmentManager.putFragment(args, "selector.owner", this)
+        args.putInt("selector.request", requestCode)
+        openSubFragment(page, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, title)
+    }
+
+    internal open fun onAppSelected(requestCode: Int, app: AppData) = Unit
 
     protected fun openMultiAction(pref: Preference, actions: MultiAction.Actions) {
         val args = Bundle().apply {

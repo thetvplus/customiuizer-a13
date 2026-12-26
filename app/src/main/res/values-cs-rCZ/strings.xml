@@ -880,12 +880,14 @@
     <string name="permission_bluetooth">Pro zobrazení zařízení Bluetooth povolte v nastavení aplikace přístup k zařízením v okolí.</string>
     <string name="reset_settings_failed">Nastavení se po obnovení nepodařilo uložit.</string>
     <string name="reset_settings_done">Obnovení dokončeno. Restartujte prosím</string>
-    <string name="backup_restore_choose">Zvolte požadovanou rutinu</string>
+    <string name="reset_settings_confirm">Obnovit výchozí nastavení včetně jazyka a ikony na ploše?</string>
+    <string name="component_update_failed">Některé součásti systému se nepodařilo aktualizovat. Zkontrolujte ikony na ploše a dlaždici automatického otáčení.</string>
+    <string name="backup_restore_choose">Obnovení zálohy přepíše aktuální nastavení.</string>
     <string name="do_backup">Záloha</string>
     <string name="do_restore">Obnova</string>
     <string name="storage_unavailable">Nelze získat přístup k žádnému vhodnému úložišti</string>
     <string name="storage_cannot_backup">Nepodařilo se vytvořit soubor zálohy</string>
-    <string name="storage_cannot_restore">Nebyla nalezena žádná záloha nastavení</string>
+    <string name="storage_cannot_restore">Zálohu se nepodařilo obnovit. Zkontrolujte soubor a zkuste to znovu.</string>
     <string name="backup_ok">Nastavení byla úspěšně zálohována!</string>
     <string name="restore_ok">Nastavení byla úspěšně obnovena!</string>
     <string name="select_app">Vybrat aplikaci</string>

@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.WorkerThread
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -29,6 +30,9 @@ class ShortcutSelector : SubFragmentWithSearch() {
     private val selection by lazy(LazyThreadSafetyMode.NONE) {
         ViewModelProvider(this)[SelectionState::class.java]
     }
+    private val createShortcut = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        receiveShortcut(it.resultCode, it.data)
+    }
     private val deliverResult = Runnable { deliverResultIfReady() }
 
     override fun selectApp(row: AppSelectionRow) {
@@ -36,7 +40,7 @@ class ShortcutSelector : SubFragmentWithSearch() {
         val cn = ComponentName(row.app.pkgName, row.app.actName)
         selection.beginRequest(row.app.iconKey)
         try {
-            startActivityForResult(Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(cn), 7350)
+            createShortcut.launch(Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(cn))
         } catch (failure: RuntimeException) {
             if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
             selection.cancelRequest()
@@ -71,9 +75,7 @@ class ShortcutSelector : SubFragmentWithSearch() {
         super.onDestroyView()
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 7350) return
+    private fun receiveShortcut(resultCode: Int, data: Intent?) {
         val requestedComponent = selection.requestedComponent ?: return
         if (resultCode != Activity.RESULT_OK) {
             selection.cancelRequest()
@@ -90,6 +92,10 @@ class ShortcutSelector : SubFragmentWithSearch() {
             if (failure is OutOfMemoryError || failure is ThreadDeath || failure is VirtualMachineError) throw failure
             SettingsDiagnostics.failure("ShortcutSelector.readResult", failure)
         }
+        if (intentUri.isNullOrBlank()) {
+            selection.cancelRequest()
+            return
+        }
         val result = ShortcutSelectionResult(requestedComponent, name, intentUri)
         val iconData = data.takeIf { arguments?.getString("key") != null }
         selection.prepareResult(appContext, result, iconData)
@@ -97,21 +103,18 @@ class ShortcutSelector : SubFragmentWithSearch() {
 
     private fun deliverResultIfReady() {
         if (!isAdded || !isResumed || view == null || parentFragmentManager.isStateSaved) return
-        val target = targetFragment ?: return
+        val target = selectorOwner() as? MultiAction ?: return
         val (shortcut, pendingIcon) = selection.takeResult() ?: return
-        val result = Intent()
-            .putExtra("shortcut_contents", shortcut.component)
-            .putExtra("shortcut_name", shortcut.name)
-            .putExtra("shortcut_intent", shortcut.intentUri)
-        val filesDir = context?.filesDir
-        if (filesDir != null && pendingIcon != null) {
-            // MultiAction promotes tmp.png when the user saves the selection.
-            val iconFile = File(filesDir, "shortcuts/tmp.png")
-            iconFile.parentFile?.mkdirs()
-            if (pendingIcon.renameTo(iconFile)) result.putExtra("shortcut_icon", iconFile.absolutePath)
+        // MultiAction promotes tmp.png only when the user saves the draft.
+        val icon = pendingIcon?.let { pending ->
+            val draft = File(requireContext().filesDir, "shortcuts/tmp.png")
+            draft.parentFile?.mkdirs()
+            if (pending.renameTo(draft)) draft else {
+                pending.delete()
+                null
+            }
         }
-        pendingIcon?.delete()
-        target.onActivityResult(targetRequestCode, Activity.RESULT_OK, result)
+        target.onShortcutSelected(shortcut, icon)
         finish()
     }
 
