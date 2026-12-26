@@ -30,12 +30,6 @@ class B1_4_MigrationInteropTest {
         )
         assertNotNull(onCreatePreferences)
 
-        val onCreate = clazz.getDeclaredMethod(
-            "onCreate",
-            android.os.Bundle::class.java
-        )
-        assertNotNull(onCreate)
-
         val onViewCreated = clazz.getDeclaredMethod(
             "onViewCreated", android.view.View::class.java,
             android.os.Bundle::class.java

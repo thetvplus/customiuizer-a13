@@ -61,7 +61,7 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
    runner 被强制终止时依赖 GitHub 托管临时 runner 的销毁，不使用自托管 runner。
 6. 校验正式标志、applicationId、版本、SDK、arm64-v8a、zipalign、v2 签名、证书、libxposed 入口、
    R8 输出，以及 APK 内完整 `sourceCommit`。APK 和元数据共同生成并验证 GitHub SLSA 来源证明。
-7. Artifact 名为 `a13-signed-<run_id>-<attempt>`，工作流请求保留 30 天，受仓库上限约束。实际到期时间见 Artifact 的 `expires_at`。严格保留以下五个文件：
+7. Artifact 名为 `a13-signed-<run_id>-<attempt>`，工作流请求保留 14 天，受仓库上限约束。实际到期时间见 Artifact 的 `expires_at`。严格保留以下五个文件：
 
    - `CustoMIUIzer-A13-<versionName>.apk`
    - `SHA256SUMS`

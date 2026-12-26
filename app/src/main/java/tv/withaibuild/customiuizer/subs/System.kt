@@ -35,23 +35,6 @@ class System : SubFragment() {
         selectSub()
     }
 
-    public override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        when (sub) {
-            "pref_key_system_cat_recents" -> {
-                activeMenus = "launcher"
-            }
-            "pref_key_system_statusbar_batterystyle_cat",
-            "pref_key_system_cat_statusbar",
-            "pref_key_system_cat_lockscreen",
-            "pref_key_system_cat_qs",
-            "pref_key_system_cat_drawer" -> {
-                activeMenus = "systemui"
-            }
-            else -> activeMenus = ""
-        }
-    }
-
     override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         when (sub) {
@@ -85,6 +68,18 @@ class System : SubFragment() {
             }
 
             "pref_key_system_cat_audio" -> {
+                val style = requireNotNull(findPreference<ListPreferenceEx>("pref_key_system_volume_ios_style"))
+                val compact = requireNotNull(findPreference<Preference>("pref_key_system_volume_ios_compact"))
+                val offset = requireNotNull(findPreference<Preference>("pref_key_system_volume_ios_classic_offset"))
+                fun showVolumeOptions(value: Any?, target: String? = null) {
+                    compact.isVisible = value != "2" || target == compact.key
+                    offset.isVisible = value == "2" || target == offset.key
+                }
+                showVolumeOptions(style.value, arguments?.getString("mod"))
+                style.setOnPreferenceChangeListener { _, value ->
+                    showVolumeOptions(value)
+                    true
+                }
                 findPreference<Preference>("pref_key_system_ignorecalls_apps")?.setOnPreferenceClickListener(openAppsEdit)
                 findPreference<Preference>("pref_key_system_visualizer_cat")?.setOnPreferenceClickListener {
                     openSubFragment(System_Visualizer(), null, Helpers.SettingsType.Preference, Helpers.ActionBarType.HomeUp, R.string.system_visualizer_title, R.xml.prefs_system_visualizer)
@@ -205,15 +200,15 @@ class System : SubFragment() {
 
             "pref_key_system_cat_drawer" -> {
                 findPreference<Preference>("pref_key_system_shortcut_app")?.setOnPreferenceClickListener {
-                    openStandaloneApp(it, this, 0)
+                    openStandaloneApp(it, 0)
                     true
                 }
                 findPreference<Preference>("pref_key_system_clock_app")?.setOnPreferenceClickListener {
-                    openStandaloneApp(it, this, 1)
+                    openStandaloneApp(it, 1)
                     true
                 }
                 findPreference<Preference>("pref_key_system_calendar_app")?.setOnPreferenceClickListener {
-                    openStandaloneApp(it, this, 2)
+                    openStandaloneApp(it, 2)
                     true
                 }
             }
@@ -294,7 +289,7 @@ class System : SubFragment() {
 
             "pref_key_system_cat_applock" -> {
                 findPreference<Preference>("pref_key_system_applock_list")?.setOnPreferenceClickListener {
-                    openLockedAppEdit(this, 0)
+                    openAppSelector(Bundle().apply { putBoolean("applock", true) })
                     true
                 }
                 findPreference<Preference>("pref_key_system_applock_skip_activities")?.setOnPreferenceClickListener(openActivitiesList)

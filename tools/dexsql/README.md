@@ -26,11 +26,11 @@ python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/Sys
 | 查询 | 输入与用途 |
 | --- | --- |
 | `duo_statusbar_contract.sql` | SystemUI 的电量、网络、耳机声明和蓝牙字段写入位置。 |
-| `ios_volume_style_contract.sql` | SystemUI 与插件的加载和失效入口、音量列、拖动和展开路径。 |
+| `ios_volume_style_contract.sql` | SystemUI 加载器与插件的精确签名、可选进度图层、临时列、原生拖动、展开和收起时的触摸区域。 |
 | `launcher_appearance_contract.sql` | MIUI Home 的 Dock 初始化、编辑、横向最近任务卡片、缩放与触摸入口。 |
 | `screenshot_candidates.sql` | 截图保存方法及其直接调用方。按来源、DEX 和方法编号区分候选，用 `decode` 复核位图、流与压缩质量。 |
 | `definition_sources.sql` | 宿主、插件 / split、必要 framework 的 DEX 来源。 |
-| `bootstrap_contract.sql` | A13 Application.attach / SystemUIApplication.onCreate 声明与来源。 |
+| `bootstrap_contract.sql` | A13 Application.attach、SystemUIApplication.onCreate 和 CentralSurfacesImpl.start 的声明、来源及上下文读取。 |
 | `apk_hook_api_definitions.sql` | R8 模块 APK 或 DEX；Hook API 为 compileOnly，结果应为零行。 |
 | `apk_settings_api_refs.sql` | Manifest 入口的直接 Hook API 调用 / 类型引用，配合 mapping 与类加载测试。 |
 | `hook_api_calls.sql` | 模块对原生 Hook API 102 的调用；核对 setId / getId，replaceHook 应为零。 |

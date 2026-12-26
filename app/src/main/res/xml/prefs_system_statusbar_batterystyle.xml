@@ -131,6 +131,8 @@
 			miuizer:format="%.1f dp" />
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/prefs_group_battery" />
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbar_batterystyle"
 		android:title="@string/system_statusbar_batterystyle_title"

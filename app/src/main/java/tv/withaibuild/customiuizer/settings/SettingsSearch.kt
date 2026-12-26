@@ -34,7 +34,7 @@ internal fun SettingsSearch(
     val accent = MaterialTheme.colorScheme.primary
     val keyboard = LocalSoftwareKeyboardController.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().imePadding()) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
             SettingsSearchField(query, onChange, Modifier.fillMaxWidth().padding(12.dp).testTag("home.search"),
                 requestFocus = true, onClose = close)
             if (matches.isEmpty()) {

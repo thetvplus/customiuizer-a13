@@ -17,7 +17,7 @@ import tv.withaibuild.customiuizer.utils.XposedServiceManager
 class MainApplication : Application() {
 
     override fun attachBaseContext(base: Context) {
-        val sp: SharedPreferences = AppHelper.getSharedPrefs(base, false)
+        val sp: SharedPreferences = AppHelper.getSharedPrefs(base)
         AppHelper.appPrefs = sp
         super.attachBaseContext(base)
     }
@@ -42,6 +42,8 @@ class MainApplication : Application() {
         )
     }
 
+    // Android 13 still sends running-low events while the app picker is visible.
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         when {

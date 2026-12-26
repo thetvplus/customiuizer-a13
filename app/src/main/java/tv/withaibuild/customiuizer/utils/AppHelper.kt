@@ -3,7 +3,6 @@ package tv.withaibuild.customiuizer.utils
 import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
-import android.content.res.Configuration
 import android.util.Log
 import android.util.Pair
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
@@ -181,11 +180,8 @@ object AppHelper {
     }
 
     @JvmStatic
-    fun getSharedPrefs(context: Context, protectedStorage: Boolean): SharedPreferences {
-        var ctx = context
-        if (protectedStorage) ctx = getProtectedContext(context)
-        return ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-    }
+    fun getSharedPrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     private fun normalizeKey(key: String): String =
         if (key.startsWith("pref_key_")) key else "pref_key_$key"
@@ -209,31 +205,6 @@ object AppHelper {
     @JvmStatic
     fun getStringSetOfAppPrefs(key: String, defValue: Set<String>?): Set<String>? {
         return appPrefs?.getStringSet(normalizeKey(key), defValue) ?: defValue
-    }
-
-    @JvmStatic
-    @Synchronized
-    @Throws(Throwable::class)
-    fun getLocaleContext(context: Context): Context {
-        return AppLocaleController.getLocaleContext(context, appPrefs)
-    }
-
-    @JvmStatic
-    @Synchronized
-    fun getProtectedContext(context: Context): Context {
-        return getProtectedContext(context, null)
-    }
-
-    @JvmStatic
-    @Synchronized
-    fun getProtectedContext(context: Context, config: Configuration?): Context {
-        return try {
-            val mContext = if (context.isDeviceProtectedStorage) context else context.createDeviceProtectedStorageContext()
-            getLocaleContext(if (config == null) mContext else mContext.createConfigurationContext(config))
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            context
-        }
     }
 
     @JvmStatic

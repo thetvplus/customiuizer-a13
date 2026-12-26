@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | English
 
+## Unreleased
+
+- Fixed settings headers overlapping the status bar. Updated light and dark themes, menus and groups across settings. Language and restart controls now live on the home page. Removed the releases link from About.
+- Under System → Audio → iOS volume HUD, choose the iOS 12 central HUD and adjust its vertical position. The side bar remains the default. Restart System UI to apply changes.
+- Clarified launcher settings. Set Recents to Horizontal before enabling iOS Deck, then restart the launcher.
+
 ## r2612.1 — 2026-12-25
 
 `versionCode 145`. You can upgrade directly from `r13.14.3 / 144`. Monthly releases continue to target MIUI 14 on Android 13. HyperOS 1 support remains experimental.

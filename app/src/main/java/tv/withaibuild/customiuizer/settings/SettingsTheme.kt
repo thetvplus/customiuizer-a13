@@ -4,14 +4,22 @@ import android.view.View
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.text.style.TextMotion
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import tv.withaibuild.customiuizer.PreferenceFragmentBase
 import tv.withaibuild.customiuizer.R
 
@@ -36,18 +44,45 @@ fun SettingsTheme(content: @Composable () -> Unit) {
             surfaceContainerHigh = surface, surfaceContainerHighest = surface,
             onSurface = foreground, onSurfaceVariant = secondary)
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors, typography = settingsTypography, content = content)
 }
 
+// Stable glyph advances during native scrolling/stretch and page translation; no extra layers.
+private val settingsTypography = Typography().let { base ->
+    Typography(
+        displayLarge = base.displayLarge.copy(textMotion = TextMotion.Animated),
+        displayMedium = base.displayMedium.copy(textMotion = TextMotion.Animated),
+        displaySmall = base.displaySmall.copy(textMotion = TextMotion.Animated),
+        headlineLarge = base.headlineLarge.copy(textMotion = TextMotion.Animated),
+        headlineMedium = base.headlineMedium.copy(textMotion = TextMotion.Animated),
+        headlineSmall = base.headlineSmall.copy(textMotion = TextMotion.Animated),
+        titleLarge = base.titleLarge.copy(textMotion = TextMotion.Animated),
+        titleMedium = base.titleMedium.copy(textMotion = TextMotion.Animated),
+        titleSmall = base.titleSmall.copy(textMotion = TextMotion.Animated),
+        bodyLarge = base.bodyLarge.copy(textMotion = TextMotion.Animated),
+        bodyMedium = base.bodyMedium.copy(textMotion = TextMotion.Animated),
+        bodySmall = base.bodySmall.copy(textMotion = TextMotion.Animated),
+        labelLarge = base.labelLarge.copy(textMotion = TextMotion.Animated),
+        labelMedium = base.labelMedium.copy(textMotion = TextMotion.Animated),
+        labelSmall = base.labelSmall.copy(textMotion = TextMotion.Animated),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun PreferenceFragmentBase.settingsView(content: @Composable () -> Unit): View = ComposeView(requireContext()).apply {
     id = R.id.container
+    consumeWindowInsets = false
     setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
     setContent {
         SettingsTheme {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column {
-                    Toolbar()
-                    content()
+            val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            val ripple = LocalRippleConfiguration.current.takeIf { state.isAtLeast(Lifecycle.State.RESUMED) }
+            CompositionLocalProvider(LocalRippleConfiguration provides ripple) {
+                Surface(Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.background) {
+                    Column {
+                        Toolbar()
+                        content()
+                    }
                 }
             }
         }

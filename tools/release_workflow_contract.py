@@ -25,7 +25,7 @@ SDK = {"packages": "", "log-accepted-android-sdk-licenses": "false"}
 UPLOAD = {"name": "a13-signed-${{ github.run_id }}-${{ github.run_attempt }}",
           "path": "\n".join("${{ runner.temp }}/candidate/" + name for name in (
               "*.apk", "SHA256SUMS", "build-metadata.json", "release-notes.md", "attestation.sigstore.json")),
-          "if-no-files-found": "error", "retention-days": "30", "compression-level": "0"}
+          "if-no-files-found": "error", "retention-days": "14", "compression-level": "0"}
 ATTEST = {"subject-path": "${{ runner.temp }}/candidate/*.apk\n${{ runner.temp }}/candidate/build-metadata.json",
           "create-storage-record": "false"}
 

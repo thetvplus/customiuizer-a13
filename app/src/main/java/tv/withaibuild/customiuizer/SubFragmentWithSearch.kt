@@ -116,7 +116,7 @@ open class SubFragmentWithSearch : SubFragment() {
             filtered
         }
         val listState = rememberLazyListState()
-        Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize()) {
             SettingsSearchField(search, { query = it; listState.requestScrollToItem(0) },
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("selector.search"))
             if (showAppTypeFilter) AppTypeFilters(type) { selected ->

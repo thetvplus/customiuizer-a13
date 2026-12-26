@@ -3,6 +3,9 @@ package tv.withaibuild.customiuizer
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.Application
+import android.graphics.Insets
+import android.view.View
+import android.view.WindowInsets
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsActions
@@ -42,7 +45,7 @@ class SettingsNavigationTest {
             assertEquals(android.view.View.LAYOUT_DIRECTION_RTL, activity.resources.configuration.layoutDirection)
             val key = "pref_key_system_statusbar_duo"
             val custom = "pref_key_system_statusbar_batterystyle"
-            val prefs = AppHelper.getSharedPrefs(activity, false)
+            val prefs = AppHelper.getSharedPrefs(activity)
             prefs.edit().putBoolean(custom, true).putBoolean(key, false).apply()
             compose.onNodeWithTag("search.expand").performClick()
             compose.onNodeWithTag("home.search").performTextInput("ثلاثة في واحد")
@@ -62,6 +65,9 @@ class SettingsNavigationTest {
             val activity = controller.get()
             compose.onNodeWithTag("menu.expand").performClick()
             compose.onNodeWithText(activity.getString(R.string.app_about)).performClick()
+            compose.onNodeWithText(activity.getString(R.string.about_version, BuildConfig.VERSION_NAME)).assertExists()
+            compose.onNodeWithTag("pref_key_miuizer_locale").assertDoesNotExist()
+            compose.onNodeWithTag("about_releases").assertDoesNotExist()
             compose.onNodeWithTag("about_donate").performScrollTo().performClick()
             val label = activity.getString(R.string.about_donate_title)
             compose.onNodeWithContentDescription(label).assertIsDisplayed()
@@ -96,6 +102,39 @@ class SettingsNavigationTest {
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun volumeSearchFindsBothStylesAndChangingStyleKeepsTheOtherOptions() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val key = "pref_key_system_volume_ios"
+            val style = key + "_style"
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val index = searchIndex(activity::getString)
+            for (term in listOf("iOS 12", "iOS18")) {
+                assertTrue(term, index.matching(searchTerms(term)).any { it.key == style })
+            }
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("iOS12")
+            val title = activity.getString(R.string.ios_volume_style_title)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(style).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithTag(key).performClick()
+            val compact = compose.onNodeWithTag(key + "_compact")
+            val offset = compose.onNodeWithTag(key + "_classic_offset")
+            compact.performClick()
+            offset.assertDoesNotExist()
+            compose.onNodeWithTag(style).performClick()
+            compose.onNodeWithText(activity.getString(R.string.ios_volume_classic)).performClick()
+            compact.assertDoesNotExist()
+            offset.assertIsEnabled()
+            assertEquals("2", prefs.getString(style, ""))
+            compose.onNodeWithTag(style).performClick()
+            compose.onNodeWithText(activity.getString(R.string.ios_volume_side)).performClick()
+            offset.assertDoesNotExist()
+            compact.assertIsOn()
+        }
+    }
+
     @Test fun screenshotControlsFollowTheSelectedFormatAndFolder() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
@@ -126,7 +165,7 @@ class SettingsNavigationTest {
     @Test fun brightnessEditorRespectsDependenciesAndCommitsOnlyValidValues() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
-            val prefs = AppHelper.getSharedPrefs(activity, false)
+            val prefs = AppHelper.getSharedPrefs(activity)
             val previous = AppHelper.appPrefs
             val key = "pref_key_system_autobrightness_min"
             AppHelper.appPrefs = prefs
@@ -160,7 +199,7 @@ class SettingsNavigationTest {
     @Test fun trustedWifiOpensAfterLocationPermissionIsGranted() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
-            val prefs = AppHelper.getSharedPrefs(activity, false)
+            val prefs = AppHelper.getSharedPrefs(activity)
             val key = "pref_key_system_noscreenlock"
             prefs.edit().putBoolean("${key}_act", true).putString(key, "3").apply()
             val application = shadowOf(activity.application)
@@ -185,17 +224,66 @@ class SettingsNavigationTest {
         }
     }
 
-    @Test fun launcherGesturesOfferOnlyTheLauncherRestart() {
+    @Test fun onlyHomeOffersTheRestartMenu() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
-            compose.runOnIdle {
-                val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
-                assertTrue(home.openCategory("pref_key_launcher", "pref_key_launcher_cat_gestures"))
+            val menu = compose.onNodeWithTag("menu.expand")
+            menu.performClick()
+            val restart = compose.onNodeWithText(activity.getString(R.string.restart_components))
+            restart.performClick()
+            for (label in listOf(R.string.restart_launcher, R.string.restart_systemui, R.string.restart_securitycenter, R.string.soft_reboot)) {
+                compose.onNodeWithText(activity.getString(label)).assertIsDisplayed()
             }
-            compose.onNodeWithTag("menu.expand").performClick()
-            compose.onNodeWithText(activity.getString(R.string.restart_launcher)).assertIsDisplayed()
-            compose.onNodeWithText(activity.getString(R.string.restart_systemui)).assertDoesNotExist()
-            compose.onNodeWithText(activity.getString(R.string.soft_reboot)).assertDoesNotExist()
+            restart.performClick()
+            compose.onNodeWithText(activity.getString(R.string.app_about)).performClick()
+            menu.assertDoesNotExist()
+            compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithTag("pref_key_launcher").performClick()
+            menu.assertDoesNotExist()
+            compose.onNodeWithTag("pref_key_launcher_cat_gestures").performClick()
+            menu.assertDoesNotExist()
+        }
+    }
+
+    @Test fun hostFitsBarsAndCutoutOnceAcrossPagesAndRotation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val host = activity.findViewById<View>(R.id.fragment_container)
+            fun dispatch(bars: Insets, cutout: Insets, expected: Insets) {
+                val insets = WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.systemBars(), bars)
+                    .setInsets(WindowInsets.Type.displayCutout(), cutout)
+                    .build()
+                host.dispatchApplyWindowInsets(insets)
+                assertEquals(expected, Insets.of(host.paddingLeft, host.paddingTop, host.paddingRight, host.paddingBottom))
+            }
+            val portrait = Insets.of(0, 78, 0, 30)
+            compose.runOnIdle {
+                dispatch(Insets.of(0, 62, 0, 30), Insets.of(0, 78, 0, 0), portrait)
+                dispatch(portrait, Insets.NONE, portrait)
+            }
+            compose.onNodeWithTag("pref_key_system").performClick()
+            compose.onNodeWithTag("menu.expand").assertDoesNotExist()
+            compose.runOnIdle {
+                dispatch(Insets.of(0, 0, 40, 0), Insets.of(84, 0, 0, 0), Insets.of(84, 0, 40, 0))
+                dispatch(Insets.NONE, Insets.NONE, Insets.NONE)
+            }
+        }
+    }
+
+    @Test fun homeLanguageChoiceWaitsForConfirmationAndCancelPreservesTheSetting() {
+        val localeKey = "pref_key_miuizer_locale"
+        val prefs = AppHelper.getSharedPrefs(org.robolectric.RuntimeEnvironment.getApplication())
+        prefs.edit().putString(localeKey, "en").apply()
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            compose.onNodeWithText(activity.getString(R.string.settings)).assertIsDisplayed()
+            compose.onNodeWithTag(localeKey).performClick()
+            compose.onNodeWithText("繁體中文（台灣）").performClick()
+            compose.onNodeWithText(activity.getString(R.string.dialog_change_locale_confirm)).assertIsDisplayed()
+            compose.onNodeWithText(activity.getString(android.R.string.cancel)).performClick()
+            assertEquals("en", prefs.getString(localeKey, null))
+            assertFalse(activity.isFinishing)
         }
     }
 
@@ -213,7 +301,7 @@ class SettingsNavigationTest {
             fm.executePendingTransactions()
             val key = "pref_key_system_statusbar_clock_customformat"
             val pref = requireNotNull(page.findPreference<androidx.preference.EditTextPreference>(key))
-            val prefs = AppHelper.getSharedPrefs(activity, false)
+            val prefs = AppHelper.getSharedPrefs(activity)
             pref.callChangeListener("HH:mm\nEEE\nignored")
             assertEquals("HH:mm\nEEE", prefs.getString(key, null))
             pref.callChangeListener("")

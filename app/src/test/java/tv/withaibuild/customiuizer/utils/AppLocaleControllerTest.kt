@@ -200,17 +200,6 @@ class AppLocaleControllerTest {
     }
 
     @Test
-    fun localeContextCompatibilityBoundaryKeepsItsJvmSignature() {
-        assertNotNull(
-            AppLocaleController::class.java.getDeclaredMethod(
-                "getLocaleContext",
-                android.content.Context::class.java,
-                android.content.SharedPreferences::class.java
-            )
-        )
-    }
-
-    @Test
     fun effectiveLocaleHelperStillResolvesAutoAndExplicitTags() {
         val system = Locale.forLanguageTag("ru-RU")
         assertEquals(system, AppLocaleController.getEffectiveLocale("auto") { system })

@@ -9,12 +9,13 @@
 		android:key="pref_key_controls_cat_fingerprint"
 		android:title="@string/controls_mods_fingerprint">
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/prefs_group_behavior" />
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_fingerprintscreen"
 			android:title="@string/controls_fingerprintscreen_title"
 			android:summary="@string/controls_fingerprintscreen_summ"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_fingerprintwake"
 			android:title="@string/controls_fingerprintwake_title"
@@ -23,13 +24,11 @@
 
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 			android:title="@string/system_mods_vibration" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_fingerprintfailure"
 			android:title="@string/controls_fingerprintfailure_title"
 			android:summary="@string/controls_fingerprintfailure_summ"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 			android:key="pref_key_controls_fingerprintsuccess"
 			android:title="@string/controls_fingerprintsuccess_title"
@@ -37,14 +36,12 @@
 			android:entries="@array/qshaptic"
 			android:entryValues="@array/qshaptic_val"
 			android:defaultValue="1" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_fingerprintsuccess_ignore"
 			android:title="@string/controls_fingerprintsuccess_ignore_title"
 			android:summary="@string/controls_fingerprintsuccess_ignore_summ"
 			android:defaultValue="false"
 			miuizer:indentLevel="1" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 			android:title="@string/mods_actions"
 			android:enabled="false"
@@ -100,7 +97,6 @@
 			android:defaultValue="false" />
 
 		</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 			android:title="@string/calls"
 			android:enabled="false"
@@ -128,7 +124,6 @@
 			android:defaultValue="1" />
 
 		</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
-
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
@@ -162,12 +157,13 @@
 		android:key="pref_key_controls_cat_volume"
 		android:title="@string/controls_mods_volume">
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/prefs_group_keyboard" />
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_volumecursor"
 			android:summary="@string/controls_volumecursor_summ"
 			android:title="@string/controls_volumecursor_title"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_volumecursor_reverse"
 			android:summary="@string/controls_volumecursor_reverse_summ"
@@ -175,7 +171,6 @@
 			android:defaultValue="false"
 			android:dependency="pref_key_controls_volumecursor"
 			miuizer:indentLevel="1" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:title="@string/system_statusbarcolor_apps_title"
 			android:key="pref_key_controls_volumecursor_apps"
@@ -184,20 +179,16 @@
 			miuizer:countAsSummary="true" />
 
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
-			android:title="@string/mods_actions"
-			miuizer:dynamic="true" />
-
+			android:title="@string/mods_actions" />
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_volumedowndt_torch"
 			android:title="@string/controls_volumedowndt_turnon_torch_title"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_controls_mediaplayer_apps"
 			android:title="@string/controls_mediaplayer_apps_title"
 			miuizer:dynamic="true"
 			miuizer:countAsSummary="true" />
-
 		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 			android:key="pref_key_controls_volumemedia_up"
 			android:summary="@string/controls_volumemedia_up_summ"
@@ -205,7 +196,6 @@
 			android:entries="@array/media_action"
 			android:entryValues="@array/media_action_val"
 			android:defaultValue="0" />
-
 		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 			android:key="pref_key_controls_volumemedia_down"
 			android:summary="@string/controls_volumemedia_down_summ"
@@ -214,12 +204,13 @@
 			android:entryValues="@array/media_action_val"
 			android:defaultValue="0" />
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/system_mods_vibration" />
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_volumemedia_vibrate"
 			android:summary="@string/controls_volumemedia_vibrate_summ"
 			android:title="@string/controls_volumemedia_vibrate_title"
 			android:defaultValue="true" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_volumemedia_vibrate_ignore"
 			android:title="@string/controls_fingerprintsuccess_ignore_title"
@@ -227,27 +218,20 @@
 			android:dependency="pref_key_controls_volumemedia_vibrate"
 			android:defaultValue="false"
 			miuizer:indentLevel="1" />
-
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 		android:key="pref_key_controls_cat_navbar"
 		android:title="@string/controls_mods_navbar">
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/prefs_group_display" />
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_nonavbar"
 			miuizer:searchKeywords="@string/settings_keywords_indicator"
 			android:title="@string/controls_nonavbar_title"
 			android:defaultValue="false"
 			android:disableDependentsState="true" />
-
-		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
-			android:key="pref_key_controls_nonavbar_fix_inputmethod"
-			miuizer:searchKeywords="@string/settings_keywords_keyboard"
-			android:title="@string/controls_nonavbar_fix_inputmethod_title"
-			android:summary="@string/controls_nonavbar_fix_inputmethod_summ"
-			/>
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_hidenavbar_whenscreenshot"
 			miuizer:searchKeywords="@string/settings_keywords_indicator"
@@ -255,7 +239,6 @@
 			android:dependency="pref_key_controls_nonavbar"
 			android:title="@string/controls_hidenavbar_whenscreenshot_title"
 			/>
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_imebackalticon"
 			miuizer:searchKeywords="@string/settings_keywords_keyboard"
@@ -263,14 +246,6 @@
 			android:summary="@string/controls_imebackalticon_summ"
 			android:defaultValue="false"
 			android:dependency="pref_key_controls_nonavbar"/>
-
-		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
-			android:key="pref_key_controls_hide_ime_dismiss_button"
-			miuizer:searchKeywords="@string/settings_keywords_keyboard"
-			android:title="@string/controls_hide_ime_dismiss_button_title"
-			android:summary="@string/controls_hide_ime_dismiss_button_summ"
-			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_controls_navbarheight"
 			android:title="@string/controls_navbarheight_title"
@@ -281,7 +256,6 @@
 			miuizer:stepValue="1"
 			miuizer:format="%d dip"
 			android:dependency="pref_key_controls_nonavbar" />
-
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_controls_navbarmargin"
 			android:title="@string/controls_navbarmargin_title"
@@ -294,9 +268,22 @@
 			android:dependency="pref_key_controls_nonavbar" />
 
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
-			android:title="@string/mods_actions"
-			miuizer:dynamic="true" />
+			android:title="@string/prefs_group_keyboard" />
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_controls_nonavbar_fix_inputmethod"
+			miuizer:searchKeywords="@string/settings_keywords_keyboard"
+			android:title="@string/controls_nonavbar_fix_inputmethod_title"
+			android:summary="@string/controls_nonavbar_fix_inputmethod_summ"
+			/>
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_controls_hide_ime_dismiss_button"
+			miuizer:searchKeywords="@string/settings_keywords_keyboard"
+			android:title="@string/controls_hide_ime_dismiss_button_title"
+			android:summary="@string/controls_hide_ime_dismiss_button_summ"
+			android:defaultValue="false" />
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/mods_actions" />
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_controls_backlong"
 			android:title="@string/controls_backlong_title"
@@ -309,7 +296,6 @@
 			android:key="pref_key_controls_menulong"
 			android:title="@string/controls_menulong_title"
 			android:dependency="pref_key_controls_nonavbar" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_controls_navbarleft"
 			android:summary="@string/controls_navbarleft_summ"
@@ -330,26 +316,25 @@
 			android:summary="@string/controls_navbarrightlong_summ"
 			android:title="@string/controls_navbarrightlong_title"
 			android:dependency="pref_key_controls_nonavbar" />
-
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 		android:key="pref_key_controls_cat_fsg"
 		android:title="@string/controls_mods_fsg">
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/prefs_group_back_gesture" />
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_fsg_horiz"
 			android:summary="@string/controls_fsg_horiz_summ"
 			android:title="@string/controls_fsg_horiz_title"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:title="@string/system_statusbarcolor_apps_title"
 			android:key="pref_key_controls_fsg_horiz_apps"
 			android:dependency="pref_key_controls_fsg_horiz"
 			miuizer:indentLevel="1"
 			miuizer:countAsSummary="true" />
-
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_controls_fsg_coverage"
 			android:title="@string/controls_fsg_coverage_title"
@@ -359,7 +344,6 @@
 			miuizer:stepValue="5"
 			miuizer:format="%d%%"
 			miuizer:offtext="@string/array_default" />
-
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_controls_fsg_width"
 			android:title="@string/controls_fsg_width_title"
@@ -370,26 +354,24 @@
 			miuizer:format="%d%%"
 			miuizer:offtext="@string/array_default" />
 
+		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+			android:title="@string/mods_actions" />
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_controls_fsg_assist_left"
 			android:title="@string/controls_fsg_assist_left_title"
 			miuizer:dynamic="true" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_controls_fsg_assist_right"
 			android:title="@string/controls_fsg_assist_right_title"
 			miuizer:dynamic="true" />
-
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_controls_fsg_swipeandstop"
 			android:title="@string/controls_fsg_swipeandstop_title"
 			miuizer:dynamic="true" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_controls_fsg_swipeandstop_disablevibrate"
 			android:title="@string/controls_fsg_swipeandstop_disablevibrate_title"
 			miuizer:indentLevel="1" />
-
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 </PreferenceScreen>

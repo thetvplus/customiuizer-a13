@@ -44,15 +44,15 @@ open class PreferenceFragmentBase : Fragment() {
     protected var scrollTarget by mutableStateOf<String?>(null)
     private var navigationPending = false
 
-    protected var activeMenus = ""
     internal open val searching get() = false
     internal open val pageTitle: String get() = getString(R.string.app_name)
 
     @Composable
     internal fun Toolbar() {
         if (searching) return
-        val back = this !is MainFragment || requireActivity().intent.getBooleanExtra("from.settings", false)
-        SettingsToolbar(pageTitle, back, activeMenus, this is SubFragment && abType == Helpers.ActionBarType.Edit,
+        val home = this is MainFragment
+        val back = !home || requireActivity().intent.getBooleanExtra("from.settings", false)
+        SettingsToolbar(pageTitle, back, home, this is SubFragment && abType == Helpers.ActionBarType.Edit,
             onBack = { requireActivity().onBackPressedDispatcher.onBackPressed() }, onAction = ::onToolbarAction)
     }
 
@@ -70,28 +70,17 @@ open class PreferenceFragmentBase : Fragment() {
             android.R.string.ok -> {
                 confirmEdit()
             }
-            R.string.restart_launcher -> {
-                if (!AppHelper.moduleActive) {
+            R.string.restart_launcher, R.string.restart_systemui, R.string.restart_securitycenter -> {
+                if (action != R.string.restart_securitycenter && !AppHelper.moduleActive) {
                     showXposedDialog(activity as? AppCompatActivity)
                     return
                 }
-                val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartLauncher")
-                actionIntent.setPackage("com.android.systemui")
-                getValidContext().sendBroadcast(actionIntent)
-            }
-            R.string.restart_systemui -> {
-                if (!AppHelper.moduleActive) {
-                    showXposedDialog(activity as? AppCompatActivity)
-                    return
+                val command = when (action) {
+                    R.string.restart_launcher -> "RestartLauncher"
+                    R.string.restart_systemui -> "RestartSystemUI"
+                    else -> "RestartSecurityCenter"
                 }
-                val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartSystemUI")
-                actionIntent.setPackage("com.android.systemui")
-                getValidContext().sendBroadcast(actionIntent)
-            }
-            R.string.restart_securitycenter -> {
-                val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartSecurityCenter")
-                actionIntent.setPackage("com.android.systemui")
-                getValidContext().sendBroadcast(actionIntent)
+                requireContext().sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + command).setPackage("com.android.systemui"))
             }
             R.string.backup_restore -> {
                 showBackupRestoreDialog()

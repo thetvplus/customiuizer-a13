@@ -89,8 +89,7 @@ class SortableList : SubFragment() {
     private fun addItem() {
         if (activities) {
             val args = Bundle().apply { putBoolean("activity", true); putString("key", key) }
-            val selector = AppSelector().apply { setTargetFragment(this@SortableList, 2) }
-            openSubFragment(selector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app)
+            openAppSelector(args, R.string.select_app, 2)
         } else append(newId())
     }
 

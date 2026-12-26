@@ -228,6 +228,8 @@ class ShortcutSelector : SubFragmentWithSearch() {
     }
 }
 
+// ACTION_CREATE_SHORTCUT providers return either a resource or bitmap under these legacy keys.
+@Suppress("DEPRECATION")
 @WorkerThread
 private fun prepareIcon(context: Context, data: Intent, draft: ShortcutSelectionDraft): File? {
     if (Thread.currentThread().isInterrupted) return null

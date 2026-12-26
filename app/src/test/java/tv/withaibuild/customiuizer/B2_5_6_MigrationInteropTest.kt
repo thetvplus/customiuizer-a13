@@ -75,8 +75,8 @@ class B2_5_6_MigrationInteropTest {
         assertNotNull(clazz.getDeclaredMethod("onCreate", Bundle::class.java))
         assertNotNull(clazz.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java))
         assertNotNull(clazz.getDeclaredMethod("saveSharedPrefs"))
-        assertNotNull(clazz.getDeclaredMethod("openApps", String::class.java))
-        assertNotNull(clazz.getDeclaredMethod("openAppsBW", String::class.java))
+        assertNotNull(clazz.getDeclaredMethod("openAppSelector", Bundle::class.java,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
         assertNotNull(clazz.getDeclaredMethod("doOpenColorSelector", Preference::class.java))
         assertNotNull(clazz.getDeclaredMethod("openMultiAction", Preference::class.java, MultiAction.Actions::class.java))
         assertNotNull(clazz.getDeclaredMethod("selectSub"))

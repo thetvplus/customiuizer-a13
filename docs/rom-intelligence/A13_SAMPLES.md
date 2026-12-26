@@ -92,6 +92,8 @@ A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V
 
 xaga 宿主 `MiuiSystemUI.apk!classes.dex` 中，`PluginInstance$Factory.create` 调用 `getClassLoader(ApplicationInfo, ClassLoader):ClassLoader`。该入口可返回 null，也可从按包名的缓存返回 loader。模块在成功返回后绑定 `miui.systemui.plugin` 的实际 loader，空结果和异常可等待下一次宿主加载。各消费者保留进程内一次安装语义。
 
+xaga 的音量列由 `VolumeBlurFrameLayout` 承载。原生滑杆和图标是直接子视图。显示、更新音量列、切换临时列和展开分别走 `showVolumeDialogH(I)V`、`updateColumnH(VolumeColumn)V`、`updateTempColumnH(ZZ)V` 和 `updateExpandedH(ZZZ)V`。收起时 `MiuiVolumeDialogView.onComputeInternalInsets` 在部分方向用未平移的左、上坐标设置可触摸区域。中央音量框据此同步窗口坐标，展开时交还宿主。veux 的局部解码还可见独立的 `progressViewBg`，该包未通过完整性和签名核验，只作兼容线索。复查用[音量查询](../../tools/dexsql/ios_volume_style_contract.sql)，触摸与动画仍需实机验收。
+
 两个样本的 `product/app/MIUISystemUIPlugin/MIUISystemUIPlugin.apk!classes.dex` 都显示 `MiuiVolumeDialogImpl.rescheduleTimeoutH()V` 调用 `computeTimeoutH()I`。原生折叠 2000ms、展开 5000ms、鼠标悬停 16000ms 都使用无障碍 controls 标志，安全音量提示的 5000ms 使用 controls 和 text。自定义时长依旧以原有偏好值为毫秒数，优先使用原生无障碍推荐值。未配置、悬停或必要成员缺失时交给插件原方法。
 
 这两处属于 `A13_COMPAT_VARIANT`。时长语义参考 MonwF 当前主线、A13 初始时长设置及 A14 当前实现，实际入口与分支依据 A13 插件 Smali。xaga 和 veux 插件各 DEX 的 ZIP CRC 与 Adler-32 通过，头部 SHA-1 不匹配。结论覆盖所核对的成员和控制流。veux 宿主的同名入口来自 CRC 失败的 `classes2.dex`，其宿主加载链保持待验。复查 SQL 见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。

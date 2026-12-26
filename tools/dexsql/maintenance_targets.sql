@@ -207,21 +207,30 @@ WHERE method_class = 'Lcom/android/server/power/PowerManagerService;'
   AND method_name = 'updateIsPoweredLocked'
   AND callee_name = 'wakePowerGroupLocked';
 
--- services.jar: status-bar configuration cache and live Insets source geometry.
-SELECT d.entry_name, m.method_descriptor
+-- services.jar: status-bar configuration cache and rotated cutout geometry.
+SELECT d.source_path, d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
-WHERE (m.class_descriptor = 'Lcom/android/server/wm/DisplayPolicy;'
-       AND m.method_name IN ('getStatusBarHeight', 'getStatusBarHeightForRotation'))
-   OR (m.class_descriptor = 'Lcom/android/server/wm/DisplayContent;'
-       AND m.method_name = 'calculateDisplayCutoutForRotation')
-   OR (m.class_descriptor = 'Lcom/android/server/wm/utils/WmDisplayCutout;'
-       AND m.method_name = 'getDisplayCutout')
-ORDER BY m.method_descriptor;
+WHERE m.method_descriptor IN (
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeight(Lcom/android/server/wm/DisplayFrames;)I',
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeightForRotation(I)I',
+ 'Lcom/android/server/wm/DisplayContent;->calculateDisplayCutoutForRotation(I)Lcom/android/server/wm/utils/WmDisplayCutout;',
+ 'Lcom/android/server/wm/utils/WmDisplayCutout;->getDisplayCutout()Landroid/view/DisplayCutout;')
+ORDER BY d.file_id, m.method_descriptor;
 
-SELECT DISTINCT method, callee FROM method_calls
-WHERE callee_class = 'Lcom/android/server/wm/DisplayPolicy;'
-  AND callee_name IN ('getStatusBarHeight', 'getStatusBarHeightForRotation')
-ORDER BY method, callee;
+SELECT d.source_path, d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE f.field_descriptor IN (
+ 'Lcom/android/server/wm/DisplayPolicy;->mStatusBarHeightForRotation:[I',
+ 'Lcom/android/server/wm/DisplayPolicy;->mUiContext:Landroid/content/Context;',
+ 'Lcom/android/server/wm/DisplayPolicy;->mDisplayContent:Lcom/android/server/wm/DisplayContent;')
+ORDER BY d.file_id, f.field_descriptor;
+
+SELECT DISTINCT d.source_path, d.entry_name, c.method, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE c.callee IN (
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeight(Lcom/android/server/wm/DisplayFrames;)I',
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeightForRotation(I)I')
+ORDER BY d.source_path, d.entry_name, c.method, c.callee;
 
 -- MiuiSystemUI.apk: real status-bar window height uses the framework dimension.
 SELECT DISTINCT method, callee FROM method_calls
