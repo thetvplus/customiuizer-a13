@@ -10,14 +10,12 @@
 		android:defaultValue="false" />
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
-		android:title="@string/settings"
+		android:title="@string/prefs_group_brightness"
 		android:dependency="pref_key_system_autobrightness">
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_autobrightness_limitmin"
 			android:title="@string/system_minbrightness_title"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_system_autobrightness_min"
 			android:title="@string/system_minbrightness_title"
@@ -27,12 +25,10 @@
 			miuizer:maxValue="98"
 			miuizer:stepValue="1"
 			miuizer:format="%d%%" />
-
 		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 			android:key="pref_key_system_autobrightness_limitmax"
 			android:title="@string/system_maxbrightness_title"
 			android:defaultValue="false" />
-
 		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 			android:key="pref_key_system_autobrightness_max"
 			android:title="@string/system_maxbrightness_title"
@@ -42,7 +38,6 @@
 			miuizer:maxValue="100"
 			miuizer:stepValue="1"
 			miuizer:format="%d%%" />
-
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 </PreferenceScreen>

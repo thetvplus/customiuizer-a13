@@ -2,6 +2,25 @@
 
 [简体中文](CHANGELOG.md) | English
 
+## Unreleased
+
+- Keep the original PIN keys on unfamiliar lock screen layouts. Floating window exclusions now use only the dedicated methods and leave shared system lists intact.
+- Fixed sticky floating windows and the volume-down double press for the flashlight on some HyperOS 1 devices. Power button double presses can now use a separate action at the same time.
+- Fixed icon title size and shadow settings on some launchers. Renaming an app now changes only the displayed name. Removing the alias shows the launcher's current name.
+- The expanded and collapsed volume panels now keep their own blur settings. The system controls dimming for each panel left at its default. Separate notification volume uses the native slider when available.
+- Backup and restore now run in the background after you select a document. Restore validates the file and setting types before replacing your settings. Current keys take precedence over older aliases. Restoring or resetting settings also updates the app language, launcher icons and auto-rotate tile.
+- Fixed the language shown after rotating the screen following a restore. An old volume panel can no longer reset the style of a new one. Invalid shortcut results leave the draft intact.
+- Fixed missing icons or text during concurrent resource registration and stale values after updates. Resource hooks that failed to install are retried on the next registration.
+- Fixed extra navigation buttons shifting in reverse portrait and when switching landscape orientations. The icons now update only when the tint changes between light and dark.
+- Fixed notification clicks sometimes ignoring the floating window setting. System UI keeps the reply draft and handles lock screen, cross-profile and full-screen notifications as usual.
+- Search apps by name and package together. Search recognizes hyphenated names and Arabic digits. Drag the results to dismiss the keyboard.
+- Check the status bar layout before moving the clock so it stays visible on unsupported layouts. Centered clocks respect start and end insets in both layout directions.
+- Fixed settings headers overlapping the status bar. Updated light and dark themes, menus and groups across settings. Language and restart controls now live on the home page. Removed the releases link from About.
+- Under System → Audio → iOS volume HUD, choose the iOS 12 central HUD and adjust its vertical position. The side bar remains the default. Restart System UI to apply changes.
+- Search prioritizes exact titles and recognizes volume style names, previous launcher names and Deck sizing options. Arabic search accepts localized digits and optional vowel marks.
+- Clarified launcher settings. Set Recents to Horizontal before enabling iOS Deck, then restart the launcher. Taps follow each card’s scale and rotation and skip tasks removed from Recents.
+- Restore native volume controls when switching temporary columns or expanding the panel. Limit screenshot quality changes to the matching encoder. Double tap to sleep now uses touch event timestamps.
+
 ## r2612.1 — 2026-12-25
 
 `versionCode 145`. You can upgrade directly from `r13.14.3 / 144`. Monthly releases continue to target MIUI 14 on Android 13. HyperOS 1 support remains experimental.

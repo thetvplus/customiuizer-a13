@@ -30,7 +30,7 @@ class ReflectionCacheAllocationTest {
         return try {
             val managementFactory = Class.forName("java.lang.management.ManagementFactory")
             val threadMxBean = Class.forName("com.sun.management.ThreadMXBean")
-            val bean = managementFactory.getMethod("getThreadMXBean").invoke(null)
+            val bean = managementFactory.getMethod("getThreadMXBean").invoke(null) ?: return null
             if (!threadMxBean.isInstance(bean)) return null
             val supported = threadMxBean.getMethod("isThreadAllocatedMemorySupported")
                 .invoke(bean) as Boolean

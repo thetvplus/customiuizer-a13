@@ -1,7 +1,5 @@
 package tv.withaibuild.customiuizer.subs
 
-import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -33,6 +31,7 @@ import kotlinx.coroutines.withContext
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.settings.settingsView
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 import java.util.UUID
@@ -89,8 +88,7 @@ class SortableList : SubFragment() {
     private fun addItem() {
         if (activities) {
             val args = Bundle().apply { putBoolean("activity", true); putString("key", key) }
-            val selector = AppSelector().apply { setTargetFragment(this@SortableList, 2) }
-            openSubFragment(selector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app)
+            openAppSelector(args, R.string.select_app, 2)
         } else append(newId())
     }
 
@@ -179,16 +177,11 @@ class SortableList : SubFragment() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (resultCode == Activity.RESULT_OK && requestCode == 2 && data != null) {
-            val value = data.getStringExtra("activity") ?: return
-            val user = data.getIntExtra("user", 0)
-            if (user < 0) return
-            val id = newId()
-            AppHelper.appPrefs?.edit()?.putInt("${key}_${id}_action", 20)
-                ?.putString("${key}_${id}_activity", value)?.putInt("${key}_${id}_activity_user", user)?.apply()
-            append(id)
-        }
-        super.onActivityResult(requestCode, resultCode, data)
+    internal override fun onAppSelected(requestCode: Int, app: AppData) {
+        if (requestCode != 2) return
+        val id = newId()
+        AppHelper.appPrefs?.edit()?.putInt("${key}_${id}_action", 20)
+            ?.putString("${key}_${id}_activity", app.iconKey)?.putInt("${key}_${id}_activity_user", app.user)?.apply()
+        append(id)
     }
 }

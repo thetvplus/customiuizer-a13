@@ -12,6 +12,7 @@ open class PendingIntent {
     open var creatorPackage: String? = null
 
     open var isActivity: Boolean = true
+    var creatorUserHandle = android.os.UserHandle.SYSTEM
 
     constructor()
 

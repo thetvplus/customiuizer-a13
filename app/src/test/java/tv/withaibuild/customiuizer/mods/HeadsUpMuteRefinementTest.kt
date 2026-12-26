@@ -68,7 +68,7 @@ class HeadsUpMuteRefinementTest {
         SystemUINotificationHooks.DisableHeadsUpWhenMuteHook(packageParam)
         assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
         for (name in listOf("updateVolumeZen", "shouldPeek")) {
-            FakeXposedInterface.failedHookName = name
+            FakeXposedInterface.failHook(name)
             enableAndInstall()
             assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
         }

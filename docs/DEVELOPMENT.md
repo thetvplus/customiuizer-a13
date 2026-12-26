@@ -34,6 +34,12 @@ Hook API 为 `compileOnly`，Service 为设置端运行依赖。产品支持范�
 [Gradle 9.9.4](https://docs.gradle.org/9.9.4/release-notes.html) 和
 [Temurin 27](https://adoptium.net/temurin/releases/?package=jdk&version=27)。
 
+## Kotlin 与 Java 边界
+
+生产代码使用 Kotlin。仅保留三个 Java 入口或工具类。`MainModule` 负责 libxposed 入口，`XposedHelpers` 和 `MemberUtilsX` 保留反射与重载解析行为。测试宿主和框架桩按目标 JVM 签名选择语言。
+
+Hook 回调只读参数用 `getArg(index)`，数量用 `getArgsCount()`。写入参数才访问 `args`，避免只读调用复制数组和重新传参。变更后按[测试说明](TESTING.md)验证原调用次数、异常传播和回调释放。
+
 ## Git 与 Actions 维护
 
 主线采用线性历史和 Squash，标题与正文来自 PR。Actions 默认只读，引用完整提交 SHA。允许 GitHub 自有 Actions 和已核对的 Android SDK、Gradle 配置与依赖提交 Actions。升级前核对实际工作流和仓库白名单。

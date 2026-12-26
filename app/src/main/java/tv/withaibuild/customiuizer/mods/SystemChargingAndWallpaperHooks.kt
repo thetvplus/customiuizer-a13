@@ -33,7 +33,7 @@ object SystemChargingAndWallpaperHooks {
     fun ChargingInfoHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.keyguard.charge.ChargeUtils", lpparam.classLoader, "getChargingHintText", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val charge = param.args[2] as? Int ?: return
+                val charge = param.getArg(2) as? Int ?: return
                 val hint = param.result as? String ?: return
 
                 if (charge < 100) {
@@ -74,9 +74,9 @@ object SystemChargingAndWallpaperHooks {
 
                     val opt = MainModule.mPrefs.getStringAsInt("system_charginginfo_view", 1)
                     when (opt) {
-                        1 -> param.setResult(hint + "\n" + info)
-                        2 -> param.setResult(hint + " · " + info)
-                        3 -> param.setResult(info + " · " + hint)
+                        1 -> param.result = hint + "\n" + info
+                        2 -> param.result = hint + " · " + info
+                        3 -> param.result = info + " · " + hint
                     }
                 }
             }
@@ -103,18 +103,18 @@ object SystemChargingAndWallpaperHooks {
     fun SetLockscreenWallpaperHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.android.server.wallpaper.WallpaperManagerService", lpparam.classLoader, "setWallpaper", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null || param.result == null || param.args[5] == 1 || "com.android.thememanager" == param.args[1]) return
+                if (param.throwable != null || param.result == null || param.getArg(5) == 1 || "com.android.thememanager" == param.getArg(1)) return
 
                 val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val thisObject = param.thisObject
 
                 var handleIncomingUser = 0
                 try {
-                    handleIncomingUser = XposedHelpers.callStaticMethod(ActivityManager::class.java, "handleIncomingUser", Binder.getCallingPid(), Binder.getCallingUid(), param.args[7], false, true, "changing wallpaper", null) as? Int ?: 0
+                    handleIncomingUser = XposedHelpers.callStaticMethod(ActivityManager::class.java, "handleIncomingUser", Binder.getCallingPid(), Binder.getCallingUid(), param.getArg(7), false, true, "changing wallpaper", null) as? Int ?: 0
                 } catch (ignore: Throwable) {
                     if (ignore is OutOfMemoryError || ignore is ThreadDeath || ignore is VirtualMachineError) throw ignore
                 }
-                val wallpaperData = XposedHelpers.callMethod(param.thisObject, "getWallpaperSafeLocked", handleIncomingUser, param.args[5])
+                val wallpaperData = XposedHelpers.callMethod(param.thisObject, "getWallpaperSafeLocked", handleIncomingUser, param.getArg(5))
                 val wallpaper = XposedHelpers.getObjectField(wallpaperData, "wallpaperFile") as? File ?: return
 
                 var wallpaperHandler = XposedHelpers.getAdditionalInstanceField(thisObject, "mWallpaperHandler") as? Handler

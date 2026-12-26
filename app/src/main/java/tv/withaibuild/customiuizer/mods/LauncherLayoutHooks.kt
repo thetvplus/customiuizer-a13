@@ -30,13 +30,13 @@ object LauncherLayoutHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.recents.views.RecentsContainer", lpparam.classLoader, "showLandscapeOverviewGestureView", Boolean::class.javaPrimitiveType, HookerClassHelper.DO_NOTHING)
         ModuleHelper.findAndHookMethod("com.miui.home.recents.NavStubView", lpparam.classLoader, "isMistakeTouch", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val navView = param.getThisObject() as? View ?: return
+                val navView = param.thisObject as? View ?: return
                 var misTouch = false
                 val setting = android.provider.Settings.Global.getInt(navView.context.contentResolver, "show_mistake_touch_toast", 1) != 0
                 if (setting) {
-                    val mIsShowStatusBar = XposedHelpers.getBooleanField(param.getThisObject(), "mIsShowStatusBar")
+                    val mIsShowStatusBar = XposedHelpers.getBooleanField(param.thisObject, "mIsShowStatusBar")
                     if (!mIsShowStatusBar) {
-                        misTouch = XposedHelpers.callMethod(param.getThisObject(), "isLandScapeActually") as? Boolean ?: false
+                        misTouch = XposedHelpers.callMethod(param.thisObject, "isLandScapeActually") as? Boolean ?: false
                     }
                 }
                 param.returnAndSkip(misTouch)
@@ -45,18 +45,18 @@ object LauncherLayoutHooks {
 
         ModuleHelper.findAndHookMethod("com.miui.home.recents.NavStubView", lpparam.classLoader, "onPointerEvent", android.view.MotionEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mIsInFsMode = XposedHelpers.getBooleanField(param.getThisObject(), "mIsInFsMode")
+                val mIsInFsMode = XposedHelpers.getBooleanField(param.thisObject, "mIsInFsMode")
                 if (!mIsInFsMode) {
                     val motionEvent = param.getArg(0) as? android.view.MotionEvent ?: return
                     if (motionEvent.action == 0) {
-                        XposedHelpers.setObjectField(param.getThisObject(), "mHideGestureLine", true)
+                        XposedHelpers.setObjectField(param.thisObject, "mHideGestureLine", true)
                     }
                 }
             }
         })
         ModuleHelper.findAndHookMethod("com.miui.home.recents.NavStubView", lpparam.classLoader, "updateScreenSize", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                XposedHelpers.setObjectField(param.getThisObject(), "mHideGestureLine", false)
+                XposedHelpers.setObjectField(param.thisObject, "mHideGestureLine", false)
             }
         })
     }
@@ -66,7 +66,7 @@ object LauncherLayoutHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.pageindicators.AllAppsIndicator", lpparam.classLoader, "shouldHide", HookerClassHelper.returnConstant(true))
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.pageindicators.AllAppsIndicator", lpparam.classLoader, "hideAllAppsArrow", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mLauncher = XposedHelpers.getObjectField(param.getThisObject(), "mLauncher")
+                val mLauncher = XposedHelpers.getObjectField(param.thisObject, "mLauncher")
                 if (mLauncher == null) return
                 val workspace = XposedHelpers.getObjectField(mLauncher, "mWorkspace") as? View ?: return
                 val isInEditingMode = XposedHelpers.callMethod(workspace, "isInNormalEditingMode") as? Boolean ?: false
@@ -85,7 +85,7 @@ object LauncherLayoutHooks {
                     XposedHelpers.setAdditionalInstanceField(workspace, "mHandlerEx", mHandler)
                 }
                 if (mHandler.hasMessages(666)) mHandler.removeMessages(666)
-                val mScreenSeekBar = XposedHelpers.getObjectField(param.getThisObject(), "mScreenIndicator") as? View ?: return
+                val mScreenSeekBar = XposedHelpers.getObjectField(param.thisObject, "mScreenIndicator") as? View ?: return
                 mScreenSeekBar.animate().cancel()
                 if (!isInEditingMode && MainModule.mPrefs.getBoolean("launcher_hideseekpoints_edit")) {
                     mScreenSeekBar.alpha = 0.0f
@@ -107,24 +107,24 @@ object LauncherLayoutHooks {
     fun InfiniteScrollHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.ScreenView", lpparam.classLoader, "getSnapToScreenIndex", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.getArg(0) != param.getResult()) return
-                val screenCount = (XposedHelpers.callMethod(param.getThisObject(), "getScreenCount") as? Int) ?: 0
+                if (param.getArg(0) != param.result) return
+                val screenCount = (XposedHelpers.callMethod(param.thisObject, "getScreenCount") as? Int) ?: 0
                 if ((param.getArg(2) as? Int ?: 0) == -1 && (param.getArg(0) as? Int ?: 0) == 0)
-                    param.setResult(screenCount)
+                    param.result = screenCount
                 else if ((param.getArg(2) as? Int ?: 0) == 1 && (param.getArg(0) as? Int ?: 0) == screenCount - 1)
-                    param.setResult(0)
+                    param.result = 0
             }
         })
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.ScreenView", lpparam.classLoader, "getSnapUnitIndex", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mCurrentScreenIndex = XposedHelpers.getIntField(param.getThisObject(), if (lpparam.packageName == "com.miui.home") "mCurrentScreenIndex" else "mCurrentScreen")
-                if (mCurrentScreenIndex != (param.getResult() as? Int ?: 0)) return
-                val screenCount = (XposedHelpers.callMethod(param.getThisObject(), "getScreenCount") as? Int) ?: 0
-                if ((param.getResult() as? Int ?: 0) == 0)
-                    param.setResult(screenCount)
-                else if ((param.getResult() as? Int ?: 0) == screenCount - 1)
-                    param.setResult(0)
+                val mCurrentScreenIndex = XposedHelpers.getIntField(param.thisObject, if (lpparam.packageName == "com.miui.home") "mCurrentScreenIndex" else "mCurrentScreen")
+                if (mCurrentScreenIndex != (param.result as? Int ?: 0)) return
+                val screenCount = (XposedHelpers.callMethod(param.thisObject, "getScreenCount") as? Int) ?: 0
+                if ((param.result as? Int ?: 0) == 0)
+                    param.result = screenCount
+                else if ((param.result as? Int ?: 0) == screenCount - 1)
+                    param.result = 0
             }
         })
     }
@@ -145,7 +145,7 @@ object LauncherLayoutHooks {
         ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.compat.LauncherCellCountCompatDeviceFold", lpparam.classLoader, "shouldUseDeviceValue", Context::class.java, Int::class.javaPrimitiveType, HookerClassHelper.returnConstant(false))
         ModuleHelper.findAndHookMethod("com.miui.home.settings.MiuiHomeSettings", lpparam.classLoader, "onCreatePreferences", android.os.Bundle::class.java, String::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                XposedHelpers.callMethod(XposedHelpers.getObjectField(param.getThisObject(), "mScreenCellsConfig"), "setVisible", true)
+                XposedHelpers.callMethod(XposedHelpers.getObjectField(param.thisObject, "mScreenCellsConfig"), "setVisible", true)
             }
         })
         val deviceConfigClass = XposedHelpers.findClassIfExists("com.miui.home.launcher.DeviceConfig", lpparam.classLoader)
@@ -179,7 +179,7 @@ object LauncherLayoutHooks {
 
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.compat.LauncherCellCountCompatNoWord", lpparam.classLoader, "setLoadResCellConfig", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                param.getArgs()[0] = true
+                param.args[0] = true
             }
         })
 
@@ -285,18 +285,18 @@ object LauncherLayoutHooks {
         ModuleHelper.hookAllMethods("com.miui.home.launcher.DeviceConfig", lpparam.classLoader, "getMiuiWidgetSizeSpec", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.getArgsCount() < 4) return
-                val spec = param.getResult() as? Long ?: return
+                val spec = param.result as? Long ?: return
                 var width = (spec shr 32).toInt()
                 var height = (spec - ((spec shr 32) shl 32)).toInt()
                 val opt = Math.round((MainModule.mPrefs.getInt("launcher_horizwidgetmargin", 0) - 21) * Resources.getSystem().displayMetrics.density) * 2
                 width -= opt
-                param.setResult((width.toLong() shl 32) or height.toLong())
+                param.result = (width.toLong() shl 32) or height.toLong()
             }
         })
 
         ModuleHelper.hookAllMethods("com.miui.home.launcher.MIUIWidgetUtil", lpparam.classLoader, "getMiuiWidgetPadding", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                param.setResult(Rect())
+                param.result = Rect()
             }
         })
     }
@@ -305,7 +305,7 @@ object LauncherLayoutHooks {
     fun NoWidgetOnlyHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.CellLayout", lpparam.classLoader, "setScreenType", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                param.getArgs()[0] = 0
+                param.args[0] = 0
             }
         })
     }
@@ -320,13 +320,13 @@ object LauncherLayoutHooks {
     fun ResizableWidgetsHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("android.appwidget.AppWidgetHostView", lpparam.classLoader, "getAppWidgetInfo", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val widgetInfo = param.getResult() as? android.appwidget.AppWidgetProviderInfo ?: return
+                val widgetInfo = param.result as? android.appwidget.AppWidgetProviderInfo ?: return
                 widgetInfo.resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_VERTICAL or android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL
                 widgetInfo.minHeight = 0
                 widgetInfo.minWidth = 0
                 widgetInfo.minResizeHeight = 0
                 widgetInfo.minResizeWidth = 0
-                param.setResult(widgetInfo)
+                param.result = widgetInfo
             }
         })
     }

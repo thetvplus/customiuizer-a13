@@ -16,10 +16,10 @@ class ApplicationAttachPackageFilterSourceTest {
 
     @Test
     fun launcherInstaller_packageFilter_precedes_handleLoadLauncher() {
-        val source = readSource("LauncherInstaller.java")
+        val source = readSource("LauncherInstaller.kt")
 
-        val guardIndex = source.indexOf("isTargetPackage(param.getThisObject(), lpparam)")
-        val hookIndex = source.indexOf("handleLoadLauncher(lpparam);")
+        val guardIndex = source.indexOf("isTargetPackage(param.thisObject, lpparam)")
+        val hookIndex = source.indexOf("handleLoadLauncher(lpparam)")
 
         assertTrue("LauncherInstaller after callback must contain package gate", guardIndex >= 0)
         assertTrue(
@@ -30,9 +30,9 @@ class ApplicationAttachPackageFilterSourceTest {
 
     @Test
     fun genericAppInstaller_packageFilter_precedes_hookInstallations() {
-        val source = readSource("GenericAppInstaller.java")
+        val source = readSource("GenericAppInstaller.kt")
 
-        val guardIndex = source.indexOf("isTargetPackage(param.getThisObject(), lpparam)")
+        val guardIndex = source.indexOf("isTargetPackage(param.thisObject, lpparam)")
         val hookIndex = source.indexOf("StatusBarBackgroundCompatHook(lpparam)")
 
         assertTrue("GenericAppInstaller after callback must contain package gate", guardIndex >= 0)

@@ -30,6 +30,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.util.MiuiMultiWindowUtils
+import android.view.Display
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyEvent
@@ -199,7 +200,6 @@ object GlobalActions {
         @SuppressLint("WrongConstant")
         override fun onReceive(context: Context, intent: Intent) {
             try {
-                val modRes = ModuleHelper.getModuleRes(context)
                 val action = intent.action ?: return
 
                 when (action) {
@@ -240,11 +240,10 @@ object GlobalActions {
 
                             val activityTaskManagerCls = findClassIfExists("android.app.ActivityTaskManager", context.classLoader)
                             val activityTaskManager = callStaticMethod(activityTaskManagerCls, "getService")
-                            val rootTaskInfos = XposedHelpers.callMethod(activityTaskManager, "getAllRootTaskInfosOnDisplay", 0) as? List<*>
-                            val freeFormStackInfoList = MiuiFreeFormManager.getAllFreeFormStackInfosOnDisplay(
-                                context.display?.displayId ?: 0
-                            )
-                            val freeFormCount = freeFormStackInfoList?.size ?: 0
+                            // The pin gesture targets the default display. The receiver may have no UI display.
+                            val displayId = Display.DEFAULT_DISPLAY
+                            val rootTaskInfos = XposedHelpers.callMethod(activityTaskManager, "getAllRootTaskInfosOnDisplay", displayId) as? List<*>
+                            val freeFormCount = MiuiFreeFormManager.getAllFreeFormStackInfosOnDisplay(displayId)?.size ?: 0
                             if (freeFormCount == 2) return
 
                             val ao = MiuiMultiWindowUtils.getActivityOptions(context, "com.android.mms", true, false)
@@ -439,9 +438,9 @@ object GlobalActions {
                             if (!mHotspotSupported) return
                             val mHotspotEnabled = XposedHelpers.callMethod(mHotspotController, "isHotspotEnabled") as? Boolean ?: false
                             if (mHotspotEnabled)
-                                Toast.makeText(context, modRes.getString(R.string.toggle_hotspot_off), Toast.LENGTH_SHORT).show()
+                                showToggle(context, R.string.toggle_hotspot_off)
                             else
-                                Toast.makeText(context, modRes.getString(R.string.toggle_hotspot_on), Toast.LENGTH_SHORT).show()
+                                showToggle(context, R.string.toggle_hotspot_on)
                             XposedHelpers.callMethod(mHotspotController, "setHotspotEnabled", !mHotspotEnabled)
                         }
 
@@ -456,22 +455,18 @@ object GlobalActions {
         }
     }
 
+    private fun showToggle(context: Context, message: Int) {
+        val text = ModuleHelper.getModuleRes(context).getString(message)
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
     private val mGlobalReceiver = object : BroadcastReceiver() {
         @Suppress("ConstantConditions")
         @SuppressLint("MissingPermission", "WrongConstant", "NewApi")
         override fun onReceive(context: Context, intent: Intent) {
             try {
-                val modRes = ModuleHelper.getModuleRes(context)
                 val action = intent.action ?: return
                 // Actions
-                if (action == ACTION_PREFIX + "RunParasitic") {
-                    val intent2 = Intent()
-                    intent2.action = "android.intent.action.MAIN"
-                    intent2.addCategory("org.lsposed.manager.LAUNCH_MANAGER")
-                    intent2.setClassName("com.android.shell", "com.android.shell.BugreportWarningActivity")
-                    intent2.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                    context.startActivity(intent2)
-                }
                 if (action == ACTION_PREFIX + "WakeUp") {
                     XposedHelpers.callMethod(context.getSystemService(Context.POWER_SERVICE), "wakeUp", SystemClock.uptimeMillis())
                 }
@@ -536,7 +531,7 @@ object GlobalActions {
                 }
 
                 if (action == ACTION_PREFIX + "LaunchIntent") {
-                    val launchIntent = intent.getParcelableExtra<Intent>("intent")
+                    val launchIntent = intent.getParcelableExtra("intent", Intent::class.java)
                     if (launchIntent != null) {
                         var user = 0
                         if (launchIntent.hasExtra("user")) {
@@ -589,21 +584,21 @@ object GlobalActions {
                     if (wifiManager.isWifiEnabled) {
                         @Suppress("deprecation")
                         wifiManager.setWifiEnabled(false)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_wifi_off), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_wifi_off)
                     } else {
                         @Suppress("deprecation")
                         wifiManager.setWifiEnabled(true)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_wifi_on), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_wifi_on)
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleBluetooth") {
                     val mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
                     if (mBluetoothAdapter.isEnabled) {
                         mBluetoothAdapter.disable()
-                        Toast.makeText(context, modRes.getString(R.string.toggle_bt_off), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_bt_off)
                     } else {
                         mBluetoothAdapter.enable()
-                        Toast.makeText(context, modRes.getString(R.string.toggle_bt_on), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_bt_on)
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleNFC") {
@@ -618,10 +613,10 @@ object GlobalActions {
 
                     if ((mNfcAdapter as? NfcAdapter)?.isEnabled == true) {
                         disableNFC.invoke(mNfcAdapter)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_nfc_off), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_nfc_off)
                     } else {
                         enableNFC.invoke(mNfcAdapter)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_nfc_on), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_nfc_on)
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleSoundProfile") {
@@ -630,36 +625,36 @@ object GlobalActions {
                     when (currentMode) {
                         0 -> {
                             am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
-                            Toast.makeText(context, modRes.getString(R.string.toggle_sound_vibrate), Toast.LENGTH_SHORT).show()
+                            showToggle(context, R.string.toggle_sound_vibrate)
                         }
                         1 -> {
                             am.ringerMode = AudioManager.RINGER_MODE_NORMAL
-                            Toast.makeText(context, modRes.getString(R.string.toggle_sound_normal), Toast.LENGTH_SHORT).show()
+                            showToggle(context, R.string.toggle_sound_normal)
                         }
                         2 -> {
                             am.ringerMode = AudioManager.RINGER_MODE_SILENT
-                            Toast.makeText(context, modRes.getString(R.string.toggle_sound_silent), Toast.LENGTH_SHORT).show()
+                            showToggle(context, R.string.toggle_sound_silent)
                         }
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleAutoBrightness") {
                     if (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == 0) {
                         Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 1)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_autobright_on), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_autobright_on)
                     } else {
                         Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_autobright_off), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_autobright_off)
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleAutoRotation") {
                     if (Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 0) {
                         Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_autorotate_on), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_autorotate_on)
                     } else {
                         val rotation = (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.rotation ?: 0
                         Settings.System.putInt(context.contentResolver, Settings.System.USER_ROTATION, rotation)
                         Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_autorotate_off), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_autorotate_off)
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleMobileData") {
@@ -672,10 +667,10 @@ object GlobalActions {
 
                     if (getMTE.invoke(telManager) as? Boolean == true) {
                         setMTE.invoke(telManager, false)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_mobiledata_off), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_mobiledata_off)
                     } else {
                         setMTE.invoke(telManager, true)
-                        Toast.makeText(context, modRes.getString(R.string.toggle_mobiledata_on), Toast.LENGTH_SHORT).show()
+                        showToggle(context, R.string.toggle_mobiledata_on)
                     }
                 }
             } catch (t: Throwable) {
@@ -692,7 +687,7 @@ object GlobalActions {
             override fun after(param: AfterHookCallback) {
                 if (param.getArg(0) == null) return
 
-                val mContext = (param.getThisObject() as? Activity)?.baseContext ?: return
+                val mContext = (param.thisObject as? Activity)?.baseContext ?: return
                 val opt = MainModule.mPrefs.getStringAsInt("miuizer_settingsiconpos", 1)
 
                 val headerCls = findClassIfExists("com.android.settingslib.miuisettings.preference.PreferenceActivity\$Header", lpparam.classLoader)
@@ -737,7 +732,7 @@ object GlobalActions {
                 val iconRes = XposedHelpers.getIntField(param.getArg(1), "iconRes")
                 if (iconRes == settingsIconResId) {
                     val icon = XposedHelpers.getObjectField(param.getArg(0), "icon") as? ImageView
-                    val iconSize = XposedHelpers.getIntField(XposedHelpers.getSurroundingThis(param.getThisObject()), "mNormalIconSize")
+                    val iconSize = XposedHelpers.getIntField(XposedHelpers.getSurroundingThis(param.thisObject), "mNormalIconSize")
                     icon?.layoutParams?.height = iconSize
                 }
             }
@@ -749,11 +744,11 @@ object GlobalActions {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val mContext = param.getArg(0) as? Context ?: return
-                val mBgHandler = XposedHelpers.getObjectField(param.getThisObject(), "mBgHandler") as? Handler ?: return
+                val mBgHandler = XposedHelpers.getObjectField(param.thisObject, "mBgHandler") as? Handler ?: return
                 ModuleHelper.hookAllMethods("com.miui.systemui.util.MiuiActivityUtil", lpparam.classLoader, "updateTopActivity", object : MethodHook() {
                     private var pkgName = ""
                     override fun after(param: AfterHookCallback) {
-                        val mTopActivity = XposedHelpers.getObjectField(param.getThisObject(), "mTopActivity") as? ComponentName ?: return
+                        val mTopActivity = XposedHelpers.getObjectField(param.thisObject, "mTopActivity") as? ComponentName ?: return
                         val newPkg = mTopActivity.packageName
                         if (newPkg != pkgName) {
                             pkgName = newPkg
@@ -765,7 +760,7 @@ object GlobalActions {
                     ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarStateControllerImpl", lpparam.classLoader, "setSystemBarAttributes", object : MethodHook() {
                         private var fullScreen = false
                         override fun after(param: AfterHookCallback) {
-                            val isFullScreen = XposedHelpers.getBooleanField(param.getThisObject(), "mIsFullscreen")
+                            val isFullScreen = XposedHelpers.getBooleanField(param.thisObject, "mIsFullscreen")
                             if (fullScreen != isFullScreen) {
                                 mBgHandler.post {
                                     ModuleHelper.guarded("GlobalActions.foregroundFullscreenWriter") {
@@ -822,8 +817,6 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "ToggleMobileData")
 
                 // Tools
-//                intentFilter.addAction(ACTION_PREFIX + "RunParasitic")
-                //intentFilter.addAction(ACTION_PREFIX + "QueryXposedService")
 
                 mGlobalContext.registerReceiver(mGlobalReceiver, intentFilter, Context.RECEIVER_EXPORTED)
                 mGlobalReceiverContext = mGlobalContext
@@ -833,12 +826,12 @@ object GlobalActions {
         ModuleHelper.hookAllMethods("com.android.server.policy.BaseMiuiPhoneWindowManager", lpparam.classLoader, "initInternal", object : MethodHook() {
             @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val intentFilter = IntentFilter()
                 intentFilter.addAction(ACTION_PREFIX + "SimulateMenu")
                 intentFilter.addAction(ACTION_PREFIX + "ForceClose")
                 intentFilter.addAction(ACTION_PREFIX + "SaveLastMusicPausedTime")
-                val thisObject = param.getThisObject()
+                val thisObject = param.thisObject ?: return
                 val superCls = thisObject.javaClass.superclass ?: return
                 val windowReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
@@ -899,8 +892,8 @@ object GlobalActions {
         ModuleHelper.findAndHookMethod(statusBarClass, "start", object : MethodHook() {
             @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
-                mStatusBar = param.getThisObject()
-                val mStatusBarContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                mStatusBar = param.thisObject
+                val mStatusBarContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
 
                 if (mSBReceiverContext != null) {
                     try {
@@ -929,7 +922,6 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "FloatingWindow")
                 intentFilter.addAction(ACTION_PREFIX + "PinningWindow")
                 intentFilter.addAction(ACTION_PREFIX + "SwitchOneHanded")
-//                intentFilter.addAction(ACTION_PREFIX + "CopyToExternal")
                 intentFilter.addAction(ACTION_PREFIX + "FastReboot")
 
                 intentFilter.addAction(ACTION_PREFIX + "ScrollToTop")

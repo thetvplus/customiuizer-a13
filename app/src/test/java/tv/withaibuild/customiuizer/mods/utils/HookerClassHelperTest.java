@@ -6,15 +6,13 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-import java.lang.reflect.Executable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Collections;
-import java.util.List;
 
 import org.junit.Test;
 
-import io.github.libxposed.api.XposedInterface;
+import tv.withaibuild.customiuizer.mods.FakeChain;
 
 public class HookerClassHelperTest {
     private static final Method EXECUTABLE;
@@ -29,30 +27,13 @@ public class HookerClassHelperTest {
 
     private static void target() {}
 
-    private static final class FakeChain implements XposedInterface.Chain {
-        Object result = "host-result";
-        Throwable failure;
-        boolean proceeded;
-
-        @Override public Executable getExecutable() { return EXECUTABLE; }
-        @Override public Object getThisObject() { return this; }
-        @Override public List<Object> getArgs() { return Collections.emptyList(); }
-        @Override public Object getArg(int index) { return getArgs().get(index); }
-
-        @Override public Object proceed() throws Throwable {
-            proceeded = true;
-            if (failure != null) throw failure;
-            return result;
-        }
-
-        @Override public Object proceed(Object[] args) throws Throwable { return proceed(); }
-        @Override public Object proceedWith(Object thisObject) throws Throwable { return proceed(); }
-        @Override public Object proceedWith(Object thisObject, Object[] args) throws Throwable { return proceed(); }
+    private static FakeChain host(Throwable failure) {
+        return new FakeChain(EXECUTABLE, null, Collections.emptyList(), "host-result", failure);
     }
 
     @Test
     public void ordinaryBeforeFailureIsIsolated() throws Throwable {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback) {
                 throw new IllegalStateException("before");
@@ -60,12 +41,12 @@ public class HookerClassHelperTest {
         };
 
         assertEquals("host-result", hook.intercept(chain));
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void beforeOutOfMemoryIsRethrownBeforeProceed() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback) {
                 throw new OutOfMemoryError("before oom");
@@ -73,12 +54,12 @@ public class HookerClassHelperTest {
         };
 
         assertThrows(OutOfMemoryError.class, () -> hook.intercept(chain));
-        assertFalse(chain.proceeded);
+        assertEquals(0, chain.proceedCount);
     }
 
     @Test
     public void wrappedBeforeOutOfMemoryIsUnwrappedBeforeProceed() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         OutOfMemoryError failure = new OutOfMemoryError("wrapped before oom");
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback)
@@ -89,12 +70,12 @@ public class HookerClassHelperTest {
 
         OutOfMemoryError thrown = assertThrows(OutOfMemoryError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertFalse(chain.proceeded);
+        assertEquals(0, chain.proceedCount);
     }
 
     @Test
     public void beforeThreadDeathIsRethrownBeforeProceed() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         ThreadDeath failure = new ThreadDeath();
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback) {
@@ -104,12 +85,12 @@ public class HookerClassHelperTest {
 
         ThreadDeath thrown = assertThrows(ThreadDeath.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertFalse(chain.proceeded);
+        assertEquals(0, chain.proceedCount);
     }
 
     @Test
     public void wrappedBeforeThreadDeathIsUnwrappedBeforeProceed() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         ThreadDeath failure = new ThreadDeath();
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback)
@@ -120,12 +101,12 @@ public class HookerClassHelperTest {
 
         ThreadDeath thrown = assertThrows(ThreadDeath.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertFalse(chain.proceeded);
+        assertEquals(0, chain.proceedCount);
     }
 
     @Test
     public void beforeInternalErrorIsRethrownBeforeProceed() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         InternalError failure = new InternalError("before internal");
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback) {
@@ -135,12 +116,12 @@ public class HookerClassHelperTest {
 
         InternalError thrown = assertThrows(InternalError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertFalse(chain.proceeded);
+        assertEquals(0, chain.proceedCount);
     }
 
     @Test
     public void wrappedBeforeInternalErrorIsUnwrappedBeforeProceed() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         InternalError failure = new InternalError("wrapped before internal");
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback)
@@ -151,12 +132,12 @@ public class HookerClassHelperTest {
 
         InternalError thrown = assertThrows(InternalError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertFalse(chain.proceeded);
+        assertEquals(0, chain.proceedCount);
     }
 
     @Test
     public void wrappedOrdinaryBeforeFailureRemainsIsolated() throws Throwable {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback)
                 throws Throwable {
@@ -165,12 +146,12 @@ public class HookerClassHelperTest {
         };
 
         assertEquals("host-result", hook.intercept(chain));
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void assertionErrorBeforeRemainsIsolated() throws Throwable {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void before(HookerClassHelper.BeforeHookCallback callback) {
                 throw new AssertionError("before assertion");
@@ -178,12 +159,12 @@ public class HookerClassHelperTest {
         };
 
         assertEquals("host-result", hook.intercept(chain));
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void ordinaryAfterFailureKeepsHostResult() throws Throwable {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
                 throw new IllegalStateException("after");
@@ -191,12 +172,12 @@ public class HookerClassHelperTest {
         };
 
         assertEquals("host-result", hook.intercept(chain));
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void afterOutOfMemoryIsRethrown() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
                 throw new OutOfMemoryError("after oom");
@@ -204,12 +185,12 @@ public class HookerClassHelperTest {
         };
 
         assertThrows(OutOfMemoryError.class, () -> hook.intercept(chain));
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void afterThreadDeathIsRethrown() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         ThreadDeath failure = new ThreadDeath();
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -219,12 +200,12 @@ public class HookerClassHelperTest {
 
         ThreadDeath thrown = assertThrows(ThreadDeath.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void wrappedAfterThreadDeathIsRethrown() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         ThreadDeath failure = new ThreadDeath();
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback)
@@ -235,12 +216,12 @@ public class HookerClassHelperTest {
 
         ThreadDeath thrown = assertThrows(ThreadDeath.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void afterInternalErrorIsRethrown() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         InternalError failure = new InternalError("after internal");
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -250,12 +231,12 @@ public class HookerClassHelperTest {
 
         InternalError thrown = assertThrows(InternalError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void wrappedAfterInternalErrorIsRethrown() {
-        FakeChain chain = new FakeChain();
+        FakeChain chain = host(null);
         InternalError failure = new InternalError("wrapped after internal");
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback)
@@ -266,13 +247,12 @@ public class HookerClassHelperTest {
 
         InternalError thrown = assertThrows(InternalError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
-        assertTrue(chain.proceeded);
+        assertEquals(1, chain.proceedCount);
     }
 
     @Test
     public void hostOutOfMemorySkipsAfterAndIsRethrown() {
-        FakeChain chain = new FakeChain();
-        chain.failure = new OutOfMemoryError("host oom");
+        FakeChain chain = host(new OutOfMemoryError("host oom"));
         final boolean[] afterCalled = {false};
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -282,14 +262,14 @@ public class HookerClassHelperTest {
         };
 
         assertThrows(OutOfMemoryError.class, () -> hook.intercept(chain));
+        assertEquals(1, chain.proceedCount);
         assertFalse(afterCalled[0]);
     }
 
     @Test
     public void hostThreadDeathSkipsAfterAndIsRethrown() {
-        FakeChain chain = new FakeChain();
         ThreadDeath failure = new ThreadDeath();
-        chain.failure = failure;
+        FakeChain chain = host(failure);
         final boolean[] afterCalled = {false};
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -300,14 +280,14 @@ public class HookerClassHelperTest {
 
         ThreadDeath thrown = assertThrows(ThreadDeath.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
+        assertEquals(1, chain.proceedCount);
         assertFalse(afterCalled[0]);
     }
 
     @Test
     public void wrappedHostThreadDeathSkipsAfterAndIsRethrown() {
-        FakeChain chain = new FakeChain();
         ThreadDeath failure = new ThreadDeath();
-        chain.failure = new InvocationTargetException(failure);
+        FakeChain chain = host(new InvocationTargetException(failure));
         final boolean[] afterCalled = {false};
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -318,14 +298,14 @@ public class HookerClassHelperTest {
 
         ThreadDeath thrown = assertThrows(ThreadDeath.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
+        assertEquals(1, chain.proceedCount);
         assertFalse(afterCalled[0]);
     }
 
     @Test
     public void hostInternalErrorSkipsAfterAndIsRethrown() {
-        FakeChain chain = new FakeChain();
         InternalError failure = new InternalError("host internal");
-        chain.failure = failure;
+        FakeChain chain = host(failure);
         final boolean[] afterCalled = {false};
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -336,14 +316,14 @@ public class HookerClassHelperTest {
 
         InternalError thrown = assertThrows(InternalError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
+        assertEquals(1, chain.proceedCount);
         assertFalse(afterCalled[0]);
     }
 
     @Test
     public void wrappedHostInternalErrorSkipsAfterAndIsRethrown() {
-        FakeChain chain = new FakeChain();
         InternalError failure = new InternalError("wrapped host internal");
-        chain.failure = new InvocationTargetException(failure);
+        FakeChain chain = host(new InvocationTargetException(failure));
         final boolean[] afterCalled = {false};
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -354,13 +334,13 @@ public class HookerClassHelperTest {
 
         InternalError thrown = assertThrows(InternalError.class, () -> hook.intercept(chain));
         assertSame(failure, thrown);
+        assertEquals(1, chain.proceedCount);
         assertFalse(afterCalled[0]);
     }
 
     @Test
     public void ordinaryHostThrowableStillRunsAfter() throws Throwable {
-        FakeChain chain = new FakeChain();
-        chain.failure = new IllegalStateException("host ordinary");
+        FakeChain chain = host(new IllegalStateException("host ordinary"));
         final boolean[] afterCalled = {false};
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {
             @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
@@ -370,6 +350,7 @@ public class HookerClassHelperTest {
         };
 
         assertEquals("replaced", hook.intercept(chain));
+        assertEquals(1, chain.proceedCount);
         assertTrue(afterCalled[0]);
     }
 }

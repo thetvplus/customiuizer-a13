@@ -84,9 +84,9 @@ object LauncherDockBackground {
             val overview = XposedHelpers.findClass("com.miui.home.recents.OverviewState", lpparam.classLoader)
             for ((name, visible) in listOf("onStateEnabled" to false, "onExitState" to true)) {
                 prepare(overview, name, launcher, object : MethodHook() {
-                    override fun after(callback: AfterHookCallback) {
-                        if (callback.getThrowable() != null) return
-                        callback.getArg(0)?.let { content.hostFromLauncher(it) }
+                    override fun after(param: AfterHookCallback) {
+                        if (param.throwable != null) return
+                        param.getArg(0)?.let { content.hostFromLauncher(it) }
                             ?.let { findBackground(it)?.setSceneVisible(visible) }
                     }
                 })
@@ -103,16 +103,16 @@ object LauncherDockBackground {
         val visualEvents = content != null && sceneAlpha != null && sceneTransforms.all { it != null }
         if (visualEvents) {
             hooks.add(sceneAlpha to object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) return
-                    callback.getThisObject()?.let { content.hostFromLauncher(it) }
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    param.thisObject?.let { content.hostFromLauncher(it) }
                         ?.let { findBackground(it)?.scheduleVisualSync() }
                 }
             })
             val visualHook = object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() == null)
-                        findBackground(callback.getThisObject() as FrameLayout)?.scheduleVisualSync()
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable == null)
+                        findBackground(param.thisObject as FrameLayout)?.scheduleVisualSync()
                 }
             }
             sceneTransforms.forEach { hooks.add(it!! to visualHook) }
@@ -131,24 +131,24 @@ object LauncherDockBackground {
 
         content?.dragControllerType?.let { controller ->
             prepare(controller, "endDrag", object : MethodHook() {
-                override fun after(callback: AfterHookCallback) {
-                    if (callback.getThrowable() != null) return
-                    callback.getThisObject()?.let { onDragFinished(it, content) }
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    param.thisObject?.let { onDragFinished(it, content) }
                 }
             })
         }
         prepare(hotseats, "onWallpaperColorChanged", object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                findBackground(callback.getThisObject() as FrameLayout)?.refreshAppearance()
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                findBackground(param.thisObject as FrameLayout)?.refreshAppearance()
             }
         })
         prepare(hotseats, "getUserPresentAnimationChildList", object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                val children = callback.getResult() as? List<*> ?: return
-                val background = findBackground(callback.getThisObject() as FrameLayout) ?: return
-                callback.setResult(userPresentChildren(children, background))
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                val children = param.result as? List<*> ?: return
+                val background = findBackground(param.thisObject as FrameLayout) ?: return
+                param.result = userPresentChildren(children, background)
             }
         })
         if (followTransforms) {
@@ -158,19 +158,19 @@ object LauncherDockBackground {
                 Long::class.javaPrimitiveType, Transformation::class.java, editingTransformationHook())
             prepare(launcher, "showBottomAreaEditPanelIfNeed", View::class.java,
                 Boolean::class.javaPrimitiveType, object : MethodHook() {
-                    override fun after(callback: AfterHookCallback) {
-                        if (callback.getThrowable() != null) return
-                        val host = callback.getArg(0) as? FrameLayout ?: return
+                    override fun after(param: AfterHookCallback) {
+                        if (param.throwable != null) return
+                        val host = param.getArg(0) as? FrameLayout ?: return
                         if (!hotseats.isInstance(host)) return
                         val animation = host.animation as? AnimationSet ?: return
-                        findBackground(host)?.bindEditingAnimation(animation, callback.getArg(1) != true)
+                        findBackground(host)?.bindEditingAnimation(animation, param.getArg(1) != true)
                     }
                 })
         }
         prepare(hotseats, "updateContent", object : MethodHook() {
-            override fun after(callback: AfterHookCallback) {
-                if (callback.getThrowable() != null) return
-                val host = callback.getThisObject() as FrameLayout
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                val host = param.thisObject as FrameLayout
                 attach(host, config, material, content, visualEvents = visualEvents)
             }
         })

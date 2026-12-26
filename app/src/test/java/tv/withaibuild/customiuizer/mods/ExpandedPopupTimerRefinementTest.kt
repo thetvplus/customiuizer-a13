@@ -110,7 +110,7 @@ class ExpandedPopupTimerRefinementTest {
         assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
         MainModule.mPrefs[noHideKey] = false
         for (target in listOf("isSticky", "updateEntry", "setExpanded")) {
-            FakeXposedInterface.failedHookName = target
+            FakeXposedInterface.failHook(target)
             install()
             assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
         }

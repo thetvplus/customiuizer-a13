@@ -16,30 +16,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.painterResource
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.preference.Preference
 import tv.withaibuild.customiuizer.settings.SettingsPreferenceList
-import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
-import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.AppLocaleController
 import tv.withaibuild.customiuizer.utils.Helpers
-import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class AboutFragment : SubFragment() {
     private var showDonation by mutableStateOf(false)
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         super.onCreatePreferences(savedInstanceState, rootKey)
-        val locale = findPreference<ListPreferenceEx>("pref_key_miuizer_locale")
-        AppLocaleController.setupLocalePreference(locale, AppHelper.appPrefs)
         bindLink("about_repository", REPOSITORY_URL)
-        bindLink("about_releases", "$REPOSITORY_URL/releases/latest")
         findPreference<Preference>("about_donate")?.setOnPreferenceClickListener {
             showDonation = true
             true
@@ -86,28 +77,22 @@ class AboutFragment : SubFragment() {
 
     override fun header(): @Composable () -> Unit = {
         val configuration = LocalConfiguration.current
-        val version = remember(configuration) { versionText() }
+        val version = stringResource(R.string.about_version, BuildConfig.VERSION_NAME)
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) {
-                Image(painterResource(R.mipmap.ic_launcher_foreground), null, Modifier.size(80.dp))
+                val resources = LocalResources.current
+                val icon = remember(resources, configuration) {
+                    ResourcesCompat.getDrawable(resources, R.mipmap.ic_launcher, null)?.toBitmap(144, 144)?.asImageBitmap()
+                }
+                if (icon != null) Image(icon, null, Modifier.size(72.dp))
             }
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-            for (line in listOf(stringResource(R.string.about_maintainer), stringResource(R.string.about_based_on), version)) {
-                Text(line, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(version, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.about_maintainer), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.about_based_on), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-
-    private fun versionText(): String = try {
-        val versionName = if (BuildConfig.BUILD_TYPE == "develop") {
-            SimpleDateFormat("yy.MM.dd", Locale.getDefault()).format(Date(BuildConfig.BUILD_TIME)) + "-test"
-        } else BuildConfig.VERSION_NAME
-        getString(R.string.about_version, versionName)
-    } catch (e: Exception) {
-        SettingsDiagnostics.failure("AboutFragment.bindVersionText", e)
-        BuildConfig.VERSION_NAME
     }
 
     private companion object {

@@ -27,8 +27,8 @@ object LauncherFolderHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "launch", "com.miui.home.launcher.ShortcutInfo", View::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (MainModule.mPrefs.getStringAsInt("launcher_closefolders", 1) != 2) return
-                val mHasLaunchedAppFromFolder = XposedHelpers.getBooleanField(param.getThisObject(), "mHasLaunchedAppFromFolder")
-                if (mHasLaunchedAppFromFolder) XposedHelpers.callMethod(param.getThisObject(), "closeFolder")
+                val mHasLaunchedAppFromFolder = XposedHelpers.getBooleanField(param.thisObject, "mHasLaunchedAppFromFolder")
+                if (mHasLaunchedAppFromFolder) XposedHelpers.callMethod(param.thisObject, "closeFolder")
             }
         })
     }
@@ -47,7 +47,7 @@ object LauncherFolderHooks {
     fun FolderColumnsHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Folder", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val folder = param.getThisObject() ?: return
+                val folder = param.thisObject ?: return
                 val cols = MainModule.mPrefs.getInt("launcher_folder_cols", 1)
 
                 val content = XposedHelpers.getObjectField(folder, "mContent")
@@ -77,14 +77,14 @@ object LauncherFolderHooks {
 
         ModuleHelper.hookAllMethods("com.miui.home.launcher.Folder", lpparam.classLoader, "onLayout", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                applyFolderWidth(param.getThisObject() ?: return)
+                applyFolderWidth(param.thisObject ?: return)
             }
 
             override fun after(param: AfterHookCallback) {
                 if (!MainModule.mPrefs.getBoolean("launcher_folderwidth")) return
-                val mContent = XposedHelpers.getObjectField(param.getThisObject(), "mContent")
+                val mContent = XposedHelpers.getObjectField(param.thisObject, "mContent")
                 val contentView = if (mContent is View) mContent else null
-                val mFakeIcon = XposedHelpers.getObjectField(param.getThisObject(), "mFakeIcon") as? ImageView ?: return
+                val mFakeIcon = XposedHelpers.getObjectField(param.thisObject, "mFakeIcon") as? ImageView ?: return
                 if (contentView != null) {
                     mFakeIcon.layout(contentView.left, contentView.top, contentView.right, contentView.top + contentView.width)
                 }
@@ -98,7 +98,7 @@ object LauncherFolderHooks {
         ModuleHelper.findAndHookMethodSilently(folderClass, loader, layoutUpdate, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.throwable != null || param.isSkipped) return
-                applyFolderWidth(param.getThisObject() ?: return)
+                applyFolderWidth(param.thisObject ?: return)
             }
         })
     }
@@ -108,7 +108,7 @@ object LauncherFolderHooks {
         if (MainModule.mPrefs.getBoolean("launcher_privacyapps_gest")) {
             ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "registerBroadcastReceivers", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val act = param.getThisObject() as? Activity ?: return
+                    val act = param.thisObject as? Activity ?: return
                     val intentFilter = IntentFilter()
                     intentFilter.addAction("android.telephony.action.SECRET_CODE")
                     intentFilter.addDataAuthority("233233", null)
@@ -140,11 +140,11 @@ object LauncherFolderHooks {
         }
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "startSecurityHide", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if (XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "fromSecretCode") != null) {
-                    XposedHelpers.removeAdditionalInstanceField(param.getThisObject(), "fromSecretCode")
+                if (XposedHelpers.getAdditionalInstanceField(param.thisObject, "fromSecretCode") != null) {
+                    XposedHelpers.removeAdditionalInstanceField(param.thisObject, "fromSecretCode")
                     return
                 }
-                if (GlobalActions.handleAction(param.getThisObject() as? Activity, "launcher_spread")) {
+                if (GlobalActions.handleAction(param.thisObject as? Activity, "launcher_spread")) {
                     param.returnAndSkip(null)
                     return
                 }
@@ -177,7 +177,7 @@ object LauncherFolderHooks {
 
             ModuleHelper.findAndHookMethod("com.miui.home.launcher.FolderCling", lpparam.classLoader, "open", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val launcher = XposedHelpers.getObjectField(param.getThisObject(), "mLauncher") as? Activity ?: return
+                    val launcher = XposedHelpers.getObjectField(param.thisObject, "mLauncher") as? Activity ?: return
 
                     val blurRatio = resolveFolderBlurRatio(
                         MainModule.mPrefs.getBoolean("launcher_folderblur_disable"),
@@ -189,20 +189,20 @@ object LauncherFolderHooks {
 
             ModuleHelper.findAndHookMethod("com.miui.home.launcher.FolderCling", lpparam.classLoader, "close", Boolean::class.javaPrimitiveType, object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val launcher = XposedHelpers.getObjectField(param.getThisObject(), "mLauncher") as? Activity ?: return
+                    val launcher = XposedHelpers.getObjectField(param.thisObject, "mLauncher") as? Activity ?: return
                     XposedHelpers.callStaticMethod(blurUtils, "fastBlur", 0f, launcher.window, param.getArg(0))
                 }
             })
 
             ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "cancelShortcutMenu", Int::class.javaPrimitiveType, "com.miui.home.launcher.shortcuts.CancelShortcutMenuReason", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val isFolderShowing = XposedHelpers.callMethod(param.getThisObject(), "isFolderShowing") as? Boolean ?: false
+                    val isFolderShowing = XposedHelpers.callMethod(param.thisObject, "isFolderShowing") as? Boolean ?: false
                     if (isFolderShowing) {
                         val blurRatio = resolveFolderBlurRatio(
                             MainModule.mPrefs.getBoolean("launcher_folderblur_disable"),
                             MainModule.mPrefs.getInt("launcher_folderblur_opacity", 0),
                         )
-                        val launcher = param.getThisObject() as? Activity ?: return
+                        val launcher = param.thisObject as? Activity ?: return
                         XposedHelpers.callStaticMethod(blurUtils, "fastBlur", blurRatio, launcher.window, true)
                     }
                 }
@@ -214,15 +214,15 @@ object LauncherFolderHooks {
     fun CloseFolderOrDrawerOnLaunchShortcutMenuHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.shortcuts.AppShortcutMenuItem", lpparam.classLoader, "getOnClickListener", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val listener = param.getResult() as? View.OnClickListener ?: return
-                param.setResult(View.OnClickListener { view ->
+                val listener = param.result as? View.OnClickListener ?: return
+                param.result = View.OnClickListener { view ->
                     listener.onClick(view)
                     val appCls = XposedHelpers.findClassIfExists("com.miui.home.launcher.Application", lpparam.classLoader)
                     if (appCls == null) return@OnClickListener
                     val launcher = XposedHelpers.callStaticMethod(appCls, "getLauncher") ?: return@OnClickListener
                     if (MainModule.mPrefs.getBoolean("launcher_closedrawer")) XposedHelpers.callMethod(launcher, "hideAppView")
                     if (MainModule.mPrefs.getStringAsInt("launcher_closefolders", 1) > 1) XposedHelpers.callMethod(launcher, "closeFolder")
-                })
+                }
             }
         })
     }

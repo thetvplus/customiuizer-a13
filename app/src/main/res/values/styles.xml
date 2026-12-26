@@ -5,8 +5,9 @@
 		<item name="android:windowIsTranslucent">false</item>
 		<item name="android:colorBackground">@color/color_window_background</item>
 		<item name="android:windowBackground">@color/color_window_background</item>
-		<item name="android:windowTranslucentStatus">true</item>
-		<item name="android:windowTranslucentNavigation">true</item>
+		<item name="android:windowDrawsSystemBarBackgrounds">true</item>
+		<item name="android:statusBarColor">@color/color_window_background</item>
+		<item name="android:navigationBarColor">@color/color_window_background</item>
 		<item name="android:windowLightStatusBar">@bool/is_light_status_bars</item>
 		<item name="android:windowLightNavigationBar">@bool/is_light_navigation_bars</item>
 		<item name="android:windowDisablePreview">true</item>

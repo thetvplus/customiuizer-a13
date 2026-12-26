@@ -11,7 +11,6 @@ import com.android.systemui.Dependency
 import com.android.systemui.statusbar.notification.modal.ModalController
 import com.android.systemui.statusbar.notification.policy.AppMiniWindowManager
 import com.android.systemui.statusbar.notification.row.MiuiNotificationMenuRow
-import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -71,24 +70,6 @@ class NotificationRowMenuHookTest {
 
     private fun installHook() {
         SystemNotificationMoreHooks.NotificationRowMenuHook(lpparam())
-    }
-
-    private fun fakeBeforeCallback(thisObject: Any?, args: List<Any?> = emptyList()): HookerClassHelper.BeforeHookCallback {
-        val chain = FakeChain(null, thisObject, args, null, null)
-        val constructor = HookerClassHelper.BeforeHookCallback::class.java.getDeclaredConstructor(XposedInterface.Chain::class.java)
-        constructor.isAccessible = true
-        return constructor.newInstance(chain)
-    }
-
-    private fun fakeAfterCallback(thisObject: Any?, args: List<Any?> = emptyList(), result: Any? = null): HookerClassHelper.AfterHookCallback {
-        val before = fakeBeforeCallback(thisObject, args)
-        val constructor = HookerClassHelper.AfterHookCallback::class.java.getDeclaredConstructor(
-            HookerClassHelper.BeforeHookCallback::class.java,
-            Any::class.java,
-            Throwable::class.java
-        )
-        constructor.isAccessible = true
-        return constructor.newInstance(before, result, null)
     }
 
     private fun getRecordedHook(targetClassName: String, targetMethodName: String): HookerClassHelper.MethodHook {

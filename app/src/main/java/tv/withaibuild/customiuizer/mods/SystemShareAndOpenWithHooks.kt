@@ -50,9 +50,9 @@ object SystemShareAndOpenWithHooks {
             @Suppress("UNCHECKED_CAST")
             override fun after(param: AfterHookCallback) {
                 try {
-                    if (param.args[0] == null) return
-                    if (param.args.size < 6) return
-                    val origIntent = param.args[0] as? Intent ?: return
+                    if (param.getArg(0) == null) return
+                    if (param.getArgsCount() < 6) return
+                    val origIntent = param.getArg(0) as? Intent ?: return
                     val action = origIntent.action ?: return
                     if (action != Intent.ACTION_SEND && action != Intent.ACTION_SENDTO && action != Intent.ACTION_SEND_MULTIPLE) return
                     val intent = origIntent.clone() as? Intent ?: return
@@ -75,7 +75,7 @@ object SystemShareAndOpenWithHooks {
 }
                         if ((removeOriginal && !hasDual) || removeOriginal && hasDual && removeDual) itr.remove()
                     }
-                    param.setResult(resolved)
+                    param.result = resolved
                 } catch (t: Throwable) {
                     if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
                     if (t !is BadParcelableException) XposedHelpers.log(t)
@@ -176,9 +176,9 @@ object SystemShareAndOpenWithHooks {
             @Suppress("UNCHECKED_CAST")
             override fun after(param: AfterHookCallback) {
                 try {
-                    if (param.args[0] == null) return
-                    if (param.args.size < 6) return
-                    val origIntent = param.args[0] as? Intent ?: return
+                    if (param.getArg(0) == null) return
+                    if (param.getArgsCount() < 6) return
+                    val origIntent = param.getArg(0) as? Intent ?: return
                     val intent = origIntent.clone() as? Intent ?: return
                     val action = intent.action ?: return
                     if (action != Intent.ACTION_VIEW) return
@@ -207,7 +207,7 @@ object SystemShareAndOpenWithHooks {
                         if ((isRemove.first && !hasDual) || isRemove.first && hasDual && isRemove.second) itr.remove()
                     }
 
-                    param.setResult(resolved)
+                    param.result = resolved
                 } catch (t: Throwable) {
                     if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
                     if (t !is BadParcelableException) XposedHelpers.log(t)

@@ -1,8 +1,8 @@
 <resources>
 
-	<dimen name="preference_card_radius">12dp</dimen>
-	<dimen name="preference_item_padding_top">14dp</dimen>
-	<dimen name="preference_item_padding_bottom">14dp</dimen>
+	<dimen name="preference_card_radius">10dp</dimen>
+	<dimen name="preference_item_padding_top">11dp</dimen>
+	<dimen name="preference_item_padding_bottom">11dp</dimen>
 	<dimen name="preference_item_child_padding">20dp</dimen>
 
 

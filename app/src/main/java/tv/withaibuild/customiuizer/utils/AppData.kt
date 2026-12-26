@@ -1,7 +1,5 @@
 package tv.withaibuild.customiuizer.utils
 
-import java.util.Locale
-
 data class AppData(
     val label: String,
     val pkgName: String,
@@ -11,7 +9,7 @@ data class AppData(
     val user: Int = 0,
 ) {
     val iconKey = if (actName.isEmpty()) pkgName else "$pkgName|$actName"
-    val labelLower = label.lowercase(Locale.ROOT)
+    val searchLabel = normalizeSearchText(label)
 }
 
 internal enum class AppSource { INSTALLED, LAUNCHABLE, SHARE, OPEN_WITH }

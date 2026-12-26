@@ -27,7 +27,7 @@ fun SettingsSection(title: String) {
 
 @Composable
 fun SettingsActionRow(title: String, summary: String = "", value: String = "", enabled: Boolean = true,
-    tag: String = title, shape: Shape = RoundedCornerShape(16.dp),
+    tag: String = title, shape: Shape = RoundedCornerShape(dimensionResource(R.dimen.preference_card_radius)),
     onClick: (() -> Unit)? = null,
 ) {
     val modifier = Modifier.fillMaxWidth().testTag(tag)

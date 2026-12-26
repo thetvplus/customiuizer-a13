@@ -116,7 +116,7 @@ object SystemStatusBarClockAndMoreHooks {
         val ccClockTweak = MainModule.mPrefs.getBoolean("system_cc_clocktweak")
         val scheduleHook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val clockController = param.thisObject
+                val clockController = param.thisObject ?: return
                 val mContext = XposedHelpers.getObjectField(clockController, "mContext") as? Context ?: return
                 val state = secondTickerState(clockController)
                 state.setScreen(isScreenOn(mContext))
@@ -172,8 +172,9 @@ object SystemStatusBarClockAndMoreHooks {
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.MiuiStatusBarClockController", lpparam.classLoader, "fireTimeChange", object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
                     val clockController = param.thisObject
-                    val mClockListeners = XposedHelpers.getObjectField(clockController, "mClockListeners") as? ArrayList<Any> ?: return
+                    val mClockListeners = XposedHelpers.getObjectField(clockController, "mClockListeners") as? List<*> ?: return
                     for (clock in mClockListeners) {
+                        if (clock == null) continue
                         val showSeconds = XposedHelpers.getAdditionalInstanceField(clock, "showSeconds")
                         if (showSeconds == null) {
                             XposedHelpers.callMethod(clock, "onTimeChange")
@@ -303,7 +304,7 @@ object SystemStatusBarClockAndMoreHooks {
                         if (ccClockFontSize > 9) {
                             clock.setTextSize(TypedValue.COMPLEX_UNIT_DIP, ccClockFontSize.toFloat())
                         }
-                        val clsName = param.thisObject.javaClass.simpleName
+                        val clsName = (param.thisObject ?: return).javaClass.simpleName
                         if (clockMarginTop > 0 && "MiuiNotificationHeaderView" == clsName) {
                             val lp = clock.layoutParams as? LinearLayout.LayoutParams ?: return
                             val marginTop = TypedValue.applyDimension(
@@ -608,8 +609,9 @@ object SystemStatusBarClockAndMoreHooks {
             val mCalendar = XposedHelpers.getObjectField(controller, "mCalendar")
             XposedHelpers.callMethod(mCalendar, "setTimeInMillis", java.lang.System.currentTimeMillis())
             XposedHelpers.setObjectField(controller, "mIs24", DateFormat.is24HourFormat(context))
-            val mClockListeners = XposedHelpers.getObjectField(controller, "mClockListeners") as? ArrayList<Any> ?: return
+            val mClockListeners = XposedHelpers.getObjectField(controller, "mClockListeners") as? List<*> ?: return
             for (clock in mClockListeners) {
+                if (clock == null) continue
                 val showSeconds = XposedHelpers.getAdditionalInstanceField(clock, "showSeconds")
                 if (showSeconds != null) {
                     XposedHelpers.callMethod(clock, "onTimeChange")

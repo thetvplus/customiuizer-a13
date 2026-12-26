@@ -10,6 +10,8 @@ import android.view.View
 import tv.withaibuild.customiuizer.mods.utils.AnyOfRequirement
 import tv.withaibuild.customiuizer.mods.utils.Criticality
 import tv.withaibuild.customiuizer.mods.utils.HookOperation
+import tv.withaibuild.customiuizer.mods.diagnostics.DiagnosticIds
+import tv.withaibuild.customiuizer.mods.utils.HookTargetResolver
 import tv.withaibuild.customiuizer.mods.utils.HookTargetContract
 import tv.withaibuild.customiuizer.mods.utils.HookTargetSpec
 import tv.withaibuild.customiuizer.mods.utils.SingleTargetRequirement
@@ -975,13 +977,22 @@ object CatalogContracts {
                     parameterTypes = listOf(Context::class.java, Intent::class.java)
                 )
             ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "MiuiFreeFormGestureController.notifyFullScreenWidnowModeStart",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
-                    className = "com.android.server.wm.MiuiFreeFormGestureController",
-                    memberName = "notifyFullScreenWidnowModeStart"
-                )
+            AnyOfRequirement(
+                candidates = listOf(
+                    HookTargetSpec(
+                        id = "MiuiFreeFormGestureController.notifyFullScreenWidnowModeStart",
+                        operation = HookOperation.ALL_METHODS_BY_NAME,
+                        className = "com.android.server.wm.MiuiFreeFormGestureController",
+                        memberName = "notifyFullScreenWidnowModeStart"
+                    ),
+                    HookTargetSpec(
+                        id = "MiuiFreeFormGestureController.notifyFullScreenWindowModeStart",
+                        operation = HookOperation.ALL_METHODS_BY_NAME,
+                        className = "com.android.server.wm.MiuiFreeFormGestureController",
+                        memberName = "notifyFullScreenWindowModeStart"
+                    )
+                ),
+                id = "MiuiFreeFormGestureController.fullscreen"
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
@@ -1241,28 +1252,23 @@ object CatalogContracts {
     )
     }
 
-    val openAppInFreeForm: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-        featureId = "openAppInFreeForm",
-        requirements = listOf(
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "ActivityTaskManagerService.onSystemReady",
-                    operation = HookOperation.EXACT_METHOD,
-                    className = "com.android.server.wm.ActivityTaskManagerService",
-                    memberName = "onSystemReady",
-                    parameterTypes = emptyList()
-                )
-            ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "ActivityStarter.executeRequest",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
-                    className = "com.android.server.wm.ActivityStarter",
-                    memberName = "executeRequest"
+    fun openAppInFreeForm(resolver: HookTargetResolver): HookTargetContract? {
+        val request = resolver.resolveClass("com.android.server.wm.ActivityStarter\$Request", DiagnosticIds.OPEN_APP_IN_FREE_FORM)
+            ?: return null
+        return HookTargetContract(
+            featureId = "openAppInFreeForm",
+            requirements = listOf(
+                SingleTargetRequirement(
+                    target = HookTargetSpec(
+                        id = "ActivityStarter.executeRequest",
+                        operation = HookOperation.EXACT_METHOD,
+                        className = "com.android.server.wm.ActivityStarter",
+                        memberName = "executeRequest",
+                        parameterTypes = listOf(request)
+                    )
                 )
             )
         )
-    )
     }
 
     val selectiveToasts: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
@@ -1315,15 +1321,23 @@ object CatalogContracts {
                     parameterTypes = listOf(STRING, STRING, BUNDLE, BOOLEAN)
                 )
             ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "MiuiKeyShortcutManager.getVolumeKeyLaunchCamera",
-                    operation = HookOperation.EXACT_METHOD,
-                    className = "com.android.server.policy.MiuiKeyShortcutManager",
-                    memberName = "getVolumeKeyLaunchCamera",
-                    parameterTypes = emptyList()
+            AnyOfRequirement(
+                candidates = listOf(
+                    HookTargetSpec(
+                        id = "MiuiKeyShortcutManager.getVolumeKeyLaunchCamera",
+                        operation = HookOperation.EXACT_METHOD,
+                        className = "com.android.server.policy.MiuiKeyShortcutManager",
+                        memberName = "getVolumeKeyLaunchCamera"
+                    ),
+                    HookTargetSpec(
+                        id = "MiuiKeyShortcutManager.isEnableVolumeDownKeyLaunchCamera",
+                        operation = HookOperation.EXACT_METHOD,
+                        className = "com.android.server.policy.MiuiKeyShortcutManager",
+                        memberName = "isEnableVolumeDownKeyLaunchCamera"
+                    )
                 ),
-                criticality = Criticality.OPTIONAL
+                criticality = Criticality.OPTIONAL,
+                id = "MiuiKeyShortcutManager.volumeDown"
             )
         )
     )
@@ -1367,44 +1381,39 @@ object CatalogContracts {
         requirements = listOf(
             SingleTargetRequirement(
                 target = HookTargetSpec(
-                    id = "MiuiMultiWindowAdapter.getListFromCloudData",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
-                    className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getListFromCloudData"
-                ),
-                criticality = Criticality.OPTIONAL
-            ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.getStartFromFreeformBlackListFromCloud",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getStartFromFreeformBlackListFromCloud"
+                    memberName = "getStartFromFreeformBlackListFromCloud",
+                    parameterTypes = listOf(Context::class.java)
                 ),
                 criticality = Criticality.OPTIONAL
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.getFreeformBlackList",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getFreeformBlackList"
+                    memberName = "getFreeformBlackList",
+                    parameterTypes = emptyList()
                 )
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.getFreeformBlackListFromCloud",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getFreeformBlackListFromCloud"
+                    memberName = "getFreeformBlackListFromCloud",
+                    parameterTypes = listOf(Context::class.java)
                 )
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.setFreeformBlackList",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "setFreeformBlackList"
+                    memberName = "setFreeformBlackList",
+                    parameterTypes = listOf(List::class.java)
                 )
             ),
             SingleTargetRequirement(
@@ -1419,9 +1428,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowUtils.isPkgMainActivityResizeable",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowUtils",
-                    memberName = "isPkgMainActivityResizeable"
+                    memberName = "isPkgMainActivityResizeable",
+                    parameterTypes = listOf(Context::class.java, String::class.java)
                 ),
                 criticality = Criticality.OPTIONAL
             ),

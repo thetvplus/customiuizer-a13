@@ -194,7 +194,7 @@ val generateSettings = tasks.register<GenerateSettings>("generateSettings") {
     workingDir(rootDir)
     inputs.files(rootProject.file("tools/generate_settings.py"), rootProject.file("tools/check_settings_coverage.py"),
         file("src/main/java/tv/withaibuild/customiuizer/SettingsPages.kt"),
-        fileTree("src/main/res/xml") { include("prefs*.xml") }).withPathSensitivity(PathSensitivity.RELATIVE)
+        file("src/main/res/values/arrays.xml"), fileTree("src/main/res/xml") { include("prefs*.xml") }).withPathSensitivity(PathSensitivity.RELATIVE)
     outputDirectory.set(layout.buildDirectory.dir("generated/source/settings"))
     commandLine(providers.environmentVariable("PYTHON").orElse("python").get(), "-m", "tools.generate_settings",
         outputDirectory.get().asFile.relativeTo(rootDir).invariantSeparatorsPath)

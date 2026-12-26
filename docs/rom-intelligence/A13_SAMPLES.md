@@ -4,8 +4,14 @@
 
 | 样本 | 真实版本 | 可用证据 |
 | --- | --- | --- |
+| viva，目录 `viva-id-A13-HyperOS1` | 印尼 HyperOS 1，`OS1.0.2.0.TGDIDXM`，API 33 | miui-services、截图及安全中心的 DEX 通过目录校验。后两个 APK 资源损坏。 |
+| fuxi，目录 `fuxi-cn-A13_MIUI14` | 国行 MIUI 14，`V14.0.31.0.TMCCNXM`，API 33 | SystemUI、Settings、services、miui-services 共 14 个 DEX 通过目录检查。其余证据见下文。 |
 | xaga，目录 `xaga-in-A13_MIUI14` | 国行 MIUI 14，`V14.0.7.0.TLOCNXM`，API 33 | 已检查的 SystemUI、Settings、framework、services、miui-services、Home、SystemUIPlugin ZIP CRC 均通过 |
 | veux，目录 `veux-id-A13_HyperOS1` | 印尼 HyperOS 1，`OS1.0.10.0.TKCIDXM`，API 33 | services、miui-services CRC 通过；Home / plugin 的 DEX CRC 通过，资源 CRC 失败 |
+
+xaga、fuxi 的 SystemUI 和 viva 单独通过校验的 SystemUI 第一份 DEX 均定义了 KeyguardPINView.onFinishInflate() 和 View[][] 类型的 mViews。主题里的实际行数、按键位置仍须在运行时核对。
+
+四套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。四套 miui-framework 的 DEX 头摘要均不匹配，其中的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
 
 veux 的 SystemUI `classes2.dex` / `classes3.dex`、Settings DEX、framework 部分 DEX 校验失败，
 已排除受影响条目。DexSQL 仍可能返回这些条目的定义，命中只作线索，零行结果保持未知。
@@ -13,6 +19,29 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 
 按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入的 DEX 头不能单独证明完整性。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
+
+## viva 印尼 HyperOS 1
+
+系统与 product 标识为 `V816.0.2.0.TGDIDXM`，mi_ext 对应 `OS1.0.2.0.TGDIDXM`。以下为静态证据。复查使用 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)，先单独查询 `miui-services`。
+
+- viva、veux 的 `MiuiFreeFormGestureController` 使用 `notifyFullScreenWindowModeStart`，fuxi、xaga 使用 `notifyFullScreenWidnowModeStart`。两参方法均转调三参实现。小窗「记住状态」接受任一名称，三参调用成功后才清除对应记录。
+- 两份 HyperOS 的 `BaseMiuiPhoneWindowManager.interceptKeyBeforeQueueingInternal` 调用 `isEnableVolumeDownKeyLaunchCamera()Z`，MIUI 14 使用 `getVolumeKeyLaunchCamera()Z`。音量减双击经四参 `triggerFunction` 分发。保留整数相机模式和长按共用的动作查询。
+- 截图命中 `n5.d$a.e` 的八参编码方法，安全中心命中 `BatteryFragment$d.handleMessage` 对弱引用 `a` 的读取。仅独立核验通过的 `services.jar!classes2.dex` 和 `MiuiSystemUI.apk!classes.dex` 分别确认显示策略与导航栏旋转入口。其他条目不推断缺失。
+- 十个输入中，仅 `miui-services.jar` 通过整包 ZIP CRC 和 DEX 校验。六个 APK 均未通过 v3 完整性校验。桌面、插件、截图、安全中心共十个 DEX 与 veux 对应条目的 SHA-256 一致。桌面和插件的 DEX 头摘要仍不匹配。Settings 和两个 framework 没有可确认的 DEX。实机须复查两种双击手势、手动全屏及重开应用。
+
+## fuxi 国行 MIUI 14
+
+`V14.0.31.0.TMCCNXM` 的十个输入均通过 ZIP CRC。framework 的四个 DEX、miui-framework、桌面、插件、截图与安全中心的所有 DEX 均为 SHA-1 头摘要不匹配，Adler-32 通过。目录工具继续拒绝这些输入。以下四个受影响的 APK 单独核对了 [v3 签名与证书](../A13_PARITY.md#a14-功能的-a13-合同) 后按原文件查询。两个 framework 的声明保持未知。
+
+| 宿主 | DexSQL 静态核对 |
+| --- | --- |
+| SystemUI 202207140 | `classes.dex` 有 `SystemUIApplication.onCreate()V`，`classes2.dex` 有 `CentralSurfacesImpl.start()V`。解码 `PhoneStatusBarView.updateLayoutForCutout()V` 确认每次调用 `updateSafeInsets()V`，后者用绝对左右边距写入 `setPadding(IIII)V`，保留上下边距。Duo 从 `NetworkControllerImpl.mMobileSignalControllers` 读取卡槽，排除 `MiuiFiveGServiceClient` 的同名字段。网络状态字段由 `SignalIcon$State` 声明。 |
+| 音量插件 131022900 | 插件的 `MiuiVolumeDialogImpl.updateColumnH(VolumeColumn)V` 和 `updateTempColumnH(ZZ)V` 在 `classes2.dex`。合成调用者的编号和 xaga 不同。Hook 按插件 ClassLoader 和目标签名安装。前者调用 `updateIconRes` 和 `updateColumnsSizeH`，切换音源后需重新读取宿主视图。 |
+| MIUI Home 439076042 | `classes2.dex` 中 `HotSeats.updateContent()V` 和 `TaskViewTransform.applyToTaskView(TaskView, ArrayList, AnimationProps, boolean)V` 与 xaga 一致。解码 `TaskStackViewTouchHandler.findViewAtPoint(FF)` 确认调用 `getStackTasks`、`getChildViewForTask`、`getVisibility` 和 `isTouchPointInView`。 |
+| 截图 10400033 | `classes.dex` 的 `com.miui.screenshot.x0.e$a.a` 包含与 xaga 相同的七参数保存重载，直接调用 `Bitmap.compress(CompressFormat, int, OutputStream)`。 |
+| services、miui-services、Settings 33、安全中心 40000754 | 与 xaga 按完整描述符核对电话注册表、通知点击、渠道和维护查询，已查的声明与调用一致。通知渠道核对限 SystemUI 和 Settings，未补推 boot framework。 |
+
+上述结果仅覆盖[查询清单](../../tools/dexsql/README.md#查询清单)中的相关入口。桌面布局、触摸、面板切换、蓝牙及双卡状态仍需设备验证。
 
 ## 外观与截图的宿主入口
 
@@ -23,8 +52,14 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 | [SystemUI](../../tools/dexsql/duo_statusbar_contract.sql) | `classes2.dex` 中 `BluetoothControllerImpl.onActiveDeviceChanged(CachedBluetoothDevice, int)` 调用 `updateActive()` 写入 `mIsActive`。`updateConnected()` 写入连接状态并调用 `updateAudioProfile()`。有线耳机由 `MiuiPhoneStatusBarPolicy.updateHeadsetPlug(Intent)` 独立更新。 |
 | [状态栏手势](../../tools/dexsql/maintenance_targets.sql) | `CentralSurfacesImpl.onTouchEvent` 和插件 `handleMotionEvent` 分别管理触摸。`ToggleSeekBar.onTouchEvent` 会自行启用滑杆，禁止触摸时需拦截输入。`classes.dex` 中 `MiuiBrightnessController.setBrightness(F)` 只预览，`lambda$onChanged$0` 从同一 `mDisplayId` 读取亮度，松手时调用 `DisplayManager.setBrightness(IF)` 或传 `NaN` 清除预览。[上游手势](https://github.com/MonwF/customiuizer/blob/421c16a0a6f2df759fb8078cfcb1dee456cbbe46/app/src/main/java/name/monwf/customiuizer/mods/SystemUI.java#L2914-L2949)同样在松手时提交。 |
 | [音量插件](../../tools/dexsql/ios_volume_style_contract.sql) | `PluginManagerImpl.onReceive` 调用 `PluginInstance.clearClassLoader(String)`。`Factory.getClassLoader(ApplicationInfo, ClassLoader)` 返回的插件加载器可替换。`MiuiVolumeDialogImpl.updateColumnH(VolumeColumn)` 更新滑杆和展开态。 |
-| [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表，`TaskStackView.isTouchPointInView` 处理忽略项和位移。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
-| [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法调用 `Bitmap.compress`，质量为 100。以位图身份和同步保存范围限定修改。 |
+| [MIUI Home](../../tools/dexsql/launcher_appearance_contract.sql) | `classes2.dex` 的 `HotSeats.initContent` 和 `updateContentItemInfo` 都调用 `updateContent()`。`TaskViewTransform.applyToTaskView` 接收宿主的动画列表。`findViewAtPoint` 遍历 `getStackTasks()`，`getChildViewForTask` 按对象身份查找 `getTaskViews()` 中的卡片。`isIgnoredTask` 与原生命中判断使用同一忽略集合。`setTouchEnabled(false)` 移除点击监听。纵向算法把 `translationZ` 置零，拖动时按两端的变换插值。Dock 和横向 Deck 仅挂接目标类自身重写的布局方法。 |
+| [截图](../../tools/dexsql/screenshot_candidates.sql) | `10400034` 的 `classes.dex` 内两个调用方指向同一 `x0.e$a.a` 保存方法。该方法以质量 100 调用 `Bitmap.compress`。JPEG 写入前包装输出流，其他格式使用传入的流或按 URI 打开。质量覆盖限定在同次保存的位图与格式，WebP 传入流时还要匹配流对象。 |
+
+## 状态栏时钟位置
+
+[时钟查询](../../tools/dexsql/maintenance_targets.sql)核对 xaga 的 5 个方法和 8 处字段访问。`PhoneStatusBarView.onFinishInflate` 把 `R.id.clock` 绑定到 `mClock`，子类额外保存 `mMiuiClock`。`updateLayoutForCutout` 调用 `updateSafeInsets` 后才有本次布局的水平边距。居中时把起止边距交给两侧容器，保留根视图的上下边距。
+
+veux 的 `classes2.dex` 只能作线索。局部解码可见基类时钟，子类初始化未见 `mMiuiClock` 和左侧独立图标区的赋值。两份 `res/layout/status_bar.xml` 都能看到左侧容器、开孔占位和系统图标区的相邻关系。移动前核对父子关系，不匹配或已移动时保留原布局。
 
 ## 修复依据
 
@@ -88,9 +123,20 @@ xaga `MiuiSystemUI.apk!classes2.dex` 的 `HeadsUpManagerPhone$HeadsUpEntryPhone.
 
 A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V`，仅取消已绑定、非 Doze 条目的自动关闭回调。原生显式移除、通知更新和 Doze 计时照常执行。安装前解析所需 Field 和 Method，视图或成员缺失时保持原生行为。核对查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。veux 对应 DEX 校验失败，实际行为待日志或设备验证。
 
+## 桌面标题和音量窗口
+
+以下为 fuxi、xaga 已签名 APK 的静态结果。veux 的 MiLauncherGlobal 和音量插件均未通过 v3 完整性校验，同名签名只作线索。
+
+- [桌面标题](../../tools/dexsql/launcher_appearance_contract.sql)的三参 `ShortcutIcon.fromXml` 转调四参实现，后者返回实际使用的图标。`ItemIcon.mTitle` 的类型 `TitleTextView` 继承 `TextView`。阴影入口为 `WallpaperUtils.getIconTitleShadowColor()I`。
+- `ShortcutInfo` 填充图标时调用 `getTitle(Context)`，构造唯一标识时传入空上下文。`onAddToDatabase` 读取 `mLabel` 写入 `label` 列。改名只替换应用的显示结果，按组件与用户匹配，刷新复用 `updateBuddyIconView(Launcher)`。
+- [音量插件](../../tools/dexsql/ios_volume_style_contract.sql)的 `showH(I)` 可提前返回或延迟显示。`showVolumeDialogH(I)` 负责显示，`updateDialogWindowH(Z)` 负责遮罩和焦点。后者在展开且参数为假时读取展开配置。恢复默认值时只处理此前接管的窗口。
+- xaga 的窗口构造器调用 `Util.isNotificationSingle(Context, int)`，动效与计时布局直接读取 `sIsNotificationSingle`。fuxi 没有这对成员，`initDialog` 通过四参 `addColumn` 添加闹钟列，再由四参方法调用五参实现。补入通知列只挂四参入口。
+
 ## 插件加载和音量计时
 
 xaga 宿主 `MiuiSystemUI.apk!classes.dex` 中，`PluginInstance$Factory.create` 调用 `getClassLoader(ApplicationInfo, ClassLoader):ClassLoader`。该入口可返回 null，也可从按包名的缓存返回 loader。模块在成功返回后绑定 `miui.systemui.plugin` 的实际 loader，空结果和异常可等待下一次宿主加载。各消费者保留进程内一次安装语义。
+
+xaga 的音量列由 `VolumeBlurFrameLayout` 承载。原生滑杆和图标是直接子视图。两种样式都检查常规列和临时列的父容器，只有单列可见时才接管。`updateColumnH` 重新设置滑杆背景，`updateTempColumnH` 切换临时列容器。显示、更新音量列、切换临时列和展开分别走 `showVolumeDialogH(I)V`、`updateColumnH(VolumeColumn)V`、`updateTempColumnH(ZZ)V` 和 `updateExpandedH(ZZZ)V`。收起时 `MiuiVolumeDialogView.onComputeInternalInsets` 在部分方向用未平移的左、上坐标设置可触摸区域。中央音量框据此同步窗口坐标，展开时交还宿主。veux 的局部解码还可见独立的 `progressViewBg`，该包未通过完整性和签名核验，只作兼容线索。复查用[音量查询](../../tools/dexsql/ios_volume_style_contract.sql)，触摸与动画仍需实机验收。
 
 两个样本的 `product/app/MIUISystemUIPlugin/MIUISystemUIPlugin.apk!classes.dex` 都显示 `MiuiVolumeDialogImpl.rescheduleTimeoutH()V` 调用 `computeTimeoutH()I`。原生折叠 2000ms、展开 5000ms、鼠标悬停 16000ms 都使用无障碍 controls 标志，安全音量提示的 5000ms 使用 controls 和 text。自定义时长依旧以原有偏好值为毫秒数，优先使用原生无障碍推荐值。未配置、悬停或必要成员缺失时交给插件原方法。
 
@@ -142,6 +188,18 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 - 原生 `AlertingNotificationManager$AlertEntry.updateEntry(boolean)` 先取消旧回调，根据 `isSticky()`、完成时刻和最短显示窗口安排同一个移除回调。手机条目的常驻条件是固定且展开、远程输入、全屏 Intent 或 `mMenuShownPinned`。远程输入和菜单退出都能经原生 `updateEntry(false)` 恢复计时。锁屏状态切换和通知生命周期也会读取常驻结果。
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
+
+## 导航栏附加按键
+
+xaga 的 SystemUI 中，`NavigationBarView.onFinishInflate()` 调用 `updateOrientationViews()` 准备横竖容器。`updateCurrentView()` 按宿主的垂直布局标志选择容器。`updateCurrentRotation()` 从窗口配置更新 `mCurrentRotation`，90° 时反转竖排顺序。附加按键分别在两个容器定位，初次绑定时无需从 Context 获取显示屏。`NavigationBarTransitions.applyDarkIntensity(float)` 通过 `mView` 对应当前导航栏。veux 同形解码只作线索。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
+
+## 点击通知时以小窗打开
+
+- xaga 的 SystemUI 中，`NotificationEntry.mSbn` 为 `ExpandedNotification`。其 `getPackageName()` 返回 `mPkgName`，`isSubstituteNotification()` 比较此值与 `getOpPkg()`。旧实现将这两个小米成员作为系统基类的安装前提。现在沿用宿主取值，代发通知按实际应用过滤，普通通知按 PendingIntent 创建者过滤。
+- `MiuiStatusBarNotificationActivityStarter.startNotificationIntent(PendingIntent, Intent, NotificationEntry, ExpandableNotificationRow, boolean, boolean, boolean):void` 的末三项为动画、Activity 意图和悬浮通知状态。锁屏判断取自启动器的 Keyguard 控制器与跨锁屏标记。该方法同步调用 `MiuiMultiWindowUtils.getActivityOptions(Context, String)`，保留系统现有选项、快捷回复草稿、窗口限制和原有发送流程。菜单和下滑另走 `AppMiniWindowManager`。
+- 两份 services 均声明 `ActivityStarter.executeRequest(ActivityStarter$Request):int`。仅分享小窗需要该入口。移除通知点击与后续应用启动之间按包名匹配的广播和挂起状态。
+
+以上结论来自 [通知点击查询](../../tools/dexsql/notification_click_contract.sql) 与方法解码。xaga 的 SystemUI 和两份 services 通过目录校验。veux 的 SystemUI 缺少可信的完整输入，两份 framework 和 miui-framework 均未通过目录校验。对应解码只作线索，窗口策略与实际打开效果待设备验证。
 
 ## 浮动通知下滑与小窗资格
 
@@ -197,6 +255,9 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 | 样本 / 文件 | SHA-256 |
 | --- | --- |
 | xaga `system/system/framework/services.jar` | `66cceb59614c69f87ad8cb10ac7c357c8f27875aa75eb6118457807e075d7a7f` |
+| viva `system_ext/framework/miui-services.jar` | `e8e65b91fec49bbba6921ae4f6e81353473592ff46b143788ebcaef1dc4a60f3` |
+| viva `services.jar!classes2.dex`（单条目） | `b7888e5bb2bd398d6a27f05af49119454f4c8455c0c1083f58127ed8509d8b60` |
+| viva `MiuiSystemUI.apk!classes.dex`（单条目） | `59a77b06d5431eea5b18564370bcb7b3513828450e594b64dd2369816799265f` |
 | veux `system/system/framework/services.jar` | `4cc071acdf3bb53747b4ddbd1d1c699d6f84fd88f7588b0221c3e93cc36f3fb0` |
 | xaga `system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk` | `c0d9bf1d5b985ca84846cd9e597b2ed694289890c227d8c15100b6168d4eed98` |
 | veux `system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk`（仅 `classes.dex` 有效） | `f0b15216121a8ba92b28043313e90ee96fa640724d190748a28dea95882c0768` |

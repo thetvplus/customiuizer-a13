@@ -6,9 +6,6 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 class PrefMapTest {
 
@@ -165,75 +162,58 @@ class PrefMapTest {
     }
 
     @Test
-    fun concurrentReadAndWriteDoesNotThrow() {
-        val iterations = 1000
-        val threads = 8
-        val start = CountDownLatch(threads)
-        val done = CountDownLatch(threads)
-        val errors = AtomicInteger(0)
-
-        for (i in 0 until threads) {
-            Thread {
-                start.countDown()
-                try {
-                    start.await()
-                    for (j in 0 until iterations) {
-                        val key = "pref_key_${j % 50}"
-                        when (i % 4) {
-                            0 -> map[key] = j
-                            1 -> map.remove(key)
-                            2 -> map.getStringAsInt(key, -1)
-                            3 -> map.getBoolean(key)
-                        }
+    fun concurrentReadsSeeOnlyValuesWrittenForTheSameKeyOrTheDefault() {
+        runConcurrently(8) { worker ->
+            repeat(1_000) { round ->
+                val index = round % 50
+                val key = "pref_key_$index"
+                when (worker % 4) {
+                    0 -> map[key] = round.toString()
+                    1 -> map.remove(key)
+                    2 -> {
+                        val value = map.getStringAsInt(key, -1)
+                        assertTrue(value == -1 || value % 50 == index)
                     }
-                } catch (t: Throwable) {
-                    errors.incrementAndGet()
-                } finally {
-                    done.countDown()
+                    else -> {
+                        val value = map.getString(key, "")
+                        assertTrue(value.isEmpty() || value.toInt() % 50 == index)
+                    }
                 }
-            }.start()
+            }
         }
-
-        done.await()
-        assertEquals("concurrent access must not throw", 0, errors.get())
     }
 
     @Test
-    fun concurrentPutAllAndClearDoesNotCorrupt() {
-        val mapA = PrefMap<String, Any>()
-        val mapB = PrefMap<String, Any>()
-
-        val threads = 4
-        val iterations = 500
-        val done = CountDownLatch(threads)
-
-        for (i in 0 until threads) {
-            Thread {
-                for (j in 0 until iterations) {
-                    if (i % 2 == 0) {
-                        mapA.putAll(mapOf("pref_key_a" to j, "pref_key_b" to j + 1))
-                    } else {
-                        mapA.clear()
-                    }
+    fun concurrentPutAllAndClearPublishOnlyCompleteSnapshots() {
+        fun publish(value: Int) = map.putAll(mapOf("a" to value, "pref_key_b" to value + 1))
+        publish(0)
+        val first = map.asMap()
+        runConcurrently(4) { worker ->
+            repeat(500) { round ->
+                if (worker % 2 == 0) publish(round) else map.clear()
+                val snapshot = map.asMap()
+                if (snapshot.isNotEmpty()) {
+                    assertEquals(2, snapshot.size)
+                    assertEquals((snapshot.getValue("pref_key_a") as Int) + 1, snapshot["pref_key_b"])
                 }
-                done.countDown()
-            }.start()
+            }
         }
-
-        done.await()
-        // The map must remain a valid ConcurrentHashMap and not throw on access.
-        mapA["pref_key_a"] = 1
-        assertEquals(1, mapA.getInt("a", 0))
+        assertEquals(mapOf("pref_key_a" to 0, "pref_key_b" to 1), first)
+        publish(42)
+        assertEquals(42, map.getInt("a", 0))
     }
 
     @Test
-    fun cacheDoesNotGrowUnbounded() {
+    fun clearDiscardsParsedValuesAndAllowsFreshWrites() {
         for (i in 0 until 100) {
             map["pref_key_$i"] = "$i"
-            map.getStringAsInt("$i", 0)
+            assertEquals(i, map.getStringAsInt("$i", -1))
         }
         map.clear()
-        assertTrue(map.getStringAsInt("0", -1) == -1)
+        assertEquals(0, map.size)
+        assertEquals(-1, map.getStringAsInt("0", -1))
+        map["0"] = "77"
+        assertEquals(77, map.getStringAsInt("0", -1))
     }
 
     @Test

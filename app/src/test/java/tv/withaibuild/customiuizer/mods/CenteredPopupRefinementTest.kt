@@ -2,9 +2,8 @@ package tv.withaibuild.customiuizer.mods
 
 import android.content.Context
 import android.content.res.Configuration
-import android.content.res.FakeAssetManagerFactory
+import android.content.res.FakeResources
 import android.content.res.Resources
-import android.util.DisplayMetrics
 import com.android.systemui.statusbar.policy.HeadsUpManagerInjector
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import org.junit.After
@@ -36,7 +35,7 @@ class CenteredPopupRefinementTest {
         assertEquals(HeadsUpManagerInjector.javaClass.getDeclaredMethod(method, Context::class.java), executable)
 
         assertEquals(888, inset(64))
-        sample.display.heightPixels = 2400
+        sample.displayMetrics.heightPixels = 2400
         sample.padding = 23
         sample.popupHeight = 408
         assertEquals(1032, inset(95))
@@ -44,11 +43,11 @@ class CenteredPopupRefinementTest {
 
     @Test fun landscapeAndMissingDimensionsUseNativeInset() {
         enableAndInstall()
-        sample.config.orientation = Configuration.ORIENTATION_LANDSCAPE
+        sample.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE
         assertEquals(16, inset(16))
         assertEquals(0, sample.dimensionReads)
 
-        sample.config.orientation = Configuration.ORIENTATION_PORTRAIT
+        sample.configuration.orientation = Configuration.ORIENTATION_PORTRAIT
         sample.hasHeight = false
         assertEquals(64, inset(64))
         assertEquals(0, sample.dimensionReads)
@@ -56,7 +55,7 @@ class CenteredPopupRefinementTest {
 
     @Test fun centeredBoundsRespectNativeTopAndAvoidOversizedPopups() {
         enableAndInstall()
-        sample.display.heightPixels = 600
+        sample.displayMetrics.heightPixels = 600
         sample.popupHeight = 430
         assertEquals(160, inset(160))
         sample.popupHeight = 500
@@ -96,17 +95,17 @@ class CenteredPopupRefinementTest {
         override fun getResources() = sample
     }
 
-    private class PopupResources : Resources(FakeAssetManagerFactory.create(), DisplayMetrics(), Configuration()) {
-        val display = DisplayMetrics().apply { heightPixels = 2000 }
-        val config = Configuration().apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+    private class PopupResources : FakeResources() {
+        init {
+            displayMetrics.heightPixels = 2000
+            configuration.orientation = Configuration.ORIENTATION_PORTRAIT
+        }
+
         var padding = 16
         var popupHeight = 272
         var hasHeight = true
         var dimensionReads = 0
             private set
-
-        override fun getDisplayMetrics() = display
-        override fun getConfiguration() = config
 
         override fun getIdentifier(name: String?, defType: String?, defPackage: String?): Int = when (name) {
             "heads_up_status_bar_padding" -> 1

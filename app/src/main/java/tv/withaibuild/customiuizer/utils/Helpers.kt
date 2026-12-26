@@ -13,11 +13,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.os.IBinder
 import android.util.LruCache
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import tv.withaibuild.customiuizer.BuildConfig
 import tv.withaibuild.customiuizer.R
@@ -107,28 +105,6 @@ object Helpers {
         } catch (t: Throwable) {
             if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
             if (!silent) Toast.makeText(act, R.string.various_hiddenfeatures_not_found, Toast.LENGTH_LONG).show()
-            false
-        }
-    }
-
-    @JvmStatic
-    fun showOKDialog(context: Context?, title: Int, text: Int) {
-        if (context == null) return
-        AlertDialog.Builder(context)
-            .setTitle(title)
-            .setMessage(text)
-            .setPositiveButton(android.R.string.ok) { _, _ -> }
-            .show()
-    }
-
-    @JvmStatic
-    fun checkStorageReadable(context: Context?): Boolean {
-        if (context == null) return false
-        val state = Environment.getExternalStorageState()
-        return if (state == Environment.MEDIA_MOUNTED_READ_ONLY || state == Environment.MEDIA_MOUNTED) {
-            true
-        } else {
-            showOKDialog(context, R.string.warning, R.string.storage_unavailable)
             false
         }
     }

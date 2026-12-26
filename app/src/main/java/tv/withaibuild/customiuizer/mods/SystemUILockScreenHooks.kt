@@ -69,7 +69,7 @@ object SystemUILockScreenHooks {
         val statusBarPaddingTop = IntArray(1)
         ModuleHelper.findAndHookMethod("com.android.systemui.SystemUIApplication", lpparam.classLoader, "onCreate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.callMethod(param.getThisObject(), "getApplicationContext") as? Context ?: return
+                val mContext = XposedHelpers.callMethod(param.thisObject, "getApplicationContext") as? Context ?: return
                 val dimenResId = mContext.resources.getIdentifier("status_bar_padding_top", "dimen", lpparam.packageName)
                 statusBarPaddingTop[0] = mContext.resources.getDimensionPixelSize(dimenResId)
             }
@@ -83,7 +83,7 @@ object SystemUILockScreenHooks {
         })
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiKeyguardStatusBarView", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                XposedHelpers.callMethod(param.getThisObject(), "onDensityOrFontScaleChanged")
+                XposedHelpers.callMethod(param.thisObject, "onDensityOrFontScaleChanged")
             }
         })
     }
@@ -95,7 +95,7 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.MiuiNotificationPanelViewController", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val panel = param.getThisObject() ?: return
+                val panel = param.thisObject ?: return
                 val isDefaultLockScreenTheme = XposedHelpers.callStaticMethod(MiuiThemeUtilsClass, "isDefaultLockScreenTheme") as? Boolean ?: return
                 if (isDefaultLockScreenTheme) {
                     val mBlurRatioChangedListener = XposedHelpers.getObjectField(panel, "mBlurRatioChangedListener")
@@ -137,8 +137,8 @@ object SystemUILockScreenHooks {
             override fun before(param: BeforeHookCallback) {
                 val isDefaultLockScreenTheme = XposedHelpers.callStaticMethod(MiuiThemeUtilsClass, "isDefaultLockScreenTheme") as? Boolean ?: return
                 if (!isDefaultLockScreenTheme) return
-                val view = XposedHelpers.getObjectField(param.getThisObject(), "mThemeBackgroundView") as? View ?: return
-                val isOnShade = XposedHelpers.callMethod(param.getThisObject(), "isOnShade") as? Boolean ?: return
+                val view = XposedHelpers.getObjectField(param.thisObject, "mThemeBackgroundView") as? View ?: return
+                val isOnShade = XposedHelpers.callMethod(param.thisObject, "isOnShade") as? Boolean ?: return
                 if (isOnShade) {
                     view.visibility = View.GONE
                 } else {
@@ -153,13 +153,13 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.NotificationMediaManager", lpparam.classLoader, "updateMediaMetaData", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val isDefaultLockScreenTheme = XposedHelpers.callStaticMethod(MiuiThemeUtilsClass, "isDefaultLockScreenTheme") as? Boolean ?: return
                 if (!isDefaultLockScreenTheme) {
                     LockScreenAlbumArtController.clear(null, false)
                     return
                 }
-                val mMediaMetadata = XposedHelpers.getObjectField(param.getThisObject(), "mMediaMetadata") as? MediaMetadata
+                val mMediaMetadata = XposedHelpers.getObjectField(param.thisObject, "mMediaMetadata") as? MediaMetadata
                 var art: Bitmap? = null
                 if (mMediaMetadata != null) {
                     art = mMediaMetadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -175,7 +175,7 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.NotificationMediaManager", lpparam.classLoader, "clearCurrentMediaNotification", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val isDefaultLockScreenTheme = XposedHelpers.callStaticMethod(MiuiThemeUtilsClass, "isDefaultLockScreenTheme") as? Boolean ?: return
                 LockScreenAlbumArtController.clear(mContext, isDefaultLockScreenTheme)
             }
@@ -255,9 +255,9 @@ object SystemUILockScreenHooks {
     fun LockScreenShortcutHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.KeyguardBottomAreaView\$MiuiDefaultLeftButton", lpparam.classLoader, "getIcon", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val img = param.getResult() ?: return
+                val img = param.result ?: return
                 if (MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_left_tapaction")) {
-                    val thisObject = XposedHelpers.getSurroundingThis(param.getThisObject())
+                    val thisObject = XposedHelpers.getSurroundingThis(param.thisObject)
                     val mContext = XposedHelpers.getObjectField(thisObject, "mContext") as? Context ?: return
                     val mDarkMode = XposedHelpers.getBooleanField(thisObject, "mDarkStyle")
                     val flashlightDrawable = ModuleHelper.getModuleRes(mContext).getDrawable(
@@ -273,7 +273,7 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.KeyguardBottomAreaView\$MiuiDefaultRightButton", lpparam.classLoader, "getIcon", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val img = param.getResult() ?: return
+                val img = param.result ?: return
                 if (MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_off")) {
                     XposedHelpers.setObjectField(img, "isVisible", false)
                     return
@@ -281,7 +281,7 @@ object SystemUILockScreenHooks {
 
                 val opt = MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_image")
                 if (!opt) return
-                val thisObject = XposedHelpers.getSurroundingThis(param.getThisObject())
+                val thisObject = XposedHelpers.getSurroundingThis(param.thisObject)
                 val mContext = XposedHelpers.getObjectField(thisObject, "mContext") as? Context ?: return
                 val mDarkMode = XposedHelpers.getBooleanField(thisObject, "mDarkStyle")
                 XposedHelpers.setObjectField(img, "drawable", ModuleHelper.getModuleRes(mContext).getDrawable(
@@ -297,7 +297,7 @@ object SystemUILockScreenHooks {
                 if (!opt) return
                 val isLeft = param.getArg(0) as? Boolean ?: return
                 if (!isLeft) {
-                    val mRightAffordanceViewTips = XposedHelpers.getObjectField(param.getThisObject(), "mRightAffordanceViewTips") as? TextView
+                    val mRightAffordanceViewTips = XposedHelpers.getObjectField(param.thisObject, "mRightAffordanceViewTips") as? TextView
                     mRightAffordanceViewTips?.text = ModuleHelper.getModuleRes(mRightAffordanceViewTips.context).getString(R.string.system_lockscreenshortcuts_right_image_hint)
                 }
             }
@@ -306,13 +306,13 @@ object SystemUILockScreenHooks {
         if (MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_left_tapaction")) {
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.KeyguardBottomAreaView", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val mLeftAffordanceView = XposedHelpers.getObjectField(param.getThisObject(), "mLeftAffordanceView") as? View ?: return
+                    val mLeftAffordanceView = XposedHelpers.getObjectField(param.thisObject, "mLeftAffordanceView") as? View ?: return
                     mLeftAffordanceView.setOnLongClickListener {
                         ModuleHelper.guarded(false) {
-                            val flashlightController = XposedHelpers.getObjectField(param.getThisObject(), "mFlashlightController")
+                            val flashlightController = XposedHelpers.getObjectField(param.thisObject, "mFlashlightController")
                             val z = !(XposedHelpers.callMethod(flashlightController, "isEnabled") as? Boolean ?: false)
                             XposedHelpers.callMethod(flashlightController, "setFlashlight", z)
-                            XposedHelpers.callMethod(param.getThisObject(), "updateLeftAffordanceIcon")
+                            XposedHelpers.callMethod(param.thisObject, "updateLeftAffordanceIcon")
                             true
                         }
                     }
@@ -321,8 +321,8 @@ object SystemUILockScreenHooks {
 
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.KeyguardBottomAreaView", lpparam.classLoader, "updateLeftAffordanceIcon", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val mLeftAffordanceView = XposedHelpers.getObjectField(param.getThisObject(), "mLeftAffordanceView")
-                    val flashlightController = XposedHelpers.getObjectField(param.getThisObject(), "mFlashlightController")
+                    val mLeftAffordanceView = XposedHelpers.getObjectField(param.thisObject, "mLeftAffordanceView")
+                    val flashlightController = XposedHelpers.getObjectField(param.thisObject, "mFlashlightController")
                     val isOn = XposedHelpers.callMethod(flashlightController, "isEnabled") as? Boolean ?: false
                     XposedHelpers.callMethod(mLeftAffordanceView, "setCircleRadiusWithoutAnimation", if (isOn) 66f else 0f)
                 }
@@ -331,7 +331,7 @@ object SystemUILockScreenHooks {
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.KeyguardBottomAreaView", lpparam.classLoader, "onClick", View::class.java, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
                     val view = param.getArg(0) as? View ?: return
-                    val mLeftAffordanceView = XposedHelpers.getObjectField(param.getThisObject(), "mLeftAffordanceView") as? View ?: return
+                    val mLeftAffordanceView = XposedHelpers.getObjectField(param.thisObject, "mLeftAffordanceView") as? View ?: return
                     if (view == mLeftAffordanceView) {
                         param.returnAndSkip(null)
                     }
@@ -341,7 +341,7 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.KeyguardBottomAreaView", lpparam.classLoader, "launchCamera", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 if (GlobalActions.handleAction(mContext, "system_lockscreenshortcuts_right", true)) {
                     param.returnAndSkip(null)
                     val PanelInjector = XposedHelpers.callStaticMethod(
@@ -368,9 +368,9 @@ object SystemUILockScreenHooks {
         ModuleHelper.hookAllMethods("com.android.keyguard.MiuiKeyguardCameraView", lpparam.classLoader, "setDarkStyle", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_image")) {
-                    val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                    val mDarkMode = XposedHelpers.getBooleanField(param.getThisObject(), "mDarkStyle")
-                    XposedHelpers.callMethod(param.getThisObject(), "setPreviewImageDrawable", ModuleHelper.getModuleRes(mContext).getDrawable(
+                    val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                    val mDarkMode = XposedHelpers.getBooleanField(param.thisObject, "mDarkStyle")
+                    XposedHelpers.callMethod(param.thisObject, "setPreviewImageDrawable", ModuleHelper.getModuleRes(mContext).getDrawable(
                         if (mDarkMode) R.drawable.keyguard_bottom_miuizer_img_dark else R.drawable.keyguard_bottom_miuizer_img_light,
                         mContext.theme
                     ))
@@ -380,19 +380,19 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.findAndHookMethod("com.android.keyguard.MiuiKeyguardCameraView", lpparam.classLoader, "updatePreView", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mPreViewContainer = XposedHelpers.getObjectField(param.getThisObject(), "mPreViewContainer") as? View ?: return
+                val mPreViewContainer = XposedHelpers.getObjectField(param.thisObject, "mPreViewContainer") as? View ?: return
                 if ("active" == mPreViewContainer.tag) {
-                    XposedHelpers.setFloatField(param.getThisObject(), "mIconCircleAlpha", 0.0f)
-                    (param.getThisObject() as? View)?.invalidate()
+                    XposedHelpers.setFloatField(param.thisObject, "mIconCircleAlpha", 0.0f)
+                    (param.thisObject as? View)?.invalidate()
                 }
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.keyguard.MiuiKeyguardCameraView", lpparam.classLoader, "setPreviewImageDrawable", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                val mDarkMode = XposedHelpers.getBooleanField(param.getThisObject(), "mDarkStyle")
-                val mIconView = XposedHelpers.getObjectField(param.getThisObject(), "mIconView") as? ImageView
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                val mDarkMode = XposedHelpers.getBooleanField(param.thisObject, "mDarkStyle")
+                val mIconView = XposedHelpers.getObjectField(param.thisObject, "mIconView") as? ImageView
                 if (mIconView != null) {
                     if (MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_image")) {
                         mIconView.setImageDrawable(ModuleHelper.getModuleRes(mContext).getDrawable(
@@ -409,11 +409,11 @@ object SystemUILockScreenHooks {
                     }
                 }
 
-                val mPreView = XposedHelpers.getObjectField(param.getThisObject(), "mPreView") as? View
-                val mPreViewContainer = XposedHelpers.getObjectField(param.getThisObject(), "mPreViewContainer") as? View
-                val mBackgroundView = XposedHelpers.getObjectField(param.getThisObject(), "mBackgroundView") as? View
-                val mIconCircleStrokePaint = XposedHelpers.getObjectField(param.getThisObject(), "mIconCircleStrokePaint") as? Paint
-                val mPreViewOutlineProvider = XposedHelpers.getObjectField(param.getThisObject(), "mPreViewOutlineProvider") as? ViewOutlineProvider
+                val mPreView = XposedHelpers.getObjectField(param.thisObject, "mPreView") as? View
+                val mPreViewContainer = XposedHelpers.getObjectField(param.thisObject, "mPreViewContainer") as? View
+                val mBackgroundView = XposedHelpers.getObjectField(param.thisObject, "mBackgroundView") as? View
+                val mIconCircleStrokePaint = XposedHelpers.getObjectField(param.thisObject, "mIconCircleStrokePaint") as? Paint
+                val mPreViewOutlineProvider = XposedHelpers.getObjectField(param.thisObject, "mPreViewOutlineProvider") as? ViewOutlineProvider
                 val result = modifyCameraImage(mContext, mPreView ?: return, mDarkMode)
                 if (result) param.returnAndSkip(null)
                 if (mPreViewContainer != null) {
@@ -430,7 +430,7 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.findAndHookMethod("com.android.keyguard.MiuiKeyguardCameraView", lpparam.classLoader, "handleMoveDistanceChanged", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mIconView = XposedHelpers.getObjectField(param.getThisObject(), "mIconView") as? View
+                val mIconView = XposedHelpers.getObjectField(param.thisObject, "mIconView") as? View
                 if (MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_off")) {
                     mIconView?.visibility = View.GONE
                     param.returnAndSkip(null)
@@ -444,20 +444,20 @@ object SystemUILockScreenHooks {
             override fun after(param: AfterHookCallback) {
                 val action = MainModule.mPrefs.getInt("system_lockscreenshortcuts_right_action", 1)
                 if (action <= 1) return
-                val mAnimatorSet = XposedHelpers.getObjectField(param.getThisObject(), "mAnimatorSet") as? AnimatorSet ?: return
-                param.setResult(null)
+                val mAnimatorSet = XposedHelpers.getObjectField(param.thisObject, "mAnimatorSet") as? AnimatorSet ?: return
+                param.result = null
                 mAnimatorSet.pause()
                 mAnimatorSet.removeAllListeners()
                 mAnimatorSet.addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                        val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                         GlobalActions.handleAction(mContext, "system_lockscreenshortcuts_right", true)
-                        val mCallBack = XposedHelpers.getObjectField(param.getThisObject(), "mCallBack")
+                        val mCallBack = XposedHelpers.getObjectField(param.thisObject, "mCallBack")
                         if (mCallBack != null)
                             XposedHelpers.callMethod(mCallBack, "onCompletedAnimationEnd")
-                        XposedHelpers.setBooleanField(param.getThisObject(), "mIsPendingStartCamera", false)
-                        XposedHelpers.callMethod(param.getThisObject(), "dismiss")
-                        val mBackgroundView = XposedHelpers.getObjectField(param.getThisObject(), "mBackgroundView") as? View
+                        XposedHelpers.setBooleanField(param.thisObject, "mIsPendingStartCamera", false)
+                        XposedHelpers.callMethod(param.thisObject, "dismiss")
+                        val mBackgroundView = XposedHelpers.getObjectField(param.thisObject, "mBackgroundView") as? View
                         mBackgroundView?.alpha = 1.0f
                     }
                 })
@@ -467,19 +467,19 @@ object SystemUILockScreenHooks {
 
         ModuleHelper.findAndHookMethod("com.android.keyguard.KeyguardMoveHelper", lpparam.classLoader, "setTranslation", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mCurrentScreen = XposedHelpers.getIntField(param.getThisObject(), "mCurrentScreen")
+                val mCurrentScreen = XposedHelpers.getIntField(param.thisObject, "mCurrentScreen")
                 if (mCurrentScreen != 1) return
                 val arg = param.getArg(0) as? Float ?: return
                 if (arg < 0 && MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_off"))
-                    param.getArgs()[0] = 0.0f
+                    param.args[0] = 0.0f
                 else if (arg > 0 && MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_left_off"))
-                    param.getArgs()[0] = 0.0f
+                    param.args[0] = 0.0f
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.keyguard.KeyguardMoveHelper", lpparam.classLoader, "fling", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mCurrentScreen = XposedHelpers.getIntField(param.getThisObject(), "mCurrentScreen")
+                val mCurrentScreen = XposedHelpers.getIntField(param.thisObject, "mCurrentScreen")
                 if (mCurrentScreen != 1) return
                 val arg = param.getArg(0) as? Float ?: return
                 if (arg < 0 && MainModule.mPrefs.getBoolean("system_lockscreenshortcuts_right_off"))
@@ -495,7 +495,7 @@ object SystemUILockScreenHooks {
         ModuleHelper.findAndHookMethod(Activity::class.java, "onCreate", Bundle::class.java, object : MethodHook() {
             @Suppress("ConstantConditionIf")
             override fun after(param: AfterHookCallback) {
-                val act = param.getThisObject() as? Activity ?: return
+                val act = param.thisObject as? Activity ?: return
                 val intent = act.intent ?: return
                 val mFromSecureKeyguard = intent.getBooleanExtra("StartActivityWhenLocked", false)
                 var mStartedFromLockScreen = false
@@ -553,7 +553,7 @@ object SystemUILockScreenHooks {
         if (tileHostClass != null) {
             val hostHook = object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val host = param.getThisObject()
+                    val host = param.thisObject
                     val mContext = qTileHostContextField?.get(host) as? Context ?: return
                     val mAfterUnlockReceiver = object : BroadcastReceiver() {
                         @Suppress("UNCHECKED_CAST")
@@ -612,7 +612,7 @@ object SystemUILockScreenHooks {
         if (miuiQSFactoryClass == null) return
         ModuleHelper.findAndHookMethod(miuiQSFactoryClass, "createTileInternal", String::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val tile = param.getResult() ?: return
+                val tile = param.result ?: return
                 val tileClass = tile.javaClass.canonicalName ?: return
                 val tileName = param.getArg(0) as? String ?: return
 
@@ -629,10 +629,10 @@ object SystemUILockScreenHooks {
                 if (securedTiles.contains(tileClass)) return
 
                 val tileHook = object : MethodHook() {
-                    override fun before(param2: BeforeHookCallback) {
-                        val mCalledAfterUnlock = XposedHelpers.getAdditionalInstanceField(param2.getThisObject(), "mCalledAfterUnlock") as? Boolean
+                    override fun before(param: BeforeHookCallback) {
+                        val mCalledAfterUnlock = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mCalledAfterUnlock") as? Boolean
                         if (mCalledAfterUnlock == true) {
-                            XposedHelpers.setAdditionalInstanceField(param2.getThisObject(), "mCalledAfterUnlock", false)
+                            XposedHelpers.setAdditionalInstanceField(param.thisObject, "mCalledAfterUnlock", false)
                             return
                         }
                         val isScreenLockDisabled = if (keyguardViewMediatorClass != null) {
@@ -640,13 +640,13 @@ object SystemUILockScreenHooks {
                         } else false
                         if (isScreenLockDisabled) return
 
-                        val exactTileName = XposedHelpers.getAdditionalInstanceField(param2.getThisObject(), TILE_SPEC_KEY) as? String
+                        val exactTileName = XposedHelpers.getAdditionalInstanceField(param.thisObject, TILE_SPEC_KEY) as? String
                         if (exactTileName == null) return
 
-                        val mContext = qTileContextField?.get(param2.getThisObject()) as? Context ?: return
+                        val mContext = qTileContextField?.get(param.thisObject) as? Context ?: return
                         val kgMgr = mContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return
                         if (!kgMgr.isKeyguardLocked || !kgMgr.isKeyguardSecure) return
-                        val thisObject = param2.getThisObject()
+                        val thisObject = param.thisObject
                         Handler(mContext.mainLooper).post {
                             try {
                                 if (dependencyClass == null || dependencyGetMethod == null || centralSurfacesClass == null) return@post
@@ -672,7 +672,7 @@ object SystemUILockScreenHooks {
                                 XposedHelpers.log(t)
                             }
                         }
-                        param2.returnAndSkip(null)
+                        param.returnAndSkip(null)
                     }
                 }
                 ModuleHelper.findAndHookMethod(tile.javaClass, "handleClick", View::class.java, tileHook)

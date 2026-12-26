@@ -50,7 +50,7 @@ class NoOverscrollFailureBoundaryTest {
         val target = SpringBackLayout()
         target.mSpringBackEnable = true
 
-        FakeXposedInterface.executeAfter(constructorHook(SpringBackLayout::class.java), target)
+        constructorHook(SpringBackLayout::class.java).intercept(target)
 
         assertFalse("fallback must still write mSpringBackEnable", target.mSpringBackEnable)
     }
@@ -62,10 +62,7 @@ class NoOverscrollFailureBoundaryTest {
         assertSame(
             failure,
             thrownFatal {
-                FakeXposedInterface.executeAfter(
-                    constructorHook(SpringBackLayout::class.java),
-                    SpringBackLayout()
-                )
+                constructorHook(SpringBackLayout::class.java).intercept(SpringBackLayout())
             }
         )
     }
@@ -76,7 +73,7 @@ class NoOverscrollFailureBoundaryTest {
         val target = RemixRecyclerView()
         target.mSpringEnabled = true
 
-        FakeXposedInterface.executeAfter(constructorHook(RemixRecyclerView::class.java), target)
+        constructorHook(RemixRecyclerView::class.java).intercept(target)
 
         assertFalse("fallback must still write mSpringEnabled", target.mSpringEnabled)
     }
@@ -88,28 +85,19 @@ class NoOverscrollFailureBoundaryTest {
         assertSame(
             failure,
             thrownFatal {
-                FakeXposedInterface.executeAfter(
-                    constructorHook(RemixRecyclerView::class.java),
-                    RemixRecyclerView()
-                )
+                constructorHook(RemixRecyclerView::class.java).intercept(RemixRecyclerView())
             }
         )
     }
 
     @Test
     fun springFallbackOrdinaryFailure_failOpen() {
-        FakeXposedInterface.executeAfter(
-            constructorHook(SpringBackLayout::class.java),
-            FallbackOnlyTarget()
-        )
+        constructorHook(SpringBackLayout::class.java).intercept(FallbackOnlyTarget())
     }
 
     @Test
     fun remixFallbackOrdinaryFailure_failOpen() {
-        FakeXposedInterface.executeAfter(
-            constructorHook(RemixRecyclerView::class.java),
-            RemixFallbackOnlyTarget()
-        )
+        constructorHook(RemixRecyclerView::class.java).intercept(RemixFallbackOnlyTarget())
     }
 
     private fun constructorHook(type: Class<*>): FakeXposedInterface.RecordedHook {

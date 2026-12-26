@@ -25,16 +25,13 @@ class B2_5_6_MigrationInteropTest {
     }
 
     @Test
-    fun `PreferenceFragmentBase exposes public constants and methods`() {
+    fun `PreferenceFragmentBase exposes navigation and editor methods`() {
         val clazz = PreferenceFragmentBase::class.java
 
-        assertNotNull(clazz.getField("PICK_BACKFILE"))
-        assertNotNull(clazz.getField("SAVE_BACKFILE"))
         assertNotNull(clazz.getDeclaredMethod("confirmEdit"))
         assertNotNull(clazz.getDeclaredMethod("openSubFragment", Fragment::class.java, Bundle::class.java, Helpers.SettingsType::class.java, Helpers.ActionBarType::class.java, String::class.java, Int::class.javaPrimitiveType))
         assertNotNull(clazz.getDeclaredMethod("openSubFragment", Fragment::class.java, Bundle::class.java, Helpers.SettingsType::class.java, Helpers.ActionBarType::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
         assertNotNull(clazz.getDeclaredMethod("showXposedDialog", androidx.appcompat.app.AppCompatActivity::class.java))
-        assertNotNull(clazz.getDeclaredMethod("showBackupRestoreDialog"))
     }
 
     @Test
@@ -75,8 +72,8 @@ class B2_5_6_MigrationInteropTest {
         assertNotNull(clazz.getDeclaredMethod("onCreate", Bundle::class.java))
         assertNotNull(clazz.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java))
         assertNotNull(clazz.getDeclaredMethod("saveSharedPrefs"))
-        assertNotNull(clazz.getDeclaredMethod("openApps", String::class.java))
-        assertNotNull(clazz.getDeclaredMethod("openAppsBW", String::class.java))
+        assertNotNull(clazz.getDeclaredMethod("openAppSelector", Bundle::class.java,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
         assertNotNull(clazz.getDeclaredMethod("doOpenColorSelector", Preference::class.java))
         assertNotNull(clazz.getDeclaredMethod("openMultiAction", Preference::class.java, MultiAction.Actions::class.java))
         assertNotNull(clazz.getDeclaredMethod("selectSub"))

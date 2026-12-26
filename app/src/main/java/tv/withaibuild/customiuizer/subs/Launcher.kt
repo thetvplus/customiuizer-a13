@@ -3,19 +3,13 @@ package tv.withaibuild.customiuizer.subs
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.Preference
+import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.prefs.SeekBarPreference
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 
 class Launcher : SubFragment() {
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (sub == "pref_key_launcher_cat_gestures") {
-            activeMenus = "launcher"
-        }
-    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         super.onCreatePreferences(savedInstanceState, rootKey)
@@ -34,12 +28,16 @@ class Launcher : SubFragment() {
                     Helpers.REQUEST_PERMISSIONS_SECURITY_CENTER
                 )
             ) return@OnPreferenceClickListener false
-            openPrivacyAppEdit(this@Launcher, 0)
+            openAppSelector(Bundle().apply { putBoolean("privacy", true) })
             true
         }
 
         val onLaunchableClick = Preference.OnPreferenceClickListener { preference ->
-            openLaunchableList(preference, this@Launcher, 0)
+            val args = Bundle().apply {
+                putString("key", preference.key)
+                putBoolean("custom_titles", true)
+            }
+            openAppSelector(args, R.string.launcher_renameapps_list_title)
             true
         }
 

@@ -3,16 +3,13 @@ package tv.withaibuild.customiuizer.utils
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.res.Resources
 import android.os.LocaleList
 import android.os.Process
 import android.util.Log
 import androidx.core.os.LocaleListCompat
-import androidx.preference.Preference
 import tv.withaibuild.customiuizer.R
-import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 import java.util.Locale
 
 object AppLocaleController {
@@ -82,7 +79,7 @@ object AppLocaleController {
 
         val target = toLocaleListCompat(tag)
         val current = getCurrentApplicationLocales(context)
-        if (localeListsEqual(current, target)) {
+        if (current != null && localeListsEqual(current, target)) {
             syncAppliedMarker(prefs, tag)
             return false
         }
@@ -101,11 +98,6 @@ object AppLocaleController {
         }
         if (applied) syncAppliedMarker(prefs, tag)
         return applied
-    }
-
-    @JvmStatic
-    fun invalidateFastPath(prefs: SharedPreferences?) {
-        prefs?.edit()?.putString(APPLIED_LOCALE_PREF_KEY, RECONCILE_MARKER)?.apply()
     }
 
     /**
@@ -149,13 +141,13 @@ object AppLocaleController {
         }
     }
 
-    private fun getCurrentApplicationLocales(context: Context?): LocaleListCompat = try {
+    private fun getCurrentApplicationLocales(context: Context?): LocaleListCompat? = try {
         val provider = applicationLocaleProvider
         when {
             provider != null -> provider()
             context != null -> {
                 val manager = context.getSystemService(LocaleManager::class.java)
-                if (manager == null) LocaleListCompat.getEmptyLocaleList()
+                if (manager == null) null
                 else LocaleListCompat.wrap(manager.applicationLocales)
             }
             else -> LocaleListCompat.getEmptyLocaleList()
@@ -163,7 +155,7 @@ object AppLocaleController {
     } catch (t: Throwable) {
         if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
         Log.w(TAG, "Unable to read application locales", t)
-        LocaleListCompat.getEmptyLocaleList()
+        null
     }
 
     private fun localeListsEqual(first: LocaleListCompat, second: LocaleListCompat): Boolean =
@@ -196,13 +188,6 @@ object AppLocaleController {
         return if (locales.isEmpty) Locale.getDefault() else locales[0]
     }
 
-    /**
-     * Compatibility boundary for older callers. Framework application locales already
-     * flow into application contexts, so no Configuration override is created here.
-     */
-    @JvmStatic
-    fun getLocaleContext(base: Context, prefs: SharedPreferences?): Context = base
-
     @JvmStatic
     fun buildLocaleDisplayData(context: Context): Pair<Array<CharSequence>, Array<String>> =
         buildLocaleDisplayData(context.getString(R.string.array_system_default))
@@ -230,43 +215,6 @@ object AppLocaleController {
         if (result.isNotEmpty()) result.setCharAt(0, Character.toUpperCase(result[0]))
         if (tag == "pt-BR") result.append(" (Brasil)")
         return result.toString()
-    }
-
-    @JvmStatic
-    fun setupLocalePreference(pref: ListPreferenceEx?, prefs: SharedPreferences?) {
-        if (pref == null) return
-        pref.isPersistent = false
-        if (prefs == null) {
-            pref.isEnabled = false
-            return
-        }
-
-        val (entries, values) = buildLocaleDisplayData(pref.context)
-        pref.entries = entries
-        pref.entryValues = values
-        val current = getUserLocale(prefs)
-        pref.value = if (values.contains(current)) current else AUTO
-
-        pref.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, newValue ->
-            val tag = normalizeLocaleTag(newValue as? String)
-            if (!values.contains(tag)) return@OnPreferenceChangeListener false
-            if (tag == getUserLocale(prefs)) return@OnPreferenceChangeListener true
-            if (!setUserLocale(prefs, tag)) return@OnPreferenceChangeListener false
-            pref.value = tag
-            findActivity(pref.context)?.let { exitApplicationAfterLocaleSave(it) }
-            false
-        }
-    }
-
-    private fun findActivity(context: Context): Activity? {
-        var current: Context? = context
-        while (current is ContextWrapper) {
-            if (current is Activity) return current
-            val base = current.baseContext
-            if (base === current) return null
-            current = base
-        }
-        return current as? Activity
     }
 
     @JvmStatic

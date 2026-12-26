@@ -53,8 +53,10 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.StepCounterController
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.ArrayList
 import java.util.Locale
 import java.util.WeakHashMap
@@ -64,10 +66,7 @@ object SystemUIControlCenterHooks {
 
     private const val STATUS_BAR_CLS = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
     private var scaledTileWidthDim = -1f
-    private var blurCollapsed = 0.0f
-    private var blurExpanded = 0.0f
-    private var notifVolumeOnResId = 0
-    private var notifVolumeOffResId = 0
+    private const val VOLUME_BLUR_OWNED = "a13.volume.blur"
 
     private fun onSystemUiPluginLoaded(hostLoader: ClassLoader, install: (ClassLoader) -> Unit) {
         val factoryMethod = XposedHelpers.findMethodExactIfExists(
@@ -95,7 +94,7 @@ object SystemUIControlCenterHooks {
     fun MIUIVolumeDialogHook(lpparam: PackageReadyParam) {
         onSystemUiPluginLoaded(lpparam.classLoader) { loader ->
             if (MainModule.mPrefs.getBoolean("system_separatevolume") && MainModule.mPrefs.getBoolean("system_separatevolume_slider")) {
-                SingleNotificationSliderHook(loader)
+                ModuleHelper.guarded("notification volume") { SingleNotificationSliderHook(loader) }
             }
             if (MainModule.mPrefs.getBoolean("system_nosilentvibrate")) {
                 ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", loader, "vibrateH", HookerClassHelper.DO_NOTHING)
@@ -104,7 +103,7 @@ object SystemUIControlCenterHooks {
                 VolumeDialogAutohideDelayHook(loader)
             }
             if (MainModule.mPrefs.getInt("system_volumeblur_collapsed", 0) > 0 || MainModule.mPrefs.getInt("system_volumeblur_expanded", 0) > 0) {
-                BlurVolumeDialogBackgroundHook(loader)
+                ModuleHelper.guarded("volume blur") { BlurVolumeDialogBackgroundHook(loader) }
             }
             if (MainModule.mPrefs.getBoolean("system_volume_ios")) {
                 ModuleHelper.guarded("iOS volume") { IosVolumeStyle.install(loader) }
@@ -182,52 +181,42 @@ object SystemUIControlCenterHooks {
 
     @JvmStatic
     fun BlurVolumeDialogBackgroundHook(classLoader: ClassLoader) {
-        MainModule.getResHooks().setObjectReplacement("miui.systemui.plugin", "fraction", "miui_volume_dim_behind_collapsed", 0f)
-        MainModule.getResHooks().setObjectReplacement("miui.systemui.plugin", "fraction", "miui_volume_dim_behind_expanded", 0f)
+        val dialog = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader) ?: return
+        val windowField = XposedHelpers.findFieldIfExists(dialog, "mWindow") ?: return
+        val expandedField = XposedHelpers.findFieldIfExists(dialog, "mExpanded") ?: return
+        val showingField = XposedHelpers.findFieldIfExists(dialog, "mShowing") ?: return
+        if (!Window::class.java.isAssignableFrom(windowField.type) ||
+            expandedField.type != java.lang.Boolean.TYPE || showingField.type != java.lang.Boolean.TYPE) return
+        val update = XposedHelpers.findMethodExactIfExists(dialog, "updateDialogWindowH", java.lang.Boolean.TYPE) ?: return
+        val show = XposedHelpers.findMethodExactIfExists(dialog, "showVolumeDialogH", Integer.TYPE) ?: return
+        val blur = XposedHelpers.findMethodExactIfExists(dialog, "startBlurAnim", java.lang.Float.TYPE,
+            java.lang.Float.TYPE, Integer.TYPE) ?: return
+        if (update.returnType != Void.TYPE || show.returnType != Void.TYPE || blur.returnType != Void.TYPE) return
 
-        ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "updateDialogWindowH", Boolean::class.javaPrimitiveType, object : MethodHook() {
+        // showH can return early, or defer the real show until after reInit().
+        val hook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mExpanded = XposedHelpers.getBooleanField(param.getThisObject(), "mExpanded")
-                var blurRatio = blurCollapsed
-                val isVisible = param.getArg(0) as? Boolean ?: false
-                if (mExpanded && !isVisible) {
-                    blurRatio = blurExpanded
-                }
-                if (!mExpanded && blurCollapsed > 0.001f) {
-                    val mWindow = XposedHelpers.getObjectField(param.getThisObject(), "mWindow") as? Window
-                    mWindow?.clearFlags(8)
-                }
-                if (mExpanded) {
-                    XposedHelpers.callMethod(param.getThisObject(), "startBlurAnim", 0f, blurRatio, 0)
-                }
-            }
-        })
-        ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "showH", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (blurCollapsed > 0.001f) {
-                    val mWindow = XposedHelpers.getObjectField(param.getThisObject(), "mWindow") as? Window
-                    mWindow?.clearFlags(8)
-                    XposedHelpers.callMethod(param.getThisObject(), "startBlurAnim", 0f, blurCollapsed, 0)
+                if (param.throwable != null) return
+                val owner = param.thisObject ?: return
+                if (!showingField.getBoolean(owner)) return
+                val window = windowField.get(owner) as? Window ?: return
+                val expanded = expandedField.getBoolean(owner)
+                val showing = param.member == show
+                val key = if (expanded && (showing || param.getArg(0) != true)) "system_volumeblur_expanded" else "system_volumeblur_collapsed"
+                val percent = MainModule.mPrefs.getInt(key, 0).coerceIn(0, 100)
+                if (percent > 0) {
+                    blur.invoke(owner, 0f, percent / 100f, 0)
+                    window.setDimAmount(0f)
+                    if (!expanded) window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    XposedHelpers.setAdditionalInstanceField(window, VOLUME_BLUR_OWNED, true)
+                } else if (XposedHelpers.removeAdditionalInstanceField(window, VOLUME_BLUR_OWNED) == true) {
+                    // A window update already restored native dim and focus.
+                    if (showing) update.invoke(owner, false)
+                    if (!expanded) blur.invoke(owner, 0f, 0f, 0)
                 }
             }
-        })
-        ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "initDialog", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                blurCollapsed = MainModule.mPrefs.getInt("system_volumeblur_collapsed", 0) / 100f
-                blurExpanded = MainModule.mPrefs.getInt("system_volumeblur_expanded", 0) / 100f
-                ModuleHelper.observePreferenceChange("systemui.volumeBlur", object : ModuleHelper.PreferenceObserver {
-                    override fun onChange(key: String) {
-                        try {
-                            if (key == "system_volumeblur_collapsed") blurCollapsed = MainModule.mPrefs.getInt(key, 0) / 100f
-                            if (key == "system_volumeblur_expanded") blurExpanded = MainModule.mPrefs.getInt(key, 0) / 100f
-                        } catch (t: Throwable) {
-                            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                            XposedHelpers.log(t)
-                        }
-                    }
-                })
-            }
-        })
+        }
+        installHookGroup(listOf(update to hook, show to hook))
     }
 
     @JvmStatic
@@ -237,32 +226,47 @@ object SystemUIControlCenterHooks {
 
     @JvmStatic
     fun SingleNotificationSliderHook(classLoader: ClassLoader) {
-        val UtilCls = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.Util", classLoader)
-        var newSingleSlider = false
-        if (UtilCls != null) {
-            val hasFeature = ModuleHelper.getStaticObjectFieldSilently(UtilCls, "sIsNotificationSingle")
-            newSingleSlider = !ModuleHelper.NOT_EXIST_SYMBOL.equals(hasFeature)
-        }
-        if (newSingleSlider) {
-            XposedHelpers.setStaticBooleanField(UtilCls, "sIsNotificationSingle", true)
-            ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.Util", classLoader, "isNotificationSingle", Context::class.java, Int::class.javaPrimitiveType, HookerClassHelper.returnConstant(true))
-        } else {
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_content_width_expanded", R.dimen.miui_volume_content_width_expanded)
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_ringer_layout_width_expanded", R.dimen.miui_volume_ringer_layout_width_expanded)
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_width_expanded", R.dimen.miui_volume_column_width_expanded)
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_margin_horizontal_expanded", R.dimen.miui_volume_column_margin_horizontal_expanded)
-            notifVolumeOnResId = MainModule.getResHooks().addResource("ic_miui_volume_notification", R.drawable.ic_miui_volume_notification)
-            notifVolumeOffResId = MainModule.getResHooks().addResource("ic_miui_volume_notification_mute", R.drawable.ic_miui_volume_notification_mute)
-            ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "addColumn", object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    if (param.getArgsCount() != 4) return
-                    val streamType = param.getArg(0) as? Int ?: return
-                    if (streamType == 4) {
-                        XposedHelpers.callMethod(param.getThisObject(), "addColumn", 5, notifVolumeOnResId, notifVolumeOffResId, true, false)
-                    }
+        val int = Integer.TYPE
+        val bool = java.lang.Boolean.TYPE
+        val util = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.Util", classLoader)
+        if (util != null) {
+            val flag = XposedHelpers.findFieldIfExists(util, "sIsNotificationSingle")
+            val check = XposedHelpers.findMethodExactIfExists(util, "isNotificationSingle", Context::class.java, int)
+            if (flag != null || check != null) {
+                // The dialog checks the method, while layout and animation read the field directly.
+                if (flag == null || flag.type != bool || !Modifier.isStatic(flag.modifiers) || Modifier.isFinal(flag.modifiers) ||
+                    check == null || check.returnType != bool || !Modifier.isStatic(check.modifiers)) return
+                val installed = ModuleHelper.hookMethod(check, HookerClassHelper.returnConstant(true)) ?: return
+                try {
+                    flag.setBoolean(null, true)
+                } catch (failure: IllegalAccessException) {
+                    installed.unhook()
+                    throw failure
                 }
-            })
+                return
+            }
         }
+
+        val dialog = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader) ?: return
+        val add = XposedHelpers.findMethodExactIfExists(dialog, "addColumn", int, int, int, bool) ?: return
+        val insert = XposedHelpers.findMethodExactIfExists(dialog, "addColumn", int, int, int, bool, bool) ?: return
+        if (add.returnType != Void.TYPE || insert.returnType != Void.TYPE) return
+
+        val res = MainModule.getResHooks()
+        val on = res.addResource("ic_miui_volume_notification", R.drawable.ic_miui_volume_notification)
+        val off = res.addResource("ic_miui_volume_notification_mute", R.drawable.ic_miui_volume_notification_mute)
+        if (on == 0 || off == 0) return
+        ModuleHelper.hookMethod(add, object : MethodHook() {
+            override fun before(param: BeforeHookCallback) {
+                if (param.getArg(0) == AudioManager.STREAM_ALARM) {
+                    insert.invoke(param.thisObject, AudioManager.STREAM_NOTIFICATION, on, off, true, false)
+                }
+            }
+        }) ?: return
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_content_width_expanded", R.dimen.miui_volume_content_width_expanded)
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_ringer_layout_width_expanded", R.dimen.miui_volume_ringer_layout_width_expanded)
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_width_expanded", R.dimen.miui_volume_column_width_expanded)
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_margin_horizontal_expanded", R.dimen.miui_volume_column_margin_horizontal_expanded)
     }
 
     @JvmStatic
@@ -278,7 +282,7 @@ object SystemUIControlCenterHooks {
             override fun after(param: AfterHookCallback) {
                 if (!isHooked) {
                     isHooked = true
-                    val mContext = XposedHelpers.callMethod(param.getThisObject(), "getApplicationContext") as? Context ?: return
+                    val mContext = XposedHelpers.callMethod(param.thisObject, "getApplicationContext") as? Context ?: return
                     val res = mContext.resources
                     val density = res.displayMetrics.density
                     val tileWidthResId = res.getIdentifier("qs_control_center_tile_width", "dimen", "com.android.systemui")
@@ -299,19 +303,19 @@ object SystemUIControlCenterHooks {
         onSystemUiPluginLoaded(lpparam.classLoader) { loader ->
             if (cols > 4) {
                 ModuleHelper.findAndHookConstructor("miui.systemui.controlcenter.qs.QSPager", loader, Context::class.java, AttributeSet::class.java, object : MethodHook() {
-                    override fun after(param2: AfterHookCallback) {
-                        XposedHelpers.setObjectField(param2.getThisObject(), "columns", cols)
+                    override fun after(param: AfterHookCallback) {
+                        XposedHelpers.setObjectField(param.thisObject, "columns", cols)
                     }
                 })
                 if (!MainModule.mPrefs.getBoolean("system_qsnolabels")) {
                     ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.StandardTileView", loader, "createLabel", Boolean::class.javaPrimitiveType, object : MethodHook() {
-                        override fun after(param2: AfterHookCallback) {
-                            val label = XposedHelpers.getObjectField(param2.getThisObject(), "label") as? TextView ?: return
+                        override fun after(param: AfterHookCallback) {
+                            val label = XposedHelpers.getObjectField(param.thisObject, "label") as? TextView ?: return
                             label.maxLines = 1
                             label.setSingleLine(true)
                             label.ellipsize = TextUtils.TruncateAt.MARQUEE
                             label.marqueeRepeatLimit = 0
-                            val labelContainer = XposedHelpers.getObjectField(param2.getThisObject(), "labelContainer") as? View
+                            val labelContainer = XposedHelpers.getObjectField(param.thisObject, "labelContainer") as? View
                             labelContainer?.setPadding(4, 0, 4, 0)
                         }
                     })
@@ -320,20 +324,20 @@ object SystemUIControlCenterHooks {
             if (rows != 4) {
                 ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.qs.QSPager", loader, "distributeTiles", object : MethodHook() {
                     @Suppress("UNCHECKED_CAST")
-                    override fun after(param2: AfterHookCallback) {
-                        val collapse = XposedHelpers.getObjectField(param2.getThisObject(), "collapse") as? Boolean ?: return
+                    override fun after(param: AfterHookCallback) {
+                        val collapse = XposedHelpers.getObjectField(param.thisObject, "collapse") as? Boolean ?: return
                         if (collapse) {
-                            val pages = XposedHelpers.getObjectField(param2.getThisObject(), "pages") as? ArrayList<Any> ?: return
+                            val pages = XposedHelpers.getObjectField(param.thisObject, "pages") as? ArrayList<Any> ?: return
                             for (tileLayoutImpl in pages) {
                                 XposedHelpers.callMethod(tileLayoutImpl, "removeTiles")
                             }
                             val pageTiles = ArrayList<Any>()
                             var currentRow = 2
-                            val records = XposedHelpers.getObjectField(param2.getThisObject(), "records") as? ArrayList<*> ?: return
+                            val records = XposedHelpers.getObjectField(param.thisObject, "records") as? ArrayList<*> ?: return
                             val it2 = records.iterator()
                             var i3 = 0
                             var pageNow = 0
-                            val bigHeader = XposedHelpers.getObjectField(param2.getThisObject(), "header")
+                            val bigHeader = XposedHelpers.getObjectField(param.thisObject, "header")
                             while (it2.hasNext()) {
                                 val tileRecord = it2.next() ?: continue
                                 pageTiles.add(tileRecord)
@@ -345,9 +349,9 @@ object SystemUIControlCenterHooks {
                                 if (currentRow >= rows || !it2.hasNext()) {
                                     XposedHelpers.callMethod(pages[pageNow], "setTiles", pageTiles, if (pageNow == 0) bigHeader else null)
                                     pageTiles.clear()
-                                    val totalRows = XposedHelpers.getObjectField(param2.getThisObject(), "rows") as? Int ?: 0
+                                    val totalRows = XposedHelpers.getObjectField(param.thisObject, "rows") as? Int ?: 0
                                     if (currentRow > totalRows) {
-                                        XposedHelpers.setObjectField(param2.getThisObject(), "rows", currentRow)
+                                        XposedHelpers.setObjectField(param.thisObject, "rows", currentRow)
                                     }
                                     if (it2.hasNext()) {
                                         pageNow++
@@ -361,12 +365,12 @@ object SystemUIControlCenterHooks {
                                 val isEmpty = XposedHelpers.callMethod(next2, "isEmpty") as? Boolean ?: false
                                 if (isEmpty) it3.remove()
                             }
-                            val pageIndicator = XposedHelpers.getObjectField(param2.getThisObject(), "pageIndicator")
+                            val pageIndicator = XposedHelpers.getObjectField(param.thisObject, "pageIndicator")
                             if (pageIndicator != null) {
                                 XposedHelpers.callMethod(pageIndicator, "setNumPages", pages.size)
                             }
-                            val adapter = XposedHelpers.getObjectField(param2.getThisObject(), "adapter")
-                            XposedHelpers.callMethod(param2.getThisObject(), "setAdapter", adapter)
+                            val adapter = XposedHelpers.getObjectField(param.thisObject, "adapter")
+                            XposedHelpers.callMethod(param.thisObject, "setAdapter", adapter)
                         }
                     }
                 })
@@ -415,16 +419,16 @@ object SystemUIControlCenterHooks {
     fun QSGridLabelsHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.systemui.qs.MiuiTileLayout", lpparam.classLoader, "addTile", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val viewGroup = param.getThisObject() as? ViewGroup ?: return
-                updateLabelsVisibility(param.getArg(0), XposedHelpers.getIntField(param.getThisObject(), "mRows"), viewGroup.resources.configuration.orientation)
+                val viewGroup = param.thisObject as? ViewGroup ?: return
+                updateLabelsVisibility(param.getArg(0), XposedHelpers.getIntField(param.thisObject, "mRows"), viewGroup.resources.configuration.orientation)
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.qs.MiuiPagedTileLayout", lpparam.classLoader, "addTile", object : MethodHook() {
             @Suppress("UNCHECKED_CAST")
             override fun before(param: BeforeHookCallback) {
-                val viewGroup = param.getThisObject() as? ViewGroup ?: return
-                val mPages = XposedHelpers.getObjectField(param.getThisObject(), "mPages") as? ArrayList<Any> ?: return
+                val viewGroup = param.thisObject as? ViewGroup ?: return
+                val mPages = XposedHelpers.getObjectField(param.thisObject, "mPages") as? ArrayList<Any> ?: return
                 var mRows = 0
                 if (mPages.size > 0) mRows = XposedHelpers.getIntField(mPages[0], "mRows")
                 updateLabelsVisibility(param.getArg(0), mRows, viewGroup.resources.configuration.orientation)
@@ -435,7 +439,7 @@ object SystemUIControlCenterHooks {
         if (rows == 4) {
             ModuleHelper.findAndHookMethod("com.android.systemui.qs.tileimpl.MiuiQSTileView", lpparam.classLoader, "createLabel", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val mLabelContainer = XposedHelpers.getObjectField(param.getThisObject(), "mLabelContainer") as? ViewGroup ?: return
+                    val mLabelContainer = XposedHelpers.getObjectField(param.thisObject, "mLabelContainer") as? ViewGroup ?: return
                     mLabelContainer.setPadding(
                         mLabelContainer.paddingLeft,
                         Math.round(mLabelContainer.resources.displayMetrics.density * 2),
@@ -473,7 +477,7 @@ object SystemUIControlCenterHooks {
         ModuleHelper.hookAllMethods(QSController, "init", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 if (param.getArgsCount() != 1) return
-                val mLabelContainer = XposedHelpers.getObjectField(param.getThisObject(), "labelContainer") as? View ?: return
+                val mLabelContainer = XposedHelpers.getObjectField(param.thisObject, "labelContainer") as? View ?: return
                 mLabelContainer.visibility = View.GONE
             }
         })
@@ -483,7 +487,7 @@ object SystemUIControlCenterHooks {
     fun VolumeTimerValuesRes(pluginLoader: ClassLoader) {
         ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeTimerDrawableHelper", pluginLoader, "initTimerString", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
                 val mTimeSegmentTitle = Array<String>(11) { "" }
                 val timerOffId = mContext.resources.getIdentifier("timer_off", "string", "miui.systemui.plugin")
                 val minuteId = mContext.resources.getIdentifier("timer_30_minutes", "string", "miui.systemui.plugin")
@@ -499,15 +503,15 @@ object SystemUIControlCenterHooks {
                 mTimeSegmentTitle[8] = mContext.resources.getString(hourId, 8)
                 mTimeSegmentTitle[9] = mContext.resources.getString(hourId, 10)
                 mTimeSegmentTitle[10] = mContext.resources.getString(hourId, 12)
-                XposedHelpers.setObjectField(param.getThisObject(), "mTimeSegmentTitle", mTimeSegmentTitle)
+                XposedHelpers.setObjectField(param.thisObject, "mTimeSegmentTitle", mTimeSegmentTitle)
             }
         })
         ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.TimerItem", pluginLoader, "getTimePos", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val timer = XposedHelpers.getObjectField(param.getThisObject(), "mTimerTime")
+                val timer = XposedHelpers.getObjectField(param.thisObject, "mTimerTime")
                 val halfTimerWidth = (XposedHelpers.callMethod(timer, "getWidth") as? Int ?: 0) / 2.0f
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                val mTimerSeekbarWidth = ModuleHelper.getObjectFieldSilently(param.getThisObject(), "mTimerSeekbarWidth")
+                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                val mTimerSeekbarWidth = ModuleHelper.getObjectFieldSilently(param.thisObject, "mTimerSeekbarWidth")
                 val seekbarWidthResId = if (ModuleHelper.NOT_EXIST_SYMBOL.equals(mTimerSeekbarWidth)) {
                     mContext.resources.getIdentifier("miui_volume_timer_seelbar_width", "dimen", "miui.systemui.plugin")
                 } else {
@@ -516,7 +520,7 @@ object SystemUIControlCenterHooks {
                 val mTimerSeekbarMarginLeft = mContext.resources.getIdentifier("miui_volume_timer_seekbar_margin_left", "dimen", "miui.systemui.plugin")
                 val seekWidth = mContext.resources.getDimension(seekbarWidthResId)
                 val marginLeft = mContext.resources.getDimensionPixelSize(mTimerSeekbarMarginLeft)
-                val seg = XposedHelpers.getObjectField(param.getThisObject(), "mDeterminedSegment") as? Int ?: 0
+                val seg = XposedHelpers.getObjectField(param.thisObject, "mDeterminedSegment") as? Int ?: 0
                 param.returnAndSkip(seekWidth / 10 * seg + marginLeft - halfTimerWidth)
             }
         })
@@ -524,13 +528,13 @@ object SystemUIControlCenterHooks {
         val segHook = object : MethodHook() {
             var prevSeg = 0
             override fun before(param: BeforeHookCallback) {
-                prevSeg = XposedHelpers.getIntField(param.getThisObject(), "mCurrentSegment")
-                if (prevSeg < 3 || (prevSeg == 3 && XposedHelpers.getIntField(param.getThisObject(), "mDeterminedSegment") == 3)) {
-                    XposedHelpers.setIntField(param.getThisObject(), "mCurrentSegment", 0)
+                prevSeg = XposedHelpers.getIntField(param.thisObject, "mCurrentSegment")
+                if (prevSeg < 3 || (prevSeg == 3 && XposedHelpers.getIntField(param.thisObject, "mDeterminedSegment") == 3)) {
+                    XposedHelpers.setIntField(param.thisObject, "mCurrentSegment", 0)
                 }
             }
             override fun after(param: AfterHookCallback) {
-                XposedHelpers.setIntField(param.getThisObject(), "mCurrentSegment", prevSeg)
+                XposedHelpers.setIntField(param.thisObject, "mCurrentSegment", prevSeg)
             }
         }
 
@@ -541,12 +545,12 @@ object SystemUIControlCenterHooks {
     fun CCTileCornerHook(pluginLoader: ClassLoader) {
         ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.ExpandableIconView", pluginLoader, "setCornerRadius", Float::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = XposedHelpers.callMethod(param.getThisObject(), "getPluginContext") as? Context ?: return
+                val mContext = XposedHelpers.callMethod(param.thisObject, "getPluginContext") as? Context ?: return
                 var radius = 18f
                 if (scaledTileWidthDim > 0) {
                     radius *= scaledTileWidthDim / 65
                 }
-                param.getArgs()[0] = mContext.resources.displayMetrics.density * radius
+                param.args[0] = mContext.resources.displayMetrics.density * radius
             }
         })
 
@@ -558,12 +562,12 @@ object SystemUIControlCenterHooks {
                 val tintColor = mContext.resources.getColor(enabledTileColorResId, null)
                 val modRes = ModuleHelper.getModuleRes(mContext)
                 val imgHook = object : MethodHook() {
-                    override fun before(param2: BeforeHookCallback) {
-                        val resId = param2.getArg(0) as? Int ?: return
+                    override fun before(param: BeforeHookCallback) {
+                        val resId = param.getArg(0) as? Int ?: return
                         if (resId == enabledTileBackgroundResId && resId != 0) {
                             val enableTile = modRes.getDrawable(R.drawable.ic_qs_tile_bg_enabled, null)
                             enableTile?.setTint(tintColor)
-                            param2.returnAndSkip(enableTile)
+                            param.returnAndSkip(enableTile)
                         }
                     }
                 }
@@ -620,7 +624,7 @@ object SystemUIControlCenterHooks {
         override fun before(param: BeforeHookCallback) {
             if (center && param.getArg(1) == true) return
             val event = param.getArg(0) as? MotionEvent ?: return
-            val owner = param.getThisObject() ?: return
+            val owner = param.thisObject ?: return
             val phase = event.actionMasked
             if (phase == MotionEvent.ACTION_CANCEL) return finish(false)
             if (phase == MotionEvent.ACTION_DOWN) {
@@ -800,23 +804,23 @@ object SystemUIControlCenterHooks {
         val percentage = Percentage()
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "showMirror", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mStatusBarWindow = XposedHelpers.getObjectField(param.getThisObject(), "mStatusBarWindow") as? ViewGroup ?: run {
+                val mStatusBarWindow = XposedHelpers.getObjectField(param.thisObject, "mStatusBarWindow") as? ViewGroup ?: run {
                     XposedHelpers.log("BrightnessPctHook", "mStatusBarWindow is null")
                     return
                 }
-                percentage.attach(mStatusBarWindow, param.getThisObject())
+                percentage.attach(mStatusBarWindow, param.thisObject)
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "hideMirror", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                percentage.remove(param.getThisObject())
+                percentage.remove(param.thisObject)
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStart", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mMirror = XposedHelpers.getObjectField(param.getThisObject(), "mControl")
+                val mMirror = XposedHelpers.getObjectField(param.thisObject, "mControl")
                 val controlCenterWindowViewController = XposedHelpers.getObjectField(mMirror, "controlCenterWindowViewController")
                 var resolvedController = controlCenterWindowViewController
                 if (resolvedController?.javaClass?.simpleName != "ControlCenterWindowViewController") {
@@ -826,13 +830,13 @@ object SystemUIControlCenterHooks {
                     XposedHelpers.log("BrightnessPctHook", "mControlPanelContentView is null")
                     return
                 }
-                percentage.attach(windowView, param.getThisObject())
+                percentage.attach(windowView, param.thisObject)
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStop", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                percentage.remove(param.getThisObject())
+                percentage.remove(param.thisObject)
             }
         })
 
@@ -840,7 +844,7 @@ object SystemUIControlCenterHooks {
             private var maximum = 0
 
             override fun after(param: AfterHookCallback) {
-                if (param.getThrowable() != null || !percentage.visible) return
+                if (param.throwable != null || !percentage.visible) return
                 val current = param.getArg(3) as? Int ?: return
                 // Reading static state during package binding initializes SystemUI before its Application.
                 if (maximum <= 0) maximum = gamma.getInt(null)
@@ -855,23 +859,23 @@ object SystemUIControlCenterHooks {
         val MiuiVolumeDialogImpl = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", pluginLoader) ?: return
         ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "showVolumeDialogH", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mDialogView = XposedHelpers.getObjectField(param.getThisObject(), "mDialogView") as? View ?: return
+                val mDialogView = XposedHelpers.getObjectField(param.thisObject, "mDialogView") as? View ?: return
                 val windowView = mDialogView.parent as? FrameLayout ?: return
-                percentage.attach(windowView, param.getThisObject())
+                percentage.attach(windowView, param.thisObject)
             }
         })
 
         ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "dismissH", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                percentage.remove(param.getThisObject())
+                percentage.remove(param.thisObject)
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl\$VolumeSeekBarChangeListener", pluginLoader, "onProgressChanged", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.getThrowable() != null || !percentage.visible) return
+                if (param.throwable != null || !percentage.visible) return
                 val argLevel = param.getArg(1) as? Int ?: return
-                val mColumn = XposedHelpers.getObjectField(param.getThisObject(), "mColumn")
+                val mColumn = XposedHelpers.getObjectField(param.thisObject, "mColumn")
                 val ss = XposedHelpers.getObjectField(mColumn, "ss")
                 if (ss == null) return
                 if (XposedHelpers.getIntField(mColumn, "stream") == 10) return
@@ -906,17 +910,17 @@ object SystemUIControlCenterHooks {
     fun HideCCDateView(pluginLoader: ClassLoader) {
         val hideDateView = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val dateView = XposedHelpers.getObjectField(param.getThisObject(), "dateView") as? TextView ?: return
+                val dateView = XposedHelpers.getObjectField(param.thisObject, "dateView") as? TextView ?: return
                 XposedHelpers.setObjectField(dateView, "mVisibility", 8)
                 dateView.visibility = View.GONE
             }
         }
         val fixClockView = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val clockView = XposedHelpers.getObjectField(param.getThisObject(), "clockView") as? TextView ?: return
+                val clockView = XposedHelpers.getObjectField(param.thisObject, "clockView") as? TextView ?: return
                 val ConstraintSetClass = pluginLoader.loadClass("androidx.constraintlayout.widget.ConstraintSet")
                 val constraintSet = XposedHelpers.newInstance(ConstraintSetClass)
-                val headerView = XposedHelpers.getObjectField(param.getThisObject(), "view")
+                val headerView = XposedHelpers.getObjectField(param.thisObject, "view")
                 XposedHelpers.callMethod(constraintSet, "clone", headerView)
                 val clockId = clockView.id
                 XposedHelpers.callMethod(constraintSet, "clear", clockId, 7)
@@ -931,7 +935,7 @@ object SystemUIControlCenterHooks {
     fun hideCCSettingsTilesEdit(pluginLoader: ClassLoader) {
         val hideIcons = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val headerView = XposedHelpers.callMethod(param.getThisObject(), "getView") as? ViewGroup ?: return
+                val headerView = XposedHelpers.callMethod(param.thisObject, "getView") as? ViewGroup ?: return
                 var iconId = headerView.resources.getIdentifier("settings_shortcut", "id", "miui.systemui.plugin")
                 var iconView = headerView.findViewById<ImageView>(iconId)
                 iconView?.visibility = View.GONE
@@ -945,20 +949,20 @@ object SystemUIControlCenterHooks {
         if (MainModule.mPrefs.getBoolean("system_cc_custom_clock_action")) {
             ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.windowview.MainPanelHeaderController", pluginLoader, "addClockViews", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val clockView = XposedHelpers.getObjectField(param.getThisObject(), "clockView") as? TextView ?: return
+                    val clockView = XposedHelpers.getObjectField(param.thisObject, "clockView") as? TextView ?: return
                     clockView.setOnClickListener {
                         ModuleHelper.guarded {
-                            val activityStarter = XposedHelpers.getObjectField(param.getThisObject(), "activityStarter")
+                            val activityStarter = XposedHelpers.getObjectField(param.thisObject, "activityStarter")
                             val addFlags = Intent("android.settings.SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             XposedHelpers.callMethod(activityStarter, "postStartActivityDismissingKeyguard", addFlags, 350)
                         }
                     }
                     clockView.setOnLongClickListener {
                         ModuleHelper.guarded(false) {
-                            val lazyQsCustomizer = XposedHelpers.getObjectField(param.getThisObject(), "qsCustomizer")
+                            val lazyQsCustomizer = XposedHelpers.getObjectField(param.thisObject, "qsCustomizer")
                             val qsCustomizer = XposedHelpers.callMethod(lazyQsCustomizer, "get")
                             XposedHelpers.callMethod(qsCustomizer, "show")
-                            val hapticFeedback = XposedHelpers.getObjectField(param.getThisObject(), "hapticFeedback")
+                            val hapticFeedback = XposedHelpers.getObjectField(param.thisObject, "hapticFeedback")
                             XposedHelpers.callMethod(hapticFeedback, "postLongClick")
                             true
                         }
@@ -975,7 +979,7 @@ object SystemUIControlCenterHooks {
         if (ccClockFontSize > defaultClockSize) {
             ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.windowview.MainPanelHeaderController", pluginLoader, "updateClocksAppearance", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val clock = XposedHelpers.getObjectField(param.getThisObject(), "clockView") as? TextView ?: return
+                    val clock = XposedHelpers.getObjectField(param.thisObject, "clockView") as? TextView ?: return
                     clock.setTextSize(TypedValue.COMPLEX_UNIT_DIP, ccClockFontSize.toFloat())
                     clock.setLineSpacing(0f, 1f)
                 }
@@ -991,10 +995,10 @@ object SystemUIControlCenterHooks {
             ).toInt()
             val verticalOffsetHook = object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val clock = XposedHelpers.getObjectField(param.getThisObject(), "clockView") as? TextView ?: return
+                    val clock = XposedHelpers.getObjectField(param.thisObject, "clockView") as? TextView ?: return
                     val ConstraintSetClass = pluginLoader.loadClass("androidx.constraintlayout.widget.ConstraintSet")
                     val constraintSet = XposedHelpers.newInstance(ConstraintSetClass)
-                    val headerView = XposedHelpers.getObjectField(param.getThisObject(), "view")
+                    val headerView = XposedHelpers.getObjectField(param.thisObject, "view")
                     XposedHelpers.callMethod(constraintSet, "clone", headerView)
                     val clockId = clock.id
                     XposedHelpers.callMethod(constraintSet, "setMargin", clockId, 4, -topMargin)
@@ -1009,7 +1013,7 @@ object SystemUIControlCenterHooks {
     fun HideSafeVolumeDlgHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.volume.VolumeDialogControllerImpl", lpparam.classLoader, "onShowSafetyWarningW", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mAudio = XposedHelpers.getObjectField(param.getThisObject(), "mAudio")
+                val mAudio = XposedHelpers.getObjectField(param.thisObject, "mAudio")
                 XposedHelpers.callMethod(mAudio, "disableSafeMediaVolume")
                 param.returnAndSkip(null)
             }
@@ -1020,10 +1024,10 @@ object SystemUIControlCenterHooks {
     fun SwitchCCAndNotificationHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "handleEvent", MotionEvent::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val useCC = XposedHelpers.callMethod(XposedHelpers.getObjectField(param.getThisObject(), "mPanelController"), "isExpandable") as? Boolean ?: false
+                val useCC = XposedHelpers.callMethod(XposedHelpers.getObjectField(param.thisObject, "mPanelController"), "isExpandable") as? Boolean ?: false
                 if (useCC) {
-                    val bar = param.getThisObject() as? FrameLayout ?: return
-                    val mControlPanelWindowManager = XposedHelpers.getObjectField(param.getThisObject(), "mControlPanelWindowManager")
+                    val bar = param.thisObject as? FrameLayout ?: return
+                    val mControlPanelWindowManager = XposedHelpers.getObjectField(param.thisObject, "mControlPanelWindowManager")
                     val dispatchToControlPanel = XposedHelpers.callMethod(mControlPanelWindowManager, "dispatchToControlPanel", param.getArg(0), bar.width) as? Boolean ?: false
                     XposedHelpers.callMethod(mControlPanelWindowManager, "setTransToControlPanel", dispatchToControlPanel)
                     param.returnAndSkip(dispatchToControlPanel)
@@ -1034,19 +1038,19 @@ object SystemUIControlCenterHooks {
         })
         ModuleHelper.findAndHookMethod("com.android.systemui.controlcenter.phone.ControlPanelWindowManager", lpparam.classLoader, "dispatchToControlPanel", MotionEvent::class.java, Float::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val added = XposedHelpers.getBooleanField(param.getThisObject(), "added")
+                val added = XposedHelpers.getBooleanField(param.thisObject, "added")
                 if (added) {
-                    val useCC = XposedHelpers.getBooleanField(XposedHelpers.getObjectField(param.getThisObject(), "mControlCenterController"), "useControlCenter")
+                    val useCC = XposedHelpers.getBooleanField(XposedHelpers.getObjectField(param.thisObject, "mControlCenterController"), "useControlCenter")
                     if (useCC) {
                         val motionEvent = param.getArg(0) as? MotionEvent ?: return
                         if (motionEvent.actionMasked == 0) {
-                            XposedHelpers.setObjectField(param.getThisObject(), "mDownX", motionEvent.rawX)
+                            XposedHelpers.setObjectField(param.thisObject, "mDownX", motionEvent.rawX)
                         }
-                        val controlCenterWindowView = XposedHelpers.getObjectField(param.getThisObject(), "mControlPanel")
+                        val controlCenterWindowView = XposedHelpers.getObjectField(param.thisObject, "mControlPanel")
                         if (controlCenterWindowView == null) {
                             param.returnAndSkip(false)
                         } else {
-                            val mDownX = XposedHelpers.getFloatField(param.getThisObject(), "mDownX")
+                            val mDownX = XposedHelpers.getFloatField(param.thisObject, "mDownX")
                             val width = param.getArg(1) as? Float ?: 0f
                             if (mDownX < width / 2.0f) {
                                 param.returnAndSkip(XposedHelpers.callMethod(controlCenterWindowView, "handleMotionEvent", motionEvent, true))
@@ -1066,13 +1070,13 @@ object SystemUIControlCenterHooks {
     fun ShowCCStepCountHook(lpparam: PackageReadyParam) {
         val updateStyleHook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val headView = param.getThisObject() as? View ?: return
+                val headView = param.thisObject as? View ?: return
                 val (carrierId, tag) = if (headView.javaClass.simpleName.contains("ControlCenterStatusBar")) {
                     "carrierText" to "StepInControlCenter"
                 } else {
                     "mCarrierText" to "StepInNotification"
                 }
-                val mCarrierText = XposedHelpers.getObjectField(param.getThisObject(), carrierId) as? TextView ?: return
+                val mCarrierText = XposedHelpers.getObjectField(param.thisObject, carrierId) as? TextView ?: return
                 val mSystemIconContainer = mCarrierText.parent as? LinearLayout ?: return
                 var stepView = mSystemIconContainer.findViewWithTag(tag) as? TextView
                 if (stepView == null) {
@@ -1116,7 +1120,7 @@ object SystemUIControlCenterHooks {
         })
         ModuleHelper.hookAllMethods("miui.systemui.controlcenter.dagger.ControlCenterViewModule", pluginLoader, "createBigTileGroup", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mView = param.getResult() as? ViewGroup ?: return
+                val mView = param.result as? ViewGroup ?: return
                 val li = XposedHelpers.callMethod(param.getArg(0), "injectable", param.getArg(1)) as? LayoutInflater ?: return
                 val btTileView = li.inflate(tileResIds[0], null)
                 mView.addView(btTileView, 2)
@@ -1128,22 +1132,22 @@ object SystemUIControlCenterHooks {
             private var inited = false
 
             override fun after(param: AfterHookCallback) {
-                val mView = XposedHelpers.callMethod(param.getThisObject(), "getView") as? ViewGroup ?: return
-                val bigTileB = XposedHelpers.getObjectField(param.getThisObject(), "bigTileB") as? View ?: return
+                val mView = XposedHelpers.callMethod(param.thisObject, "getView") as? ViewGroup ?: return
+                val bigTileB = XposedHelpers.getObjectField(param.thisObject, "bigTileB") as? View ?: return
                 if (!inited) {
                     inited = true
-                    val factory = XposedHelpers.getObjectField(param.getThisObject(), "tileViewFactory")
+                    val factory = XposedHelpers.getObjectField(param.thisObject, "tileViewFactory")
                     val btTileView = mView.findViewWithTag("big_tile_bt") as? View ?: return
                     val btTileId = ResourceHooks.getFakeResId("bt_big_tile")
                     btTileView.id = btTileId
                     val btController = XposedHelpers.callMethod(factory, "create", btTileView, "bt")
-                    XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "btTileView", btTileView)
-                    XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "btController", btController)
+                    XposedHelpers.setAdditionalInstanceField(param.thisObject, "btTileView", btTileView)
+                    XposedHelpers.setAdditionalInstanceField(param.thisObject, "btController", btController)
 
                     val ConstraintSetClass = pluginLoader.loadClass("androidx.constraintlayout.widget.ConstraintSet")
                     val constraintSet = XposedHelpers.newInstance(ConstraintSetClass)
                     XposedHelpers.callMethod(constraintSet, "clone", mView)
-                    val bigTileA = XposedHelpers.getObjectField(param.getThisObject(), "bigTileA") as? View ?: return
+                    val bigTileA = XposedHelpers.getObjectField(param.thisObject, "bigTileA") as? View ?: return
                     if (styleId == 2) {
                         XposedHelpers.callMethod(constraintSet, "connect", bigTileB.id, 7, btTileId, 6)
                         XposedHelpers.callMethod(constraintSet, "connect", btTileId, 6, bigTileB.id, 7)
@@ -1181,7 +1185,7 @@ object SystemUIControlCenterHooks {
         ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.BigTileGroupController", pluginLoader, "updateResources", updateStyleHook)
         ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.BigTileGroupController", pluginLoader, "setListening", Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val btController = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "btController")
+                val btController = XposedHelpers.getAdditionalInstanceField(param.thisObject, "btController")
                 if (btController != null) {
                     XposedHelpers.callMethod(btController, "setListening", param.getArg(0))
                 }
@@ -1191,18 +1195,18 @@ object SystemUIControlCenterHooks {
             @Suppress("UNCHECKED_CAST")
             override fun after(param: AfterHookCallback) {
                 val row = param.getArg(0) as? Int ?: return
-                val btTileView = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "btTileView")
+                val btTileView = XposedHelpers.getAdditionalInstanceField(param.thisObject, "btTileView")
                 if (row == 1 && btTileView != null) {
-                    (param.getResult() as? ArrayList<Any>)?.add(btTileView)
+                    (param.result as? ArrayList<Any>)?.add(btTileView)
                 }
             }
         })
         ModuleHelper.findAndHookMethod("miui.systemui.controlcenter.qs.tileview.BigTileGroupController", pluginLoader, "getChildControllers", object : MethodHook() {
             @Suppress("UNCHECKED_CAST")
             override fun after(param: AfterHookCallback) {
-                val btController = XposedHelpers.getAdditionalInstanceField(param.getThisObject(), "btController")
+                val btController = XposedHelpers.getAdditionalInstanceField(param.thisObject, "btController")
                 if (btController != null) {
-                    (param.getResult() as? ArrayList<Any>)?.add(btController)
+                    (param.result as? ArrayList<Any>)?.add(btController)
                 }
             }
         })

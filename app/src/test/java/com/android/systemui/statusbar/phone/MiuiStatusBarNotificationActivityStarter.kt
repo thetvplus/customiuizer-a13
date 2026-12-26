@@ -1,32 +1,30 @@
 package com.android.systemui.statusbar.phone
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
+import com.android.systemui.statusbar.policy.KeyguardStateControllerImpl
 
-class MiuiStatusBarNotificationActivityStarter {
+class MiuiStatusBarNotificationActivityStarter(val mContext: Context) {
+    val mKeyguardStateController = KeyguardStateControllerImpl()
+    var mIsCollapsingToShowActivityOverLockscreen = false
+    val mLockscreenUserManager = Users()
+
+    class Users {
+        var currentUserId = 0
+    }
+
     fun startNotificationIntent(
-        pendingIntent: PendingIntent,
-        fillInIntent: Intent?,
+        pending: PendingIntent,
+        fillIn: Intent?,
         entry: NotificationEntry,
-        row: Any?,
-        animate: Boolean,
-        isActivityIntent: Boolean
-    ) {}
-
-    fun startNotificationIntent(
-        pendingIntent: PendingIntent,
-        fillInIntent: Intent?,
         row: ExpandableNotificationRow,
-        animate: Boolean
+        animate: Boolean,
+        isActivityIntent: Boolean,
+        headsUp: Boolean,
     ) {}
 
-    // Overload without an mSbn field; used to verify fail-open behavior.
-    fun startNotificationIntent(
-        pendingIntent: PendingIntent,
-        fillInIntent: Intent?,
-        rawTarget: String,
-        animate: Boolean
-    ) {}
+    fun startNotificationIntent(pending: PendingIntent, fillIn: Intent?, row: ExpandableNotificationRow, animate: Boolean) {}
 }

@@ -141,9 +141,9 @@ class AudioHookRefinementTest {
             FeatureInstallRegistry.clearStatesForTesting()
             FakeXposedInterface.reset()
             val runtime = runtime()
-            FakeXposedInterface.failedHookName = target
+            FakeXposedInterface.failHook(target)
             assertFalse(FeatureDispatcher.installById(feature, runtime))
-            FakeXposedInterface.failedHookName = null
+            FakeXposedInterface.hookFailure = null
             assertFalse(FeatureDispatcher.installById(feature, runtime))
             assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
         }

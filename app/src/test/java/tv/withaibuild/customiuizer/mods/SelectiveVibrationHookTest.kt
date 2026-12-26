@@ -84,7 +84,7 @@ class SelectiveVibrationHookTest {
 
     @Test fun partialFrameworkFailureIsTerminalAndCannotDuplicateInitializationHooks() {
         val runtime = runtime()
-        FakeXposedInterface.failedHookName = "vibrate"
+        FakeXposedInterface.failHook("vibrate")
         assertFalse(FeatureDispatcher.installById("selectiveVibration", runtime))
         assertEquals(1, FakeXposedInterface.recordedHooks.size)
         assertFalse(FeatureDispatcher.installById("selectiveVibration", runtime))
@@ -157,6 +157,19 @@ class SelectiveVibrationHookTest {
         vibrate(owner, "selected.pkg")
         assertEquals(2, owner.vibrateCalls)
         assertEquals(2, FakeXposedInterface.recordedHooks.size)
+        assertEquals(2, observerCount())
+    }
+
+    @Test fun clearingPreferencesRefreshesTheModeAndAllowList() {
+        val runtime = install()
+        val owner = service()
+        ready(owner)
+        vibrate(owner, "other.pkg")
+        assertEquals(0, owner.vibrateCalls)
+        runtime.prefs.replaceSnapshot(emptyMap())
+        ModuleHelper.handlePreferenceChanged(null)
+        vibrate(owner, "other.pkg")
+        assertEquals(1, owner.vibrateCalls)
         assertEquals(2, observerCount())
     }
 

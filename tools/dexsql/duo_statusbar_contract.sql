@@ -27,11 +27,35 @@ ORDER BY method_descriptor;
 
 -- The battery level and radio state members can belong to superclasses.
 SELECT file_id, field_descriptor FROM class_fields
-WHERE class_descriptor GLOB 'Lcom/android/systemui/statusbar/*'
-  AND field_name IN ('mBatteryPercentView', 'mLevel', 'mCharging', 'mPowerSave', 'mCurrentState',
-                     'mWifiSignalController', 'mMobileSignalControllers', 'mAirplaneMode',
-                     'mSubscriptionInfo', 'TELEPHONY_SIGNAL_STRENGTH', 'mBluetoothBattery',
-                     'mConnectedDevices', 'mConnectionState', 'mAudioProfileOnly', 'mIsActive')
+WHERE (class_descriptor = 'Lcom/android/systemui/statusbar/views/MiuiBatteryMeterView;'
+       AND field_name = 'mBatteryPercentView')
+   OR (class_descriptor IN ('Lcom/android/systemui/statusbar/policy/BatteryControllerImpl;',
+                            'Lcom/android/systemui/statusbar/policy/MiuiBatteryControllerImpl;')
+       AND field_name IN ('mLevel', 'mCharging', 'mPowerSave'))
+   OR (class_descriptor IN ('Lcom/android/systemui/statusbar/connectivity/SignalController;',
+                            'Lcom/android/systemui/statusbar/policy/MiuiWifiSignalController;',
+                            'Lcom/android/systemui/statusbar/connectivity/MobileSignalController;')
+       AND field_name = 'mCurrentState')
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/connectivity/NetworkControllerImpl;'
+       AND field_name IN ('mWifiSignalController', 'mMobileSignalControllers', 'mAirplaneMode'))
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/connectivity/MobileSignalController;'
+       AND field_name = 'mSubscriptionInfo')
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/mobile/TelephonyIcons;'
+       AND field_name = 'TELEPHONY_SIGNAL_STRENGTH')
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;'
+       AND field_name IN ('mBluetoothBattery', 'mConnectedDevices', 'mConnectionState', 'mAudioProfileOnly', 'mIsActive', 'mEnabled'))
+   OR (class_descriptor IN ('Lcom/android/systemui/statusbar/SignalIcon$State;',
+                            'Lcom/android/systemui/statusbar/SignalIcon$MobileState;',
+                            'Lcom/android/systemui/statusbar/policy/MiuiWifiSignalController$WifiState;')
+       AND field_name IN ('level', 'connected', 'enabled', 'inetCondition'))
+   OR (class_descriptor IN ('Lcom/android/systemui/statusbar/StatusBarWifiView;',
+                            'Lcom/android/systemui/statusbar/StatusBarMobileView;')
+       AND field_name = 'mState')
+   OR (class_descriptor IN ('Lcom/android/systemui/statusbar/phone/StatusBarSignalPolicy$SignalIconState;',
+                            'Lcom/android/systemui/statusbar/phone/StatusBarSignalPolicy$MobileIconState;',
+                            'Lcom/android/systemui/statusbar/phone/StatusBarSignalPolicy$WifiIconState;',
+                            'Lcom/android/systemui/statusbar/connectivity/IconState;')
+       AND field_name = 'visible')
 ORDER BY field_descriptor;
 
 -- Capture the write sites, not the order of a vendor callback's parameters.

@@ -158,19 +158,19 @@ object SystemStatusBarAndClockHooks {
                 val wnd = param.thisObject as? Window ?: return
                 if (isIgnored(wnd.context)) return
                 if (actionBarColor != NOCOLOR) param.args[0] = actionBarColor
-                else if (Color.alpha(param.args[0] as? Int ?: 0) < 255) param.args[0] = Color.TRANSPARENT
+                else if (Color.alpha(param.getArg(0) as? Int ?: 0) < 255) param.args[0] = Color.TRANSPARENT
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.internal.app.ToolbarActionBar", lpparam.classLoader, "setBackgroundDrawable", Drawable::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                hookToolbar(param.thisObject, param.args[0] as? Drawable ?: return)
+                hookToolbar(param.thisObject ?: return, param.getArg(0) as? Drawable ?: return)
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.internal.app.WindowDecorActionBar", lpparam.classLoader, "setBackgroundDrawable", Drawable::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                hookWindowDecor(param.thisObject, param.args[0] as? Drawable ?: return)
+                hookWindowDecor(param.thisObject ?: return, param.getArg(0) as? Drawable ?: return)
             }
         })
     }
@@ -185,7 +185,7 @@ object SystemStatusBarAndClockHooks {
         if (sbdMethod != null) {
             ModuleHelper.hookMethod(sbdMethod, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    hookToolbar(param.thisObject, param.args[0] as? Drawable ?: return)
+                    hookToolbar(param.thisObject ?: return, param.getArg(0) as? Drawable ?: return)
                 }
             })
         }
@@ -196,7 +196,7 @@ object SystemStatusBarAndClockHooks {
         if (sbdMethod != null) {
             ModuleHelper.hookMethod(sbdMethod, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    hookWindowDecor(param.thisObject, param.args[0] as? Drawable ?: return)
+                    hookWindowDecor(param.thisObject ?: return, param.getArg(0) as? Drawable ?: return)
                 }
             })
         }
@@ -207,7 +207,7 @@ object SystemStatusBarAndClockHooks {
             if (sbdMethod != null) {
                 ModuleHelper.hookMethod(sbdMethod, object : MethodHook() {
                     override fun before(param: BeforeHookCallback) {
-                        hookToolbar(param.thisObject, param.args[0] as? Drawable ?: return)
+                        hookToolbar(param.thisObject ?: return, param.getArg(0) as? Drawable ?: return)
                     }
                 })
             }
@@ -217,7 +217,7 @@ object SystemStatusBarAndClockHooks {
             if (sbdMethod != null) {
                 ModuleHelper.hookMethod(sbdMethod, object : MethodHook() {
                     override fun before(param: BeforeHookCallback) {
-                        hookWindowDecor(param.thisObject, param.args[0] as? Drawable ?: return)
+                        hookWindowDecor(param.thisObject ?: return, param.getArg(0) as? Drawable ?: return)
                     }
                 })
             }
@@ -227,9 +227,9 @@ object SystemStatusBarAndClockHooks {
     private fun checkToast(pkgName: String): Boolean {
         return try {
             val opt = MainModule.mPrefs.getStringAsInt("system_blocktoasts", 1)
-            val selectedApps = MainModule.mPrefs.getStringSet("system_blocktoasts_apps")
-            val isSelected = selectedApps != null && selectedApps.contains(pkgName)
-            opt == 2 && !isSelected || opt == 3 && isSelected
+            if (opt != 2 && opt != 3) return false
+            val selected = pkgName in MainModule.mPrefs.getStringSet("system_blocktoasts_apps")
+            if (opt == 2) !selected else selected
         } catch (t: Throwable) {
             if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
             XposedHelpers.log(t)
@@ -241,7 +241,7 @@ object SystemStatusBarAndClockHooks {
     fun SelectiveToastsHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.android.server.notification.NotificationManagerService", lpparam.classLoader, "tryShowToast", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pkgName = XposedHelpers.getObjectField(param.args[0], "pkg") as? String ?: return
+                val pkgName = XposedHelpers.getObjectField(param.getArg(0), "pkg") as? String ?: return
                 if (checkToast(pkgName)) param.returnAndSkip(false)
             }
         })

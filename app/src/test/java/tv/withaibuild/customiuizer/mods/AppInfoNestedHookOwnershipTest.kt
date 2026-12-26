@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import tv.withaibuild.customiuizer.MainModule
-import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
+import tv.withaibuild.customiuizer.mods.utils.modulePackageContext
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
@@ -31,12 +31,12 @@ class AppInfoNestedHookOwnershipTest {
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
-        ModuleHelper.mModuleContext = null
+        modulePackageContext = null
     }
 
     @After
     fun tearDown() {
-        ModuleHelper.mModuleContext = null
+        modulePackageContext = null
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = null
         MainModule.mPrefs = PrefMap()
@@ -59,7 +59,7 @@ class AppInfoNestedHookOwnershipTest {
             "/data/app/a.apk",
             "/data/data/pkg.a"
         )
-        FakeXposedInterface.executeAfter(onCreate, fragA)
+        onCreate.intercept(fragA)
 
         assertEquals(1, clickHookCount())
         assertTrue(fragA.addedKeys.containsAll(listOf("apk_filename", "open_in_store", "launch_app")))
@@ -72,7 +72,7 @@ class AppInfoNestedHookOwnershipTest {
             "/data/app/b.apk",
             "/data/data/pkg.b"
         )
-        FakeXposedInterface.executeAfter(onCreate, fragB)
+        onCreate.intercept(fragB)
 
         assertEquals("repeat onCreate must not add another click interceptor", 1, clickHookCount())
         assertTrue(fragB.addedKeys.contains("apk_filename"))
@@ -83,7 +83,7 @@ class AppInfoNestedHookOwnershipTest {
         }
         assertNotNull(click)
 
-        FakeXposedInterface.executeBefore(click!!, fragB, FakePreference("open_in_store", "store"))
+        click!!.intercept(fragB, FakePreference("open_in_store", "store"))
 
         assertEquals("Activity A must not receive B's click", 0, activityA.started.size)
         assertEquals(1, activityB.started.size)
@@ -104,9 +104,9 @@ class AppInfoNestedHookOwnershipTest {
         val detached = AMAppInformationFragment().apply {
             mPackageInfo = AMAppInformationFragment.packageInfo("pkg.a", "/a.apk", "/a")
         }
-        FakeXposedInterface.executeAfter(create, detached)
+        create.intercept(detached)
         assertTrue(detached.addedKeys.isEmpty())
-        assertEquals(null, FakeXposedInterface.executeBefore(click, detached, FakePreference("open_in_store", "store")))
+        assertEquals(null, click.intercept(detached, FakePreference("open_in_store", "store")))
     }
 
     private fun clickHookCount(): Int {

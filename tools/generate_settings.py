@@ -1,4 +1,4 @@
-"""Compile a localized search index from A13 preference pages and detail routes."""
+"""Compile search entries and persisted value types from the A13 preference pages."""
 from pathlib import Path
 import re
 import sys
@@ -24,9 +24,18 @@ def visible(node: ET.Element) -> bool:
     return node.get(APP + "isPreferenceVisible") != "false"
 
 
-def search_rows(group: ET.Element, path=(), inherited=None):
+def aliases(node: ET.Element, inherited=()):
+    # Only explicitly indexed lists contribute option labels. Never index saved values.
+    keyword = node.get(APP + "searchKeywords")
+    if not keyword:
+        return inherited
+    entries = node.get(A + "entries")
+    return inherited + ((keyword, entries) if entries else (keyword,))
+
+
+def search_rows(group: ET.Element, path=(), inherited=()):
     """An empty heading labels following siblings. A nested group ends at its closing tag."""
-    keywords = group.get(APP + "searchKeywords", inherited)
+    keywords = aliases(group, inherited)
     heading = ()
     for node in group:
         if not visible(node):
@@ -35,16 +44,31 @@ def search_rows(group: ET.Element, path=(), inherited=None):
         if is_group(node):
             section = (resource(title),) if title else ()
             if len(node):
+                heading = ()
                 yield from search_rows(node, path + section, keywords)
             else:
                 heading = section
         elif title and node.get(A + "key") and node.get(APP + "child") != "true":
-            yield key(node), resource(title), path + heading, node.get(APP + "searchKeywords", keywords)
+            yield key(node), resource(title), path + heading, aliases(node, keywords)
 
 
 def generate(root: Path) -> str:
     src = root / "app/src/main"
     trees = {p.stem: ET.parse(p).getroot() for p in sorted((src / "res/xml").glob("prefs*.xml"))}
+    arrays = ET.parse(src / "res/values/arrays.xml").getroot()
+
+    def labels(refs):
+        for ref in refs:
+            if ref.startswith("@array/"):
+                name = ref.removeprefix("@array/")
+                items = arrays.findall(f"string-array[@name='{name}']/item")
+                if not items:
+                    raise ValueError(f"Missing search entries {ref}")
+                for item in items:
+                    yield resource(item.text.strip())
+            else:
+                yield resource(ref)
+
     routes = (src / "java/tv/withaibuild/customiuizer/SettingsPages.kt").read_text(encoding="utf-8")
     details = {entry: page for page, entry, _ in detail_routes(routes)}
     lines = [
@@ -60,7 +84,7 @@ def generate(root: Path) -> str:
     seen = set()
     paths = {}
 
-    def add(item, title, path, sub, page="0", parent="null", keywords=None):
+    def add(item, title, path, sub, page="0", parent="null", keywords=()):
         if item in seen:
             raise ValueError(f"Ambiguous search key {item}")
         seen.add(item)
@@ -68,7 +92,7 @@ def generate(root: Path) -> str:
             paths[path] = f"path{len(paths)}"
             value = ' + "/" + '.join(f"text({part})" for part in path)
             lines.append(f"    val {paths[path]} = {value}")
-        alias = f", text({resource(keywords)})" if keywords else ""
+        alias = ', ' + ' + " " + '.join(f"text({ref})" for ref in labels(keywords)) if keywords else ""
         lines.append(f'    add(ModData("{item}", text({title}), {paths[path]}, "{category}", {sub}, {page}, {parent}{alias}))')
 
     for link in trees["prefs_main"].find(f"*[@{A}key='prefs_cat']"):
@@ -81,7 +105,7 @@ def generate(root: Path) -> str:
             exposed = visible_keys(directory)
             for node in directory.iter():
                 if directory_setting(node) and key(node) in exposed:
-                    add(key(node), resource(node.attrib[A + "title"]), (root_title,), "null")
+                    add(key(node), resource(node.attrib[A + "title"]), (root_title,), "null", keywords=aliases(node))
         for group in (trees[page],) if page == "prefs_various" else trees[page]:
             if not visible(group):
                 continue
@@ -92,11 +116,28 @@ def generate(root: Path) -> str:
                 add(item, title, path, sub, keywords=keywords)
                 detail = details.pop(item, None)
                 if detail:
-                    for child, label, nested, aliases in search_rows(trees[detail], inherited=keywords):
-                        add(child, label, path + (title,) + nested, sub, f"R.xml.{detail}", f"text({title})", aliases)
+                    for child, label, nested, tags in search_rows(trees[detail], inherited=keywords):
+                        add(child, label, path + (title,) + nested, sub, f"R.xml.{detail}", f"text({title})", tags)
     if details:
         raise ValueError(f"Unreachable detail routes: {sorted(details)}")
     lines.extend(["    sortWith(ModData.displayOrder)", "}", ""])
+    # Validate known storage types before replacing preferences, including hidden settings.
+    types = {"CheckBoxPreferenceEx": "Boolean", "SeekBarPreference": "Int",
+             "ListPreferenceEx": "String", "EditTextPreferenceEx": "String"}
+    persisted = {}
+    for tree in trees.values():
+        for node in tree.iter():
+            kind = types.get(node.tag.rsplit(".", 1)[-1])
+            if kind and A + "key" in node.attrib:
+                name = key(node)
+                if persisted.setdefault(name, kind) != kind:
+                    raise ValueError(f"Conflicting storage types for {name}")
+    lines.append("internal fun acceptsPreferenceValue(key: String, value: Any?): Boolean = when (key) {")
+    for kind in sorted(set(persisted.values())):
+        cases = [f'"{name}"' for name, value in sorted(persisted.items()) if value == kind]
+        lines.append("    " + ",\n    ".join(cases) + f" -> value is {kind}")
+    # Dynamic keys and historical A13 entries have no widget in the current XML.
+    lines.extend(["    else -> true", "}", ""])
     return "\n".join(lines)
 
 

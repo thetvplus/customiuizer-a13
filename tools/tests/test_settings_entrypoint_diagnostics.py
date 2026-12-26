@@ -5,16 +5,26 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
-FILES = {
-    "AboutFragment": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "AboutFragment.kt",
-    "Credentials": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "Credentials.kt",
-    "XposedServiceManager": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "XposedServiceManager.kt",
-    "PrefsProvider": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "PrefsProvider.kt",
-    "System": REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "subs" / "System.kt",
-}
-SETTINGS_DIAGNOSTICS = (
-    REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "utils" / "SettingsDiagnostics.kt"
+SRC = REPO / "app/src/main/java/tv/withaibuild/customiuizer"
+FILES = {path.stem: path for path in (
+    SRC / "AboutFragment.kt",
+    SRC / "PreferenceFragmentBase.kt",
+    SRC / "settings/SettingsComponent.kt",
+    SRC / "settings/SettingsTransfer.kt",
+    SRC / "Credentials.kt",
+    SRC / "utils/XposedServiceManager.kt",
+    SRC / "PrefsProvider.kt",
+    SRC / "subs/System.kt",
+)}
+OPERATIONS = (
+    "Credentials.initializeCredentialFlow",
+    "XposedServiceManager.registerService",
+    "PrefsProvider.openTestAsset",
+    "System.writeQqsCount",
+    "SettingsComponent.$name",
+    "SettingsTransfer",
 )
+SETTINGS_DIAGNOSTICS = SRC / "utils/SettingsDiagnostics.kt"
 
 
 class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
@@ -30,14 +40,6 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
                     re.search(r"\.printStackTrace\s*\(", text),
                     f"{name}.kt still contains printStackTrace calls",
                 )
-
-    def test_all_targets_import_settings_diagnostics(self):
-        for name, text in self.texts.items():
-            with self.subTest(file=name):
-                if FILES[name].parent.name == "utils":
-                    self.assertIn("package tv.withaibuild.customiuizer.utils", text)
-                else:
-                    self.assertIn("import tv.withaibuild.customiuizer.utils.SettingsDiagnostics", text)
 
     def test_no_system_out_or_err(self):
         for name, text in self.texts.items():
@@ -64,37 +66,22 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
                 self.assertNotIn(name, self.sd_text)
 
     def test_all_operations_present_and_unique(self):
-        operations = [
-            "AboutFragment.bindVersionText",
-            "Credentials.initializeCredentialFlow",
-            "XposedServiceManager.registerService",
-            "PrefsProvider.openTestAsset",
-            "System.writeQqsCount",
+        calls = [
+            operation
+            for text in self.texts.values()
+            for operation in re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', text)
         ]
-        for op in operations:
-            with self.subTest(operation=op):
-                found = any(f'SettingsDiagnostics.failure("{op}",' in text for text in self.texts.values())
-                self.assertTrue(found, f"operation {op} not found")
-
-        all_found = []
-        for text in self.texts.values():
-            all_found.extend(re.findall(r'SettingsDiagnostics\.failure\("([^"]+)",', text))
-        self.assertCountEqual(operations, all_found)
+        self.assertCountEqual(OPERATIONS, calls)
 
     def test_all_catch_blocks_have_full_fatal_guard(self):
-        operations = [
-            "AboutFragment.bindVersionText",
-            "Credentials.initializeCredentialFlow",
-            "XposedServiceManager.registerService",
-            "PrefsProvider.openTestAsset",
-            "System.writeQqsCount",
-        ]
-        for op in operations:
+        for op in OPERATIONS:
             with self.subTest(operation=op):
                 body = self._extract_catch_body_after_call(op)
                 self.assertIsNotNone(body, f"could not find catch body for {op}")
-                if op == "AboutFragment.bindVersionText":
-                    self.assertIn("catch (e: Exception)", self.texts["AboutFragment"])
+                if op.startswith(("SettingsComponent.", "SettingsTransfer")):
+                    # These handlers catch Exception or RuntimeException, never VM errors.
+                    owner = self.texts[op.partition(".")[0]]
+                    self.assertNotRegex(owner, r"catch\s*\([^)]*:\s*(?:Throwable|\w*Error)\b")
                     continue
                 if op == "XposedServiceManager.registerService":
                     self.assertIn("RuntimeFatality.throwIfFatal(t)", body)
@@ -103,11 +90,6 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
                 self.assertIn("is ThreadDeath", body)
                 self.assertIn("is VirtualMachineError", body)
                 self.assertIn("throw", body)
-
-    def test_about_fragment_version_text(self):
-        text = self.texts["AboutFragment"]
-        self.assertIn("getString(R.string.about_version, versionName)", text)
-        self.assertIn("BuildConfig.VERSION_NAME", self._extract_catch_body_after_call("AboutFragment.bindVersionText"))
 
     def test_credentials_outer_catch_only(self):
         text = self.texts["Credentials"]
@@ -123,28 +105,18 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
 
     def test_credentials_inner_fallback_preserved(self):
         text = self.texts["Credentials"]
-        # The inner catch contains the KeyStore fallback and must not call SettingsDiagnostics.
-        inner_catch_match = re.search(
-            r'} catch \(e: Throwable\) \{(.*?\n(?:.*\n)*?)\}',
-            text,
-        )
-        # Find the inner catch (the one with createConfirmDeviceCredentialIntent).
-        inner_matches = list(re.finditer(
-            r'} catch \(e: Throwable\) \{',
-            text,
-        ))
-        self.assertTrue(len(inner_matches) >= 1)
-        for m in inner_matches:
-            body = self._brace_body(text, text.find("{", m.start()))
+        for match in re.finditer(r'} catch \(e: Throwable\) \{', text):
+            body = self._brace_body(text, match.end() - 1)
             if "createConfirmDeviceCredentialIntent" in body:
-                self.assertIn("createConfirmDeviceCredentialIntent", body)
                 self.assertIn("startActivityForResult", body)
                 self.assertNotIn("SettingsDiagnostics", body)
+                return
+        self.fail("The KeyStore fallback must still offer device credential confirmation")
 
     def test_service_and_preference_listeners_have_process_ownership(self):
         service = self.texts["XposedServiceManager"]
-        main = FILES["Credentials"].parent / "MainActivity.kt"
-        app = FILES["Credentials"].parent / "MainApplication.kt"
+        main = SRC / "MainActivity.kt"
+        app = SRC / "MainApplication.kt"
         self.assertNotIn("registerListener", main.read_text(encoding="utf-8"))
         self.assertNotIn("registerOnSharedPreferenceChangeListener", main.read_text(encoding="utf-8"))
         self.assertIn("XposedServiceManager::init", app.read_text(encoding="utf-8"))
@@ -186,7 +158,7 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
 
     def _extract_catch_body_after_call(self, operation):
         call_pattern = re.compile(rf'SettingsDiagnostics\.failure\("{re.escape(operation)}"[^)]*\)')
-        text = "".join(self.texts.values())
+        text = self.texts[operation.partition(".")[0]]
         call_match = call_pattern.search(text)
         if not call_match:
             return None
@@ -205,7 +177,7 @@ class SettingsEntrypointDiagnosticsContractTest(unittest.TestCase):
 
     def _extract_try_body_before_call(self, operation):
         call_pattern = re.compile(rf'SettingsDiagnostics\.failure\("{re.escape(operation)}"[^)]*\)')
-        text = "".join(self.texts.values())
+        text = self.texts[operation.partition(".")[0]]
         call_match = call_pattern.search(text)
         if not call_match:
             return None

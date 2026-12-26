@@ -9,9 +9,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.content.res.FakeAssetManagerFactory
+import android.content.res.FakeResources
 import android.content.res.Resources
-import android.util.DisplayMetrics
 import android.os.Handler
 import android.os.Looper
 
@@ -45,10 +44,8 @@ open class FakeContext : ContextWrapper(null) {
         return null
     }
 
-    override fun getResources(): Resources {
-        val metrics = DisplayMetrics().apply { density = 1f }
-        return Resources(FakeAssetManagerFactory.create(), metrics, Configuration())
-    }
+    private val defaultResources by lazy { FakeResources() }
+    override fun getResources(): Resources = defaultResources
 
     override fun getPackageManager(): PackageManager = fakePackageManager ?: super.getPackageManager()
 
@@ -92,6 +89,8 @@ open class FakeContext : ContextWrapper(null) {
     }
 
     override fun createPackageContext(packageName: String, flags: Int): Context = this
+
+    override fun createConfigurationContext(overrideConfiguration: Configuration): Context = this
 
     override fun createDeviceProtectedStorageContext(): Context = this
 }

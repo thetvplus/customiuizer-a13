@@ -32,8 +32,8 @@ object SystemLockScreenMoreHooks {
     fun AppLockHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.miui.server.SecurityManagerService", lpparam.classLoader, "removeAccessControlPassLocked", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                if ("*" != param.args[1]) return
-                val mode = XposedHelpers.callMethod(param.thisObject, "getAccessControlLockMode", param.args[0]) as? Int ?: 0
+                if ("*" != param.getArg(1)) return
+                val mode = XposedHelpers.callMethod(param.thisObject, "getAccessControlLockMode", param.getArg(0)) as? Int ?: 0
                 if (mode != 1) param.returnAndSkip(null)
             }
         })
@@ -74,22 +74,22 @@ object SystemLockScreenMoreHooks {
     @JvmStatic
     fun createAddAccessControlPassForUserHook(): MethodHook = object : MethodHook() {
         override fun before(param: BeforeHookCallback) {
-            saveLastCheck(param.thisObject, param.args[0] as? String, param.args[1] as? Int ?: 0)
+            saveLastCheck(param.thisObject ?: return, param.getArg(0) as? String, param.getArg(1) as? Int ?: 0)
         }
 
         override fun after(param: AfterHookCallback) {
-            checkLastCheck(param.thisObject, param.args[1] as? Int ?: 0)
+            checkLastCheck(param.thisObject ?: return, param.getArg(1) as? Int ?: 0)
         }
     }
 
     @JvmStatic
     fun createCheckAccessControlPassLockedHook(): MethodHook = object : MethodHook() {
         override fun before(param: BeforeHookCallback) {
-            saveLastCheck(param.thisObject, param.args[0] as? String, param.args[2] as? Int ?: 0)
+            saveLastCheck(param.thisObject ?: return, param.getArg(0) as? String, param.getArg(2) as? Int ?: 0)
         }
 
         override fun after(param: AfterHookCallback) {
-            checkLastCheck(param.thisObject, param.args[2] as? Int ?: 0)
+            checkLastCheck(param.thisObject ?: return, param.getArg(2) as? Int ?: 0)
         }
     }
 
@@ -104,7 +104,7 @@ object SystemLockScreenMoreHooks {
     fun SkipAppLockHook(lpparam: SystemServerStartingParam) {
         ModuleHelper.hookAllMethods("com.miui.server.AccessController", lpparam.classLoader, "skipActivity", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val intent = param.args[0] as? Intent ?: return
+                val intent = param.getArg(0) as? Intent ?: return
                 if (intent.component == null) return
                 val pkgName = intent.component!!.packageName
                 val actName = intent.component!!.className
@@ -114,7 +114,7 @@ object SystemLockScreenMoreHooks {
                 val itemArr = itemStr.trim().split('|')
                 for (uuid in itemArr) {
                     val pkgAct = MainModule.mPrefs.getString(key + "_" + uuid + "_activity", "")
-                    if (pkgAct == "$pkgName|$actName") param.setResult(true)
+                    if (pkgAct == "$pkgName|$actName") param.result = true
                 }
             }
         })
@@ -301,7 +301,7 @@ object SystemLockScreenMoreHooks {
                             else if (forcedOption == 1) isTrusted = true
                             else if (MainModule.mPrefs.getStringAsInt("system_noscreenlock", 1) == 3) {
                                 if (action == WifiManager.NETWORK_STATE_CHANGED_ACTION) {
-                                    val netInfo = intent.getParcelableExtra<NetworkInfo>(WifiManager.EXTRA_NETWORK_INFO)
+                                    val netInfo = intent.getParcelableExtra(WifiManager.EXTRA_NETWORK_INFO, NetworkInfo::class.java)
                                     if (netInfo?.state != NetworkInfo.State.CONNECTED && netInfo?.state != NetworkInfo.State.DISCONNECTED)
                                         return@guarded
                                     if (netInfo.isConnected) isTrusted = isTrustedWiFi(mContext)
@@ -350,7 +350,7 @@ object SystemLockScreenMoreHooks {
                 if (forcedOption == 0) return
                 val skip = MainModule.mPrefs.getBoolean("system_noscreenlock_skip")
                 if (skip) return
-                val mContext = ModuleHelper.findContext(lpparam)
+                val mContext = ModuleHelper.findContext(lpparam) ?: return
                 if (!isUnlocked(mContext, lpparam.classLoader)) return
 
                 val securityModeEnum = XposedHelpers.findClass("com.android.keyguard.KeyguardSecurityModel\$SecurityMode", lpparam.classLoader)
@@ -363,7 +363,7 @@ object SystemLockScreenMoreHooks {
                 if (securityModePassword == secModeResult ||
                     securityModePattern == secModeResult ||
                     securityModePin == secModeResult
-                ) param.setResult(securityModeNone)
+                ) param.result = securityModeNone
             }
         })
 
@@ -373,7 +373,7 @@ object SystemLockScreenMoreHooks {
                 override fun before(param: BeforeHookCallback) {
                     val skip = MainModule.mPrefs.getBoolean("system_noscreenlock_nofaceunlock")
                     if (!skip) return
-                    if (param.args.size == 0) return
+                    if (param.getArgsCount() == 0) return
                     val isScreenLockDisabled = XposedHelpers.getAdditionalStaticField(
                         XposedHelpers.findClass("com.android.systemui.keyguard.KeyguardViewMediator", lpparam.classLoader),
                         "isScreenLockDisabled"
@@ -395,7 +395,7 @@ object SystemLockScreenMoreHooks {
                             XposedHelpers.findClass("com.android.systemui.keyguard.KeyguardViewMediator", lpparam.classLoader),
                             "isScreenLockDisabled"
                         ) as? Boolean ?: false
-                        if (isScreenLockDisabled) param.setResult(false)
+                        if (isScreenLockDisabled) param.result = false
                     }
                 })
             }
@@ -404,7 +404,7 @@ object SystemLockScreenMoreHooks {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.BluetoothControllerImpl", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 val controller = param.thisObject
-                val mContext = param.args[0] as? Context ?: return
+                val mContext = param.getArg(0) as? Context ?: return
                 val fetchCachedDevicesReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
                         ModuleHelper.guarded {
@@ -433,10 +433,9 @@ object SystemLockScreenMoreHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BluetoothControllerImpl", lpparam.classLoader, "updateConnected", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                if (mContext != null) {
-                    mContext.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "UnlockBTConnection"))
-                }
+                if (param.throwable != null) return
+                val context = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                context.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "UnlockBTConnection"))
             }
         })
     }

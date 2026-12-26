@@ -4,31 +4,30 @@
 	xmlns:app="http://schemas.android.com/apk/res-auto"
 	android:layout_height="match_parent">
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/prefs_group_system_tools" />
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_various_runningservices"
 		android:title="@string/various_runningservices_title" />
-
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_various_batteryoptimization"
 		android:title="@string/various_batteryoptimization_title" />
-
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_various_memorystats"
 		app:isPreferenceVisible="false"
 		android:title="@string/various_memorystats_title" />
-
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_various_appusagestats"
 		app:isPreferenceVisible="false"
 		android:title="@string/various_appusagestats_title" />
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/system_mods_notifications" />
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_various_aospnotif"
 		android:title="@string/various_aospnotif_title" />
-
 	<tv.withaibuild.customiuizer.prefs.PreferenceEx
 		android:key="pref_key_various_aospnotiflog"
 		app:isPreferenceVisible="false"
 		android:title="@string/various_aospnotiflog_title" />
-
 </PreferenceScreen>

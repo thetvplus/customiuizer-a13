@@ -8,6 +8,7 @@ class FakeSharedPreferences : SharedPreferences {
     private val listeners = ArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
 
     var commitResult: Boolean = true
+    var failNextDiskWrite: Boolean = false
 
     /** Successful listener registrations observed by this fake. */
     @JvmField
@@ -21,25 +22,8 @@ class FakeSharedPreferences : SharedPreferences {
     @JvmField
     var unregisterCount: Int = 0
 
-    /** Snapshot of currently registered listeners, keyed by identity string. */
-    val activeListenerIdentities: Set<String>
-        get() = listeners.map { System.identityHashCode(it).toString(16) }.toSet()
-
-    /** Stack traces for each registration attempt, useful for caller classification in tests. */
-    val registerAttemptStacks = ArrayList<List<String>>()
-
-    /** Returns registration attempts whose stack contains the PreferenceBootstrap baseline path. */
-    val baselineRegisterAttempts: Int
-        get() = registerAttemptStacks.count { stack ->
-            stack.any { it.startsWith("tv.withaibuild.customiuizer.utils.PreferenceBootstrap.start") ||
-                       it.startsWith("tv.withaibuild.customiuizer.utils.PreferenceBootstrap.ensureListenerLocked") }
-        }
-
-    /** Returns registration attempts whose stack contains the PreferenceBootstrap.ensureWatcher path. */
-    val systemUiWatcherRegisterAttempts: Int
-        get() = registerAttemptStacks.count { stack ->
-            stack.any { it.startsWith("tv.withaibuild.customiuizer.utils.PreferenceBootstrap.ensureWatcher") }
-        }
+    val activeListenerCount: Int get() = listeners.size
+    var beforeRegister: (() -> Unit)? = null
 
     /**
      * When true, the first call to registerOnSharedPreferenceChangeListener
@@ -88,12 +72,14 @@ class FakeSharedPreferences : SharedPreferences {
         registerCount = 0
         registerAttemptCount = 0
         unregisterCount = 0
-        registerAttemptStacks.clear()
+        beforeRegister = null
+        getAllException = null
+        registerException = null
+        registerFailureAfterSideEffect = null
+        commitResult = true
+        failNextDiskWrite = false
+        failFirstRegister = false
         firstRegisterFailed = false
-    }
-
-    fun change(key: String, value: Any?) {
-        if (value == null) remove(key) else put(key, value)
     }
 
     fun setGetAllException(e: Throwable?) {
@@ -150,7 +136,7 @@ class FakeSharedPreferences : SharedPreferences {
 
     override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         registerAttemptCount++
-        registerAttemptStacks.add(Thread.currentThread().stackTrace.map { it.className + "." + it.methodName })
+        beforeRegister?.invoke()
         registerException?.let { throw it }
         if (failFirstRegister && !firstRegisterFailed) {
             firstRegisterFailed = true
@@ -213,7 +199,11 @@ class FakeSharedPreferences : SharedPreferences {
         }
 
         override fun commit(): Boolean {
-            return applyAndReturn(commitResult)
+            if (!failNextDiskWrite) return applyAndReturn(commitResult)
+            // A local disk failure happens after Android has published the new in-memory map.
+            failNextDiskWrite = false
+            apply()
+            return false
         }
 
         override fun apply() {

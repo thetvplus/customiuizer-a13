@@ -4,7 +4,6 @@
     <string name="app_about">About</string>
     <string name="about_project">Project</string>
     <string name="about_repository">Source code</string>
-    <string name="about_releases">Official releases</string>
     <string name="about_donate_title">WeChat donation code</string>
     <string name="about_donate_summary">Scan to support development</string>
     <string name="about_paypal_title">PayPal donation</string>
@@ -19,8 +18,8 @@
     <string name="about_version">Version %1$s</string>
     <string name="about_maintainer">Maintained by thetvplus</string>
     <string name="about_based_on">Based on open-source work by Mikanoshi and MonwF</string>
-    <string name="about_dynamic">Generally, mods require soft reboot to be activated or deactivated, but those marked with ⟲ only require one soft reboot after their value was changed from default to custom one, subsequent changes are applied immediately.</string>
-    <string name="about_unsupported">Mods marked with ⨯ are not supported on this device.</string>
+    <string name="about_dynamic">Use the home menu to restart a component. Restart the device when a setting requires a full reboot.</string>
+    <string name="about_unsupported">Settings marked “Unavailable” are unsupported on this device.</string>
     <string name="title_activity_main" translatable="false">@string/app_name</string>
 
     <string name="mods">Mods</string>
@@ -337,8 +336,6 @@
     <string name="system_recents_blur_summ">Background blur intensity in recent apps</string>
     <string name="system_drawer_blur_summ">Background blur intensity in notification drawer</string>
     <string name="system_mods_lockscreen">Lock screen</string>
-    <string name="system_mods_lockscreen_functionality">Additional functionality</string>
-    <string name="system_mods_lockscreen_security">Security</string>
     <string name="system_blocktoasts_title">Block toasts</string>
     <string name="system_blocktoasts_summ">Prevent selected apps from showing toasts</string>
     <string name="system_airplanemodeconfig_title">Airplane mode configuration</string>
@@ -915,13 +912,9 @@
     <string name="qs_toggle_5g">5G Network</string>
     <string name="qs_toggle_fps">Refresh rate</string>
 
-    <string name="miuizer">CustoMIUIzer settings</string>
     <string name="miuizer_show_launchericon_title">Launcher icon</string>
-    <string name="miuizer_show_launchericon_summ">Show icon in launchers</string>
     <string name="miuizer_show_settingsicon_title">Fast access icon</string>
-    <string name="miuizer_show_settingsicon_summ">Show icon in Settings</string>
     <string name="miuizer_locale_title">Interface language</string>
-    <string name="miuizer_locale_summ">Always display module\'s interface in selected language</string>
 
     <string name="notselected">Not selected</string>
     <string name="warning">Warning!</string>
@@ -936,12 +929,14 @@
     <string name="permission_bluetooth">Allow nearby devices in app settings to list Bluetooth devices.</string>
     <string name="reset_settings_failed">Could not save the reset settings.</string>
     <string name="reset_settings_done">Reset done. Please reboot</string>
-    <string name="backup_restore_choose">Backups are stored in /sdcard/Documents/CustoMIUIzer/</string>
+    <string name="reset_settings_confirm">Reset all settings, including the language and launcher icon?</string>
+    <string name="component_update_failed">Some system components could not be updated. Check the launcher icons and the auto-rotate tile.</string>
+    <string name="backup_restore_choose">Restoring a backup replaces your current settings.</string>
     <string name="do_backup">Backup</string>
     <string name="do_restore">Restore</string>
     <string name="storage_unavailable">Unable to get access to any suitable storage</string>
     <string name="storage_cannot_backup">Failed to create backup file</string>
-    <string name="storage_cannot_restore">No settings backup found</string>
+    <string name="storage_cannot_restore">Could not restore the backup. Check the file and try again.</string>
     <string name="backup_ok">Settings were backed up successfully!</string>
     <string name="restore_ok">Settings were successfully restored!</string>
     <string name="select_app">Select app</string>
@@ -1096,6 +1091,7 @@
     <string name="wifi_scan_unavailable">Scan unavailable. Showing cached networks; try again later.</string>
     <string name="settings_keywords_recents">Recents recent apps task switcher</string>
     <string name="settings_keywords_heads_up">Heads-up banner popup</string>
+    <string name="settings_keywords_launcher" translatable="false">Launcher 启动器 啟動器</string>
     <string name="settings_keywords_dock">Dock bottom bar</string>
     <string name="settings_keywords_indicator">Home Indicator gesture bar</string>
     <string name="settings_keywords_keyboard">IME Gboard keyboard padding</string>
@@ -1116,7 +1112,7 @@
     <string name="system_deck_size_auto_title">Automatic card size</string>
     <string name="system_deck_size_summ">Adjust the overall card size. Restart the launcher to apply.</string>
     <string name="system_deck_size_title">Card size</string>
-    <string name="system_recents_ios18_deck_summ">Stack cards in horizontal Recents. Restart MIUI Home to apply.</string>
+    <string name="system_recents_ios18_deck_summ">Set Recents to Horizontal, then restart the launcher.</string>
     <string name="system_recents_ios18_deck_title" translatable="false">iOS Deck</string>
     <string name="system_statusbar_duo_audio_summ">Show new headphone connections for 3 seconds, then restore network artwork. Network warnings take priority.</string>
     <string name="system_statusbar_duo_audio_title">Show headphone connections</string>
@@ -1149,12 +1145,82 @@
     <string name="system_statusbar_duo_verticaloffset_title">Vertical adjustment</string>
     <string name="system_volume_ios_compact_summ">Show the thin bar immediately, expanding it while dragging. Applies in portrait and landscape. Restart SystemUI after changing.</string>
     <string name="system_volume_ios_compact_title">Start with thin bar</string>
-    <string name="system_volume_ios_summ">Style the collapsed volume bar in portrait and landscape. Keep native dragging, routes and expanded controls. Restart SystemUI after changing.</string>
-    <string name="system_volume_ios_title">iOS volume</string>
+    <string name="system_volume_ios_summ">Choose the side bar or the central HUD. Restart System UI to apply.</string>
+    <string name="system_volume_ios_title">Enable iOS volume HUD</string>
     <string name="launcher_dock_background_material_title">Material</string>
     <string name="launcher_dock_background_auto_glass">Solid panel</string>
     <string name="launcher_dock_background_gaussian">Frosted glass</string>
     <string name="launcher_dock_background_material_summ">Frosted glass uses launcher blur; falls back to a translucent panel when unavailable. Restart the launcher after changes.</string>
     <string name="launcher_dock_background_full_width_title">Full-width Dock</string>
     <string name="launcher_dock_background_full_width_summ">Extend the background across the screen to the bottom edge without moving icons. Restart Launcher.</string>
+    <string name="about_support_category">Development and support</string>
+    <string name="dialog_change_locale_title">Change app language?</string>
+    <string name="dialog_change_locale_message">The app will close after saving. Open it again to use the new language.</string>
+    <string name="dialog_change_locale_confirm">Save and exit</string>
+    <string name="dialog_change_locale_save_failed">Could not save the language. Try again.</string>
+    <string name="launcher_dock_category">Dock</string>
+    <string name="prefs_group_animation_wallpaper">Animations and wallpaper</string>
+    <string name="prefs_group_apps">Apps</string>
+    <string name="prefs_group_authentication">Authentication</string>
+    <string name="prefs_group_back_gesture">Back gesture</string>
+    <string name="prefs_group_background">Background</string>
+    <string name="prefs_group_battery">Battery</string>
+    <string name="prefs_group_behavior">Behavior</string>
+    <string name="prefs_group_brightness">Brightness</string>
+    <string name="prefs_group_clock_date">Clock &amp; date</string>
+    <string name="prefs_group_clock_format">Time format</string>
+    <string name="prefs_group_color">Colors</string>
+    <string name="prefs_group_compatibility">Compatibility</string>
+    <string name="prefs_group_content">Content</string>
+    <string name="prefs_group_devices">Devices &amp; connections</string>
+    <string name="prefs_group_display">Display</string>
+    <string name="prefs_group_dual_sim">Dual SIM</string>
+    <string name="prefs_group_image">Image &amp; storage</string>
+    <string name="prefs_group_interaction">Interaction</string>
+    <string name="prefs_group_keyboard">Keyboard</string>
+    <string name="prefs_group_layout">Layout</string>
+    <string name="prefs_group_lock_content">Lock screen content</string>
+    <string name="prefs_group_network">Network</string>
+    <string name="prefs_group_network_label">Separate network label</string>
+    <string name="prefs_group_network_type">Network type</string>
+    <string name="prefs_group_open_with">Open with</string>
+    <string name="prefs_group_preview">Preview</string>
+    <string name="prefs_group_privacy">Privacy</string>
+    <string name="prefs_group_rules">Rules &amp; restrictions</string>
+    <string name="prefs_group_schedule">Schedule</string>
+    <string name="prefs_group_screen_timeout">Screen off &amp; charging</string>
+    <string name="prefs_group_share_menu">Share menu</string>
+    <string name="prefs_group_sharing">Sharing &amp; opening</string>
+    <string name="prefs_group_sidebar">Sidebar</string>
+    <string name="prefs_group_spacing">Spacing &amp; alignment</string>
+    <string name="prefs_group_status_icons">Status icons</string>
+    <string name="prefs_group_style">Style</string>
+    <string name="prefs_group_system_status">System status</string>
+    <string name="prefs_group_system_tools">System tools</string>
+    <string name="prefs_group_text">Text style</string>
+    <string name="prefs_group_tiles">Quick settings tiles</string>
+    <string name="prefs_group_trusted_devices">Trusted connections</string>
+    <string name="prefs_group_visibility">Visibility</string>
+    <string name="prefs_group_widgets">Widgets</string>
+    <string name="prefs_group_workspace_gestures">Workspace gestures</string>
+    <string name="settings_background_capture">Background &amp; Screenshots</string>
+    <string name="settings_battery_device">Battery &amp; Device status</string>
+    <string name="settings_bounds">Spacing &amp; Insets</string>
+    <string name="settings_clock_network">Clock &amp; Network</string>
+    <string name="settings_dualrow_layout">Two-row layout</string>
+    <string name="settings_install_checks">Installation checks</string>
+    <string name="settings_install_updates">Installation &amp; Updates</string>
+    <string name="settings_ios_volume">iOS volume HUD</string>
+    <string name="settings_layout_gestures">Layout &amp; Gestures</string>
+    <string name="settings_playback_calls">Playback &amp; Calls</string>
+    <string name="settings_volume_panel">System volume panel</string>
+    <string name="system_ios_desktop_title">Task cards</string>
+    <string name="ios_volume_style_title">Volume style</string>
+    <string name="ios_volume_side">Side bar (iOS 18)</string>
+    <string name="ios_volume_classic">Central HUD (iOS 12)</string>
+    <string name="ios_volume_classic_offset_title">Vertical offset</string>
+    <string name="ios_volume_classic_offset_summary">0 centers the HUD. Negative values move it up, positive values move it down. Restart System UI to apply.</string>
+    <string name="settings_keywords_ios_volume" translatable="false">iOS12 iOS18 HUD</string>
+    <string name="settings_home_grid">Home screen grid</string>
+    <string name="settings_page_indicator">Page indicator</string>
 </resources>

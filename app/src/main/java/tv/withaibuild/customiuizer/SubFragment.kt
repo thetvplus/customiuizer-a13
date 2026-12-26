@@ -3,7 +3,6 @@ package tv.withaibuild.customiuizer
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
-import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.preference.Preference
 import tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
@@ -11,9 +10,9 @@ import tv.withaibuild.customiuizer.subs.AppSelector
 import tv.withaibuild.customiuizer.subs.ColorSelector
 import tv.withaibuild.customiuizer.subs.MultiAction
 import tv.withaibuild.customiuizer.subs.SortableList
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.Helpers
 
-@Suppress("DEPRECATION")
 open class SubFragment : PreferenceFragmentBase() {
 
     private var contentResId = 0
@@ -38,27 +37,18 @@ open class SubFragment : PreferenceFragmentBase() {
     @JvmField
     var abType = Helpers.ActionBarType.Edit
 
-    @JvmField
-    val openAppsEdit: Preference.OnPreferenceClickListener = Preference.OnPreferenceClickListener { preference ->
-        openApps(preference.key)
-        true
-    }
+    @JvmField val openAppsEdit = multiAppSelector()
+    @JvmField val openAppsBWEdit = multiAppSelector("bw")
+    @JvmField val openShareEdit = multiAppSelector("share")
+    @JvmField val openOpenWithEdit = multiAppSelector("openwith")
 
-    @JvmField
-    val openAppsBWEdit: Preference.OnPreferenceClickListener = Preference.OnPreferenceClickListener { preference ->
-        openAppsBW(preference.key)
-        true
-    }
-
-    @JvmField
-    val openShareEdit: Preference.OnPreferenceClickListener = Preference.OnPreferenceClickListener { preference ->
-        openShare(preference.key)
-        true
-    }
-
-    @JvmField
-    val openOpenWithEdit: Preference.OnPreferenceClickListener = Preference.OnPreferenceClickListener { preference ->
-        openOpenWith(preference.key)
+    private fun multiAppSelector(mode: String? = null) = Preference.OnPreferenceClickListener { preference ->
+        val args = Bundle().apply {
+            putString("key", preference.key)
+            putBoolean("multi", true)
+            if (mode != null) putBoolean(mode, true)
+        }
+        openAppSelector(args)
         true
     }
 
@@ -157,56 +147,19 @@ open class SubFragment : PreferenceFragmentBase() {
 
     open fun saveSharedPrefs() = Unit
 
-    private fun setTargetFragmentDeprecated(fragment: Fragment) {
-        fragment.setTargetFragment(this, 0)
+    protected fun openAppSelector(args: Bundle, title: Int = R.string.select_apps, requestCode: Int = 0) {
+        openSelector(AppSelector(), args, title, requestCode)
     }
 
-    private fun setTargetFragmentDeprecated(fragment: Fragment, target: Fragment, requestCode: Int) {
-        fragment.setTargetFragment(target, requestCode)
+    // FragmentManager stores the caller's identity in the arguments and resolves it after recreation.
+    protected fun openSelector(page: SubFragmentWithSearch, args: Bundle, title: Int, requestCode: Int = 0) {
+        if (!isAdded || parentFragmentManager.isStateSaved) return
+        parentFragmentManager.putFragment(args, "selector.owner", this)
+        args.putInt("selector.request", requestCode)
+        openSubFragment(page, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, title)
     }
 
-    protected fun openApps(key: String?) {
-        val args = Bundle().apply {
-            putString("key", key)
-            putBoolean("multi", true)
-        }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
-    }
-
-    protected fun openAppsBW(key: String?) {
-        val args = Bundle().apply {
-            putString("key", key)
-            putBoolean("multi", true)
-            putBoolean("bw", true)
-        }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
-    }
-
-    protected fun openShare(key: String?) {
-        val args = Bundle().apply {
-            putString("key", key)
-            putBoolean("multi", true)
-            putBoolean("share", true)
-        }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
-    }
-
-    protected fun openOpenWith(key: String?) {
-        val args = Bundle().apply {
-            putString("key", key)
-            putBoolean("multi", true)
-            putBoolean("openwith", true)
-        }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
-    }
+    internal open fun onAppSelected(requestCode: Int, app: AppData) = Unit
 
     protected fun openMultiAction(pref: Preference, actions: MultiAction.Actions) {
         val args = Bundle().apply {
@@ -216,38 +169,12 @@ open class SubFragment : PreferenceFragmentBase() {
         openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, pref.title?.toString() ?: "")
     }
 
-    fun openStandaloneApp(pref: Preference, targetFrag: Fragment, resultId: Int) {
+    protected fun openStandaloneApp(pref: Preference, resultId: Int) {
         val args = Bundle().apply {
             putString("key", pref.key)
             putBoolean("standalone", true)
         }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app)
-    }
-
-    fun openPrivacyAppEdit(targetFrag: Fragment, resultId: Int) {
-        val args = Bundle().apply { putBoolean("privacy", true) }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
-    }
-
-    fun openLockedAppEdit(targetFrag: Fragment, resultId: Int) {
-        val args = Bundle().apply { putBoolean("applock", true) }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_apps)
-    }
-
-    fun openLaunchableList(pref: Preference, targetFrag: Fragment, resultId: Int) {
-        val args = Bundle().apply {
-            putString("key", pref.key)
-            putBoolean("custom_titles", true)
-        }
-        val appSelector = AppSelector()
-        setTargetFragmentDeprecated(appSelector, targetFrag, resultId)
-        openSubFragment(appSelector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.launcher_renameapps_list_title)
+        openAppSelector(args, R.string.select_app, resultId)
     }
 
     private fun doOpenColorSelector(pref: Preference) {

@@ -2,6 +2,7 @@ package tv.withaibuild.customiuizer.mods.duostatusbar
 
 import org.junit.Assert.*
 import org.junit.Test
+import tv.withaibuild.customiuizer.utils.runConcurrently
 
 class DuoAudioStateTest {
     @Test fun nonAudioBluetoothDeviceDoesNotBecomeHeadphones() {
@@ -50,10 +51,16 @@ class DuoAudioStateTest {
 
     @Test fun concurrentIndependentConnectionsDoNotLoseEachOther() {
         val state = DuoAudioState()
-        val wired = Thread { repeat(10000) { state.wired(it % 2 == 0, 0L, true) }; state.wired(true, 0L, true) }
-        val bluetooth = Thread { repeat(10000) { state.bluetooth(true, it % 2 == 0, true, false, 0L, true) }
-            state.bluetooth(true, true, true, false, 0L, true) }
-        wired.start(); bluetooth.start(); wired.join(); bluetooth.join()
+        runConcurrently(
+            {
+                repeat(10_000) { state.wired(it % 2 == 0, 0L, true) }
+                state.wired(true, 0L, true)
+            },
+            {
+                repeat(10_000) { state.bluetooth(true, it % 2 == 0, true, false, 0L, true) }
+                state.bluetooth(true, true, true, false, 0L, true)
+            }
+        )
         assertEquals(DuoAudioState.WIRED or DuoAudioState.BLUETOOTH, state.snapshot)
     }
 

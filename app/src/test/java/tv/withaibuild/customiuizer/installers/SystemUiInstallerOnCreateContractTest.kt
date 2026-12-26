@@ -1,7 +1,6 @@
 package tv.withaibuild.customiuizer.installers
 
 import android.os.Build
-import android.util.SparseArray
 import android.util.SparseIntArray
 import com.android.systemui.SystemUIApplication
 import io.github.libxposed.api.XposedModuleInterface
@@ -18,9 +17,7 @@ import tv.withaibuild.customiuizer.utils.FakeSharedPreferences
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
 import java.lang.reflect.Proxy
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Direct contract tests for [SystemUiInstaller.install].
@@ -43,7 +40,7 @@ class SystemUiInstallerOnCreateContractTest {
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
         Build.VERSION.SDK_INT = Build.VERSION_CODES.TIRAMISU
-        resetResourceHooks()
+        FakeXposedInterface.resetResourceHooks()
         fakeSharedPreferences = FakeSharedPreferences()
         FakeXposedInterface.remotePreferences = fakeSharedPreferences
     }
@@ -55,34 +52,7 @@ class SystemUiInstallerOnCreateContractTest {
         MainModule.mPrefs = PrefMap()
         Build.VERSION.SDK_INT = 0
         fakeSharedPreferences.reset()
-        resetResourceHooks()
-    }
-
-    private fun resetResourceHooks() {
-        val resHooks = MainModule.getResHooks()
-        val installStateClass = Class.forName("tv.withaibuild.customiuizer.mods.utils.ResourceHooks\$InstallState")
-        val uninstallField = installStateClass.getDeclaredField("UNINSTALLED").apply { isAccessible = true }
-        ResourceHooks::class.java.getDeclaredField("installState").apply {
-            isAccessible = true
-            (get(resHooks) as AtomicReference<Any>).set(uninstallField.get(null))
-        }
-        ResourceHooks::class.java.getDeclaredField("installedMask").apply {
-            isAccessible = true
-            (get(resHooks) as AtomicInteger).set(0)
-        }
-        ResourceHooks::class.java.getDeclaredField("fakes").apply {
-            isAccessible = true
-            (get(resHooks) as SparseIntArray).clear()
-        }
-        ResourceHooks::class.java.getDeclaredField("unresolved").apply {
-            isAccessible = true
-            (get(resHooks) as ConcurrentHashMap<*, *>).clear()
-        }
-        ResourceHooks::class.java.getDeclaredField("active").apply {
-            isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            (get(resHooks) as AtomicReference<SparseArray<Any?>>).set(SparseArray())
-        }
+        FakeXposedInterface.resetResourceHooks()
     }
 
     private fun packageReadyParam(pkg: String, process: String): XposedModuleInterface.PackageReadyParam =
@@ -110,7 +80,7 @@ class SystemUiInstallerOnCreateContractTest {
         val app = SystemUIApplication()
         val recorded = FakeXposedInterface.findHook("com.android.systemui.SystemUIApplication", "onCreate")
         assertNotNull("SystemUIApplication#onCreate hook must be installed", recorded)
-        FakeXposedInterface.executeAfter(recorded!!, app)
+        recorded!!.intercept(app)
         return app
     }
 
@@ -130,7 +100,7 @@ class SystemUiInstallerOnCreateContractTest {
 
         // Exactly one onCreate hook should have been registered.
         val onCreateHooks = FakeXposedInterface.recordedHooks.filter {
-            it.executable.declaringClass?.name == "com.android.systemui.SystemUIApplication" &&
+            it.executable.declaringClass.name == "com.android.systemui.SystemUIApplication" &&
                 it.executable.name == "onCreate"
         }
         assertEquals(1, onCreateHooks.size)

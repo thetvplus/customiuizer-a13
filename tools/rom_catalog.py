@@ -1,4 +1,4 @@
-"""Validate one extracted A13 ROM and query its DEX definitions in a single DexSQL session."""
+"""Validate one extracted A13 ROM and query its DEX definitions with DexSQL."""
 from __future__ import annotations
 
 import argparse
@@ -17,6 +17,7 @@ from tools.rom_inventory import sha256
 SCOPES = {
     "framework": ("system/system/framework/framework.jar",),
     "services": ("system/system/framework/services.jar",),
+    "miui-framework": ("system_ext/framework/miui-framework.jar",),
     "miui-services": ("system_ext/framework/miui-services.jar",),
     "systemui": ("system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk",),
     "plugin": ("product/app/MIUISystemUIPlugin/MIUISystemUIPlugin.apk",),
@@ -29,7 +30,7 @@ SCOPES = {
 SQL = Path(__file__).with_name("dexsql")
 QUERIES = (
     "definition_sources", "bootstrap_contract", "telephony_contract", "telephony_callers",
-    "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
+    "notification_click_contract", "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
     "duo_statusbar_contract", "ios_volume_style_contract", "launcher_appearance_contract",
 )
 
@@ -134,6 +135,18 @@ def lookup(descriptor: str, kind: str) -> str:
             f"JOIN dex_files d ON t.file_id = d.file_id WHERE t.{column} = '{value}' ORDER BY 1, 2, 3;")
 
 
+def run_queries(command: list[str], queries: list[str]) -> int:
+    args = command + ["--sql=" + sql for sql in queries]
+    try:
+        return subprocess.run(args, check=False).returncode
+    except OSError as error:
+        # CreateProcess can reject the combined SQL before DexSQL starts.
+        if getattr(error, "winerror", None) != 206 or len(queries) < 2:
+            raise
+        middle = len(queries) // 2
+        return run_queries(command, queries[:middle]) or run_queries(command, queries[middle:])
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", type=Path, help="one extracted ROM root")
@@ -163,11 +176,9 @@ def main(argv=None) -> int:
             command.extend(("--input", str(path)))
         if not queries:
             return 0
-        for query in queries:
-            command.append("--sql=" + query)
         if args.limit:
             command.extend(("--limit", str(args.limit)))
-        return subprocess.run(command, check=False).returncode
+        return run_queries(command, queries)
     except (OSError, ValueError, zipfile.BadZipFile, zlib.error) as error:
         print(f"Unverified input or query: {error}", file=sys.stderr)
         return 1

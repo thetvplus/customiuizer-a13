@@ -1,9 +1,6 @@
-@file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 package tv.withaibuild.customiuizer.subs
 
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -149,8 +146,7 @@ class AppSelector : SubFragmentWithSearch() {
                     putString("package", app.pkgName)
                     putInt("user", app.user)
                 }
-                val selector = ActivitySelector().apply { setTargetFragment(this@AppSelector, this@AppSelector.targetRequestCode) }
-                openSubFragment(selector, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_activity)
+                openSelector(ActivitySelector(), args, R.string.select_activity, requireArguments().getInt("selector.request"))
             }
             privacy || applock -> try {
                 val checked = security?.toggle(app) ?: return
@@ -163,11 +159,7 @@ class AppSelector : SubFragmentWithSearch() {
                 SettingsDiagnostics.failure(if (privacy) "AppSelector.privacy.toggle" else "AppSelector.applock.toggle", error)
             }
             customTitles -> editingId = row.id
-            SelectorResultDelivery.canDeliverFromSource(isAdded, targetFragment != null) -> {
-                val result = Intent().putExtra("app", app.iconKey).putExtra("user", app.user)
-                targetFragment?.onActivityResult(targetRequestCode, Activity.RESULT_OK, result)
-                finish()
-            }
+            else -> returnSelection(app)
         }
     }
 
@@ -220,17 +212,12 @@ class AppSelector : SubFragmentWithSearch() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (resultCode == Activity.RESULT_OK && requestCode == targetRequestCode) {
-            @Suppress("DEPRECATION")
-            if (SelectorResultDelivery.canAcceptAtBackStackTarget(targetFragment != null, isAdded)) {
-                targetFragment?.onActivityResult(targetRequestCode, Activity.RESULT_OK, data)
-                finish()
-            }
-        }
-        super.onActivityResult(requestCode, resultCode, data)
+    // The activity picker has replaced this page. Its caller is still on the same back stack.
+    internal override fun onAppSelected(requestCode: Int, app: AppData) {
+        val owner = selectorOwner() ?: return
+        owner.onAppSelected(requestCode, app)
+        finish()
     }
-
 }
 
 // Earlier releases stored primary-user entries both with and without the |0 suffix.

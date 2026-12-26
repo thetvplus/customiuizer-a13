@@ -1,6 +1,7 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.service.notification.StatusBarNotification
@@ -9,10 +10,11 @@ import android.content.Intent
 import android.os.PowerManager
 import android.os.UserHandle
 import android.util.MiuiMultiWindowUtils
+import android.view.Display
 import android.view.View
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import miui.app.MiuiFreeFormManager
-import miui.process.ForegroundInfo
 import miui.process.ProcessManager
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
@@ -25,9 +27,6 @@ import tv.withaibuild.customiuizer.mods.utils.PowerMenuResource
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.PrefPair
 import java.io.File
-import java.lang.reflect.Field
-import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 @Suppress("UNUSED_PARAMETER")
@@ -47,33 +46,11 @@ object SystemUINotificationHooks {
         }
     }
 
-    /**
-     * Invokes a cached [Method] with legacy Xposed-style target exception propagation.
-     *
-     * - Fatal errors in the [InvocationTargetException] cause chain are re-thrown directly.
-     * - Ordinary target exceptions are wrapped in [XposedHelpers.InvocationTargetError],
-     *   matching the contract of [XposedHelpers.callMethod].
-     * - [IllegalAccessException] is converted to [IllegalAccessError].
-     * - [IllegalArgumentException] is propagated.
-     */
-    private fun invokeNotificationCompat(method: Method, receiver: Any?, vararg args: Any?): Any? {
-        return try {
-            method.invoke(receiver, *args)
-        } catch (e: InvocationTargetException) {
-            rethrowNotificationFatal(e)
-            throw XposedHelpers.InvocationTargetError(e.cause ?: e)
-        } catch (e: IllegalAccessException) {
-            throw IllegalAccessError(e.message)
-        } catch (e: IllegalArgumentException) {
-            throw e
-        }
-    }
-
     @JvmStatic
     fun HideDismissViewHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiNotificationPanelViewController", lpparam.classLoader, "updateDismissView", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mDismissView = XposedHelpers.getObjectField(param.getThisObject(), "mDismissView") as? View
+                val mDismissView = XposedHelpers.getObjectField(param.thisObject, "mDismissView") as? View
                 if (mDismissView != null) {
                     mDismissView.visibility = View.GONE
                     param.returnAndSkip(null)
@@ -86,7 +63,7 @@ object SystemUINotificationHooks {
     fun HideNoficationAccessIconHook(lpparam: PackageReadyParam) {
         val hideViewHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mShortCut = XposedHelpers.getObjectField(param.getThisObject(), "mShortCut") as? View
+                val mShortCut = XposedHelpers.getObjectField(param.thisObject, "mShortCut") as? View
                 if (mShortCut != null) {
                     mShortCut.visibility = View.GONE
                     param.returnAndSkip(null)
@@ -101,7 +78,7 @@ object SystemUINotificationHooks {
     fun ReplaceShortcutAppHook(lpparam: PackageReadyParam) {
         val openAppHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = ModuleHelper.findContext(lpparam)
+                val mContext = ModuleHelper.findContext(lpparam) ?: return
                 var user = 0
                 var pkgAppName = ""
                 when (param.member.name) {
@@ -165,173 +142,103 @@ object SystemUINotificationHooks {
     @JvmStatic
     fun OpenNotifyInFloatingWindowHook(lpparam: PackageReadyParam) {
         if (!MainModule.mPrefs.getBoolean("system_notify_openinfw")) return
-        val classLoader = lpparam.classLoader
-        val starterClass = try {
-            XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiStatusBarNotificationActivityStarter", classLoader)
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            return
-        }
-        val dependencyClass = try {
-            XposedHelpers.findClass("com.android.systemui.Dependency", classLoader)
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            return
-        }
-        val appMiniWindowManagerClass = XposedHelpers.findClassIfExists(
-            "com.android.systemui.statusbar.notification.policy.AppMiniWindowManager",
-            classLoader
+        val loader = lpparam.classLoader
+        val starter = XposedHelpers.findClassIfExists(
+            "com.android.systemui.statusbar.phone.MiuiStatusBarNotificationActivityStarter", loader
         ) ?: return
-        val statusBarNotificationClass = try {
-            XposedHelpers.findClass("android.service.notification.StatusBarNotification", classLoader)
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            return
-        }
+        val start = XposedHelpers.findMethodExactIfExists(
+            starter, "startNotificationIntent", PendingIntent::class.java, Intent::class.java,
+            "com.android.systemui.statusbar.notification.collection.NotificationEntry",
+            "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow",
+            Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType
+        ) ?: return
+        val windows = XposedHelpers.findClassIfExists("android.util.MiuiMultiWindowUtils", loader) ?: return
+        val options = XposedHelpers.findMethodExactIfExists(
+            windows, "getActivityOptions", Context::class.java, String::class.java
+        ) ?: return
+        if (start.returnType != Void.TYPE || !Modifier.isStatic(options.modifiers) ||
+            options.returnType != ActivityOptions::class.java) return
 
-        val isSubstituteNotificationMethod = try {
-            XposedHelpers.findMethodBestMatch(statusBarNotificationClass, "isSubstituteNotification")
-                .also { it.isAccessible = true }
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            null
-        } ?: return
+        val context = XposedHelpers.findFieldIfExists(starter, "mContext") ?: return
+        val keyguard = XposedHelpers.findFieldIfExists(starter, "mKeyguardStateController") ?: return
+        val showing = XposedHelpers.findMethodExactIfExists(keyguard.type, "isShowing") ?: return
+        val overLockscreen = XposedHelpers.findFieldIfExists(starter, "mIsCollapsingToShowActivityOverLockscreen") ?: return
+        val users = XposedHelpers.findFieldIfExists(starter, "mLockscreenUserManager") ?: return
+        val currentUser = XposedHelpers.findMethodExactIfExists(users.type, "getCurrentUserId") ?: return
+        val params = start.parameterTypes
+        val sbn = XposedHelpers.findFieldIfExists(params[2], "mSbn") ?: return
+        val rowEntry = XposedHelpers.findMethodExactIfExists(params[3], "getEntry") ?: return
+        val removed = XposedHelpers.findMethodExactIfExists(params[3], "isRemoved") ?: return
 
-        val mPkgNameField = try {
-            XposedHelpers.findFieldIfExists(statusBarNotificationClass, "mPkgName")?.also { it.isAccessible = true }
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            null
-        } ?: return
-
-        val dependencyGetMethod = try {
-            XposedHelpers.findMethodBestMatch(dependencyClass, "get", Class::class.java)
-                .also { it.isAccessible = true }
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            return
-        }
-        val launchMiniWindowActivityMethod = try {
-            XposedHelpers.findMethodBestMatch(
-                appMiniWindowManagerClass,
-                "launchMiniWindowActivity",
-                String::class.java,
-                PendingIntent::class.java
-            ).also { it.isAccessible = true }
-        } catch (t: Throwable) {
-            rethrowNotificationFatal(t)
-            return
-        }
-
-        val mSbnFieldsByMethod = HashMap<Method, Field>()
-        for (method in starterClass.declaredMethods) {
-            if (method.name != "startNotificationIntent") continue
-            val paramTypes = method.parameterTypes
-            if (paramTypes.size <= 2) continue
-            val entryClass = paramTypes[2]
-            val field = XposedHelpers.findFieldIfExists(entryClass, "mSbn") ?: continue
-            field.isAccessible = true
-            mSbnFieldsByMethod[method] = field
-        }
-        if (mSbnFieldsByMethod.isEmpty()) return
-
-        ModuleHelper.hookAllMethods(starterClass, "startNotificationIntent", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val pendingIntent = param.getArg(0) as? PendingIntent ?: return
-                val member = param.getMember() as? Method ?: return
-                val mSbnField = mSbnFieldsByMethod[member] ?: return
-                val mSbn = try {
-                    mSbnField.get(param.getArg(2))
-                } catch (t: Throwable) {
-                    rethrowNotificationFatal(t)
-                    return
-                } ?: return
-
-                val isSubstitute = try {
-                    isSubstituteNotificationMethod.invoke(mSbn) as? Boolean
-                } catch (t: Throwable) {
-                    rethrowNotificationFatal(t)
-                    return
-                } ?: false
-
-                val pkgName: String = if (isSubstitute) {
-                    try {
-                        mPkgNameField.get(mSbn) as? String ?: ""
-                    } catch (t: Throwable) {
-                        rethrowNotificationFatal(t)
-                        return
-                    }
-                } else {
-                    pendingIntent.creatorPackage ?: ""
+        // The A13 starter reads options synchronously, then sends its own fill-in intent.
+        class Click(val context: Context, val creator: String, val target: () -> String?)
+        val active = ThreadLocal<Click>()
+        val optionHook = ModuleHelper.hookMethod(options, object : MethodHook() {
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                val click = active.get()
+                if (click == null || click.context !== chain.getArg(0) || click.creator != chain.getArg(1)) {
+                    return chain.proceed()
                 }
+                active.remove()
+                val original = chain.proceed()
+                if (original != null) return original
+                return ModuleHelper.guarded<ActivityOptions?>(null) {
+                    val pkg = click.target() ?: return@guarded null
+                    val prefs = MainModule.mPrefs
+                    if (!prefs.getBoolean("system_notify_openinfw")) return@guarded null
+                    val apps = prefs.getObject("system_notify_openinfw_apps", null) as? Set<*>
+                    if (prefs.getBoolean("system_notify_openinfw_in_whitelist") != (apps?.contains(pkg) == true)) {
+                        return@guarded null
+                    }
+                    val top = ProcessManager.getForegroundInfo()?.mForegroundPackageName
+                    if (top == pkg || top == "com.miui.home") return@guarded null
+                    val ctx = click.context
+                    val display = if (ctx.isUiContext) ctx.display.displayId else Display.DEFAULT_DISPLAY
+                    val stacks = MiuiFreeFormManager.getAllFreeFormStackInfosOnDisplay(display)
+                    if (stacks != null && (stacks.size >= 2 || stacks.any { it.packageName == pkg })) return@guarded null
+                    MiuiMultiWindowUtils.getActivityOptions(ctx, pkg, true, false)
+                }
+            }
+        }) ?: return
+        val startHook = ModuleHelper.hookMethod(start, object : MethodHook() {
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                val click = ModuleHelper.guarded<Click?>(null) {
+                    // The last flag is heads-up state on A13. Lockscreen state belongs to the starter.
+                    if (chain.getArg(5) != true) return@guarded null
+                    val owner = chain.thisObject ?: return@guarded null
+                    val pending = chain.getArg(0) as? PendingIntent ?: return@guarded null
+                    val creator = pending.creatorPackage?.takeIf { it.isNotEmpty() } ?: return@guarded null
+                    val entry = chain.getArg(2) ?: return@guarded null
+                    val row = chain.getArg(3) ?: return@guarded null
+                    val notification = sbn.get(entry) as? StatusBarNotification ?: return@guarded null
+                    if (!pending.isActivity) return@guarded null
 
-                val foregroundInfo = ProcessManager.getForegroundInfo()
-                if (foregroundInfo != null) {
-                    val topPackage = foregroundInfo.mForegroundPackageName
-                    if (pkgName == topPackage || "com.miui.home" == topPackage) {
-                        return
+                    Click(context.get(owner) as Context, creator) {
+                        val content = notification.notification
+                        if (content.contentIntent != pending || content.fullScreenIntent != null) return@Click null
+                        if (overLockscreen.getBoolean(owner) || showing.invoke(keyguard.get(owner)) != false ||
+                            rowEntry.invoke(row) !== entry || removed.invoke(row) != false ||
+                            sbn.get(entry) !== notification) return@Click null
+                        val user = currentUser.invoke(users.get(owner)) as Int
+                        if (user !in 0..(Int.MAX_VALUE / 100000) ||
+                            notification.user != UserHandle.getUserHandleForUid(user * 100000) ||
+                            pending.creatorUserHandle != notification.user) return@Click null
+                        // ExpandedNotification.getPackageName() returns the substituted package on MIUI.
+                        val pkg = notification.packageName
+                        if (pkg != notification.opPkg) pkg.takeIf { it.isNotEmpty() } else creator
                     }
                 }
-
-                val whitelist = MainModule.mPrefs.getBoolean("system_notify_openinfw_in_whitelist")
-                val appSet = MainModule.mPrefs.getStringSet("system_notify_openinfw_apps")
-                val appInList = appSet.contains(pkgName)
-                if (whitelist xor appInList) {
-                    return
+                val previous = active.get()
+                if (click == null && previous == null) return chain.proceed()
+                active.set(click)
+                return try {
+                    chain.proceed()
+                } finally {
+                    if (previous == null) active.remove() else active.set(previous)
                 }
-
-                val appMiniWindowManager = try {
-                    dependencyGetMethod.invoke(null, appMiniWindowManagerClass)
-                } catch (t: Throwable) {
-                    rethrowNotificationFatal(t)
-                    null
-                } ?: return
-
-                invokeNotificationCompat(launchMiniWindowActivityMethod, appMiniWindowManager, pkgName, pendingIntent)
-                param.returnAndSkip(null)
             }
         })
-    }
-
-    @JvmStatic
-    fun FixOpenNotifyInFreeFormHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.notification.policy.AppMiniWindowManager", lpparam.classLoader, "launchMiniWindowActivity", String::class.java, PendingIntent::class.java, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val pkgName = param.getArg(0) as? String ?: return
-                val pendingIntent = param.getArg(1) as? PendingIntent ?: return
-                val foregroundInfo = ProcessManager.getForegroundInfo()
-                if (foregroundInfo != null) {
-                    val topPackage = foregroundInfo.mForegroundPackageName
-                    if (pkgName == topPackage) {
-                        return
-                    }
-                }
-                val mContext = XposedHelpers.getObjectField(param.getThisObject(), "context") as? Context ?: return
-                val freeFormStackInfoList = MiuiFreeFormManager.getAllFreeFormStackInfosOnDisplay(if (mContext.display != null) mContext.display!!.displayId else 0)
-                var freeFormCount = freeFormStackInfoList?.size ?: 0
-                if (freeFormCount == 2) return
-                if (freeFormStackInfoList != null) {
-                    for (rootTaskInfo in freeFormStackInfoList) {
-                        if (pkgName == rootTaskInfo.packageName) return
-                    }
-                }
-                if (!pendingIntent.isActivity) {
-                    val bIntent = Intent(GlobalActions.ACTION_PREFIX + "SetFreeFormPackage")
-                    bIntent.putExtra("package", pkgName)
-                    bIntent.setPackage("android")
-                    mContext.sendBroadcast(bIntent)
-                }
-                val intent = Intent()
-                if (pkgName != "com.tencent.tim") {
-                    XposedHelpers.callMethod(intent, "addFlags", 134217728)
-                    XposedHelpers.callMethod(intent, "addFlags", 268435456)
-                    XposedHelpers.callMethod(intent, "addMiuiFlags", 256)
-                }
-                val options = MiuiMultiWindowUtils.getActivityOptions(mContext, pkgName, true, false)
-                pendingIntent.send(mContext, 0, intent, null, null, null, options?.toBundle())
-                param.returnAndSkip(null)
-            }
-        })
+        if (startHook == null) ModuleHelper.guarded("OpenNotifyInFloatingWindowHook") { optionHook.unhook() }
     }
 
     @JvmStatic
@@ -381,17 +288,17 @@ object SystemUINotificationHooks {
     @JvmStatic
     fun ExtendedPowerMenuHook(lpparam: PackageReadyParam) {
         val resource = PowerMenuResource()
-        if (ModuleHelper.findAndHookMethod("com.miui.maml.ScreenElementRoot", lpparam.classLoader, "issueExternCommand", String::class.java, java.lang.Double::class.java, String::class.java, object : MethodHook() {
+        if (ModuleHelper.findAndHookMethod("com.miui.maml.ScreenElementRoot", lpparam.classLoader, "issueExternCommand", String::class.java, Double::class.javaObjectType, String::class.java, object : MethodHook() {
             @SuppressLint("MissingPermission")
             override fun before(param: BeforeHookCallback) {
                 if (resource.path == null || !MainModule.mPrefs.getBoolean("system_epm")) return
                 val cmd = param.getArg(0) as? String ?: return
                 if (cmd != "recovery" && cmd != "bootloader" && cmd != "softreboot") return
-                val scrContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext")
+                val scrContext = XposedHelpers.getObjectField(param.thisObject, "mContext")
                 val mContext = XposedHelpers.getObjectField(scrContext, "mContext") as? Context ?: return
                 val pm = mContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
                 val mService = XposedHelpers.getObjectField(pm, "mService")
-                val mSystemExternCommandListener = XposedHelpers.getObjectField(param.getThisObject(), "mSystemExternCommandListener")
+                val mSystemExternCommandListener = XposedHelpers.getObjectField(param.thisObject, "mSystemExternCommandListener")
 
                 var custom = false
                 when (cmd) {
@@ -437,8 +344,8 @@ object SystemUINotificationHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.SystemUIApplication", lpparam.classLoader, "onCreate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.getThrowable() != null) return
-                val context = param.getThisObject() as? Context ?: return
+                if (param.throwable != null) return
+                val context = param.thisObject as? Context ?: return
                 // Once the native plugin is suppressed, ordinary cache eviction must
                 // not remove the replacement before its resource loader is created.
                 resource.prepare(File(context.filesDir, "extended_power_menu"), {
@@ -449,7 +356,7 @@ object SystemUINotificationHooks {
                             if (!MainModule.mPrefs.getBoolean("system_epm") ||
                                 param.getArg(0) != "/system/media/theme/default/powermenu") return
                             val path = resource.pathForLoader() ?: return
-                            param.getArgs()[0] = path
+                            param.args[0] = path
                         }
                     }) != null
                 }

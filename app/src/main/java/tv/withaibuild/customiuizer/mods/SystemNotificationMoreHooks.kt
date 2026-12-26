@@ -500,14 +500,14 @@ object SystemNotificationMoreHooks {
                 if (param.throwable != null) return
                 XposedHelpers.setAdditionalInstanceField(param.thisObject, "mVibrationMode", MainModule.mPrefs.getStringAsInt("system_vibration", 1))
                 ModuleHelper.observeOwnedPreferenceChange("system.vibrationMode", param.thisObject) { owner, key ->
-                    if (key.endsWith("system_vibration")) {
+                    if (key == null || key.endsWith("system_vibration")) {
                         XposedHelpers.setAdditionalInstanceField(owner, "mVibrationMode", MainModule.mPrefs.getStringAsInt("system_vibration", 1))
                     }
                 }
 
                 XposedHelpers.setAdditionalInstanceField(param.thisObject, "mVibrationApps", MainModule.mPrefs.getStringSet("system_vibration_apps"))
                 ModuleHelper.observeOwnedPreferenceChange("system.vibrationApps", param.thisObject) { owner, key ->
-                    if (key.contains("system_vibration_apps")) {
+                    if (key == null || key.contains("system_vibration_apps")) {
                         XposedHelpers.setAdditionalInstanceField(owner, "mVibrationApps", MainModule.mPrefs.getStringSet("system_vibration_apps"))
                     }
                 }
@@ -519,7 +519,7 @@ object SystemNotificationMoreHooks {
             IBinder::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val pkgName = param.getArg(1) as? String ?: return
-                if (checkVibration(pkgName, param.thisObject)) param.returnAndSkip(null)
+                if (checkVibration(pkgName, param.thisObject ?: return)) param.returnAndSkip(null)
             }
         })
     }
@@ -563,10 +563,10 @@ object SystemNotificationMoreHooks {
                     var prevOrient = param.getArg(1) as? Int ?: 0
                     if (opt == 1) {
                         if (prevOrient != 0 && prevOrient != 2) prevOrient = 0
-                        if (param.result == 1 || param.result == 3) param.setResult(prevOrient)
+                        if (param.result == 1 || param.result == 3) param.result = prevOrient
                     } else if (opt == 2) {
                         if (prevOrient != 1 && prevOrient != 3) prevOrient = 1
-                        if (param.result == 0 || param.result == 2) param.setResult(prevOrient)
+                        if (param.result == 0 || param.result == 2) param.result = prevOrient
                     }
                 }
             }
@@ -628,7 +628,7 @@ object SystemNotificationMoreHooks {
     fun NotificationImportanceHook(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllMethods("com.android.settings.notification.BaseNotificationSettings", lpparam.classLoader, "setPrefVisible", object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pref = param.args[0]
+                val pref = param.getArg(0)
                 if (pref != null) {
                     val prefKey = XposedHelpers.callMethod(pref, "getKey") as? String
                     if ("importance" == prefKey) {
@@ -985,7 +985,7 @@ object SystemNotificationMoreHooks {
                 val scale = MainModule.mPrefs.getInt("system_other_wallpaper_scale", 6) / 10.0f
                 XposedHelpers.setObjectField(param.thisObject, "mMaxWallpaperScale", scale)
                 ModuleHelper.observeOwnedPreferenceChange("system.wallpaperScale", param.thisObject) { owner, key ->
-                    if (key.contains("system_other_wallpaper_scale")) {
+                    if (key == null || key.contains("system_other_wallpaper_scale")) {
                         val value = MainModule.mPrefs.getInt("system_other_wallpaper_scale", 6)
                         XposedHelpers.setObjectField(owner, "mMaxWallpaperScale", value / 10.0f)
                     }

@@ -45,7 +45,7 @@ class AutoRotateService : TileService() {
 
     private fun switchTileState() {
         try {
-            val prefs: SharedPreferences = AppHelper.getSharedPrefs(this, false)
+            val prefs: SharedPreferences = AppHelper.getSharedPrefs(this)
             val state = prefs.getInt("pref_key_qs_autorotate_state", 0)
             val nextState = if (state >= 2) 0 else state + 1
             prefs.edit().putInt("pref_key_qs_autorotate_state", nextState).apply()
@@ -57,7 +57,7 @@ class AutoRotateService : TileService() {
 
     private fun getTileState(): Int {
         return try {
-            AppHelper.getSharedPrefs(this, false).getInt("pref_key_qs_autorotate_state", 0)
+            AppHelper.getSharedPrefs(this).getInt("pref_key_qs_autorotate_state", 0)
         } catch (t: Throwable) {
             if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
             SettingsDiagnostics.failure("AutoRotateService.readState", t)

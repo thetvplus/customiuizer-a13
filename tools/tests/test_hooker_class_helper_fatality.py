@@ -5,136 +5,45 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
-FILE = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "utils" / "HookerClassHelper.java"
+UTILS = REPO / "app/src/main/java/tv/withaibuild/customiuizer/mods/utils"
 
 
 class HookerClassHelperFatalityContractTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.text = FILE.read_text(encoding="utf-8")
+    text = (UTILS / "HookerClassHelper.kt").read_text(encoding="utf-8")
 
-    def test_helper_exists_unique(self):
-        matches = list(re.finditer(
-            r'private\s+static\s+void\s+throwIfFatal\s*\(\s*Throwable\s+\w+\s*\)',
-            self.text
-        ))
-        self.assertEqual(1, len(matches), "throwIfFatal must exist exactly once")
-
-    def test_old_helper_name_removed(self):
+    def test_only_shared_fatality_policy(self):
+        self.assertNotIn("fun throwIfFatal", self.text)
         self.assertNotIn("throwIfOutOfMemory", self.text)
+        self.assertEqual(self.text.count("RuntimeFatality.throwIfFatal("), 4)
+        policy = (UTILS / "RuntimeFatality.kt").read_text(encoding="utf-8")
+        self.assertEqual(policy.count("fun throwIfFatal("), 1)
+        for error in ("OutOfMemoryError", "ThreadDeath", "VirtualMachineError"):
+            self.assertIn(f"is {error} -> throw current", policy)
+        self.assertNotRegex(policy, r"is Error\b|initCause|setCause|XposedHelpers.log|Log\.")
+        for required in ("0 until 8", "current == null", "current.cause", "next === current"):
+            self.assertIn(required, policy)
 
-    def test_helper_checks_three_fatals(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertIn("instanceof OutOfMemoryError", body)
-        self.assertIn("instanceof ThreadDeath", body)
-        self.assertIn("instanceof VirtualMachineError", body)
-
-    def test_helper_rethrows_current(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertIn("throw (OutOfMemoryError) current", body)
-        self.assertIn("throw (ThreadDeath) current", body)
-        self.assertIn("throw (VirtualMachineError) current", body)
-
-    def test_helper_does_not_check_all_errors(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertNotIn("instanceof Error", body)
-
-    def test_helper_depth_limit_is_eight(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertIn("depth < 8", body)
-
-    def test_helper_null_check(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertIn("current != null", body)
-
-    def test_helper_uses_get_cause(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertIn("current.getCause()", body)
-
-    def test_helper_self_reference_guard(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertIn("next == current", body)
-
-    def test_helper_no_logging(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertNotIn("XposedHelpers.log", body)
-        self.assertNotIn("Log.", body)
-
-    def test_helper_no_cause_modification(self):
-        body = self._extract_helper_body()
-        self.assertIsNotNone(body)
-        self.assertNotIn("setCause", body)
-        self.assertNotIn("initCause", body)
-
-    def test_before_hook_calls_throw_if_fatal(self):
-        body = self._extract_method_body("beforeHook")
-        self.assertIsNotNone(body)
-        self.assertIn("throwIfFatal(t)", body)
-
-    def test_before_helper_before_log(self):
-        body = self._extract_method_body("beforeHook")
-        self.assertIsNotNone(body)
-        fatal_pos = body.find("throwIfFatal")
-        log_pos = body.find("XposedHelpers.log")
-        self.assertGreater(fatal_pos, -1)
-        self.assertGreater(log_pos, -1)
-        self.assertLess(fatal_pos, log_pos)
-
-    def test_after_hook_calls_throw_if_fatal(self):
-        body = self._extract_method_body("afterHook")
-        self.assertIsNotNone(body)
-        self.assertIn("throwIfFatal(t)", body)
-
-    def test_after_helper_before_log(self):
-        body = self._extract_method_body("afterHook")
-        self.assertIsNotNone(body)
-        fatal_pos = body.find("throwIfFatal")
-        log_pos = body.find("XposedHelpers.log")
-        self.assertGreater(fatal_pos, -1)
-        self.assertGreater(log_pos, -1)
-        self.assertLess(fatal_pos, log_pos)
-
-    def test_host_path_calls_throw_if_fatal(self):
-        body = self._extract_method_body("intercept")
-        self.assertIsNotNone(body)
-        self.assertIn("throwIfFatal(throwable)", body)
-
-    def test_host_helper_before_has_after(self):
-        body = self._extract_method_body("intercept")
-        self.assertIsNotNone(body)
-        fatal_pos = body.find("throwIfFatal(throwable)")
-        has_after_pos = body.find("if (hasAfter)")
-        self.assertGreater(fatal_pos, -1)
-        self.assertGreater(has_after_pos, -1)
-        self.assertLess(fatal_pos, has_after_pos)
-
-    def test_three_call_sites(self):
-        call_count = self.text.count("throwIfFatal(") - 1
-        self.assertEqual(3, call_count, "throwIfFatal must be called in three places")
-
-    def test_ordinary_before_after_logs(self):
+    def test_callback_failure_order(self):
         for method in ("beforeHook", "afterHook"):
-            body = self._extract_method_body(method)
-            self.assertIsNotNone(body)
-            self.assertIn("XposedHelpers.log(t)", body)
+            with self.subTest(method=method):
+                body = self.method(method)
+                check = body.index("RuntimeFatality.throwIfFatal(t)")
+                self.assertLess(check, body.index("XposedHelpers.log(t)"))
 
-    def test_chain_proceed_logic_unchanged(self):
-        body = self._extract_method_body("intercept")
-        self.assertIsNotNone(body)
-        self.assertIn("chain.proceed()", body)
-        self.assertIn("chain.proceed(before.getArgs())", body)
+    def test_host_failure_precedes_after_hook(self):
+        body = self.method("intercept")
+        check = body.index("RuntimeFatality.throwIfFatal(t)")
+        self.assertLess(body.index("RuntimeFatality.throwIfFatal(throwable)"), body.index("if (hasAfter)"))
+        self.assertLess(body.index("chain.proceed()"), check)
+        self.assertLess(body.index("chain.proceed(args)"), check)
+        self.assertLess(check, body.index("if (hasAfter)"))
 
-    def test_do_nothing_and_return_constant_present(self):
-        self.assertIn("public static final MethodHook DO_NOTHING", self.text)
-        self.assertIn("public static MethodHook returnConstant", self.text)
+    def test_constant_hook_java_api(self):
+        self.assertIn("@JvmField val DO_NOTHING", self.text)
+        self.assertRegex(self.text, r"@JvmStatic\s+fun returnConstant\(")
+
+    def method(self, name):
+        return self.text.split(f"fun {name}(", 1)[1].split("\n        }", 1)[0]
 
     def test_no_printStackTrace_globally(self):
         for path in (REPO / "app" / "src" / "main" / "java").rglob("*"):
@@ -152,38 +61,6 @@ class HookerClassHelperFatalityContractTest(unittest.TestCase):
         self.assertIn('"schema": 1', text)
         self.assertIn('"fingerprints": []', text)
         self.assertIn('"findings": []', text)
-
-    def _extract_helper_body(self):
-        match = re.search(
-            r'private\s+static\s+void\s+throwIfFatal\s*\(\s*Throwable\s+\w+\s*\)',
-            self.text
-        )
-        if not match:
-            return None
-        brace_start = self.text.find("{", match.start())
-        return self._brace_body(self.text, brace_start)
-
-    def _extract_method_body(self, method_name):
-        match = re.search(rf'\s+(?:public|private|protected)\s+(?:final\s+)?(?:\w+\s+)?{re.escape(method_name)}\s*\(', self.text)
-        if not match:
-            return None
-        # Find opening brace after the method signature, not after a parameter type.
-        brace_start = self.text.find("{", match.start())
-        return self._brace_body(self.text, brace_start)
-
-    def _brace_body(self, text, brace_start):
-        depth = 0
-        i = brace_start
-        while i < len(text):
-            if text[i] == "{":
-                depth += 1
-            elif text[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    return text[brace_start + 1 : i]
-            i += 1
-        return None
-
 
 if __name__ == "__main__":
     unittest.main()

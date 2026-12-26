@@ -1,10 +1,8 @@
 package tv.withaibuild.customiuizer
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.animation.Animator
@@ -21,21 +19,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentTransaction
 import androidx.preference.PreferenceManager
-import java.io.InputStream
 import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.AppLocaleController
-import tv.withaibuild.customiuizer.utils.BackupRestore
 import tv.withaibuild.customiuizer.utils.Helpers
-import tv.withaibuild.customiuizer.utils.SettingsDiagnostics
 
 @SuppressLint("RestrictedApi")
 open class PreferenceFragmentBase : Fragment() {
-
-    companion object {
-        const val PICK_BACKFILE = 11
-        const val SAVE_BACKFILE = 12
-    }
 
     private var actContext: Context? = null
     private var manager: PreferenceManager? = null
@@ -44,15 +33,15 @@ open class PreferenceFragmentBase : Fragment() {
     protected var scrollTarget by mutableStateOf<String?>(null)
     private var navigationPending = false
 
-    protected var activeMenus = ""
     internal open val searching get() = false
     internal open val pageTitle: String get() = getString(R.string.app_name)
 
     @Composable
     internal fun Toolbar() {
         if (searching) return
-        val back = this !is MainFragment || requireActivity().intent.getBooleanExtra("from.settings", false)
-        SettingsToolbar(pageTitle, back, activeMenus, this is SubFragment && abType == Helpers.ActionBarType.Edit,
+        val home = this is MainFragment
+        val back = !home || requireActivity().intent.getBooleanExtra("from.settings", false)
+        SettingsToolbar(pageTitle, back, home, this is SubFragment && abType == Helpers.ActionBarType.Edit,
             onBack = { requireActivity().onBackPressedDispatcher.onBackPressed() }, onAction = ::onToolbarAction)
     }
 
@@ -66,35 +55,20 @@ open class PreferenceFragmentBase : Fragment() {
 
     internal open fun onToolbarAction(action: Int) {
         when (action) {
-            R.string.reset_settings -> (activity as? MainActivity)?.showResetSettingsDialog()
             android.R.string.ok -> {
                 confirmEdit()
             }
-            R.string.restart_launcher -> {
-                if (!AppHelper.moduleActive) {
+            R.string.restart_launcher, R.string.restart_systemui, R.string.restart_securitycenter -> {
+                if (action != R.string.restart_securitycenter && !AppHelper.moduleActive) {
                     showXposedDialog(activity as? AppCompatActivity)
                     return
                 }
-                val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartLauncher")
-                actionIntent.setPackage("com.android.systemui")
-                getValidContext().sendBroadcast(actionIntent)
-            }
-            R.string.restart_systemui -> {
-                if (!AppHelper.moduleActive) {
-                    showXposedDialog(activity as? AppCompatActivity)
-                    return
+                val command = when (action) {
+                    R.string.restart_launcher -> "RestartLauncher"
+                    R.string.restart_systemui -> "RestartSystemUI"
+                    else -> "RestartSecurityCenter"
                 }
-                val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartSystemUI")
-                actionIntent.setPackage("com.android.systemui")
-                getValidContext().sendBroadcast(actionIntent)
-            }
-            R.string.restart_securitycenter -> {
-                val actionIntent = Intent(GlobalActions.ACTION_PREFIX + "RestartSecurityCenter")
-                actionIntent.setPackage("com.android.systemui")
-                getValidContext().sendBroadcast(actionIntent)
-            }
-            R.string.backup_restore -> {
-                showBackupRestoreDialog()
+                requireContext().sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + command).setPackage("com.android.systemui"))
             }
             R.string.soft_reboot -> {
                 val ctx = getValidContext()
@@ -146,21 +120,6 @@ open class PreferenceFragmentBase : Fragment() {
             .setMessage(R.string.module_not_active)
             .setCancelable(true)
             .setPositiveButton(android.R.string.ok) { _, _ -> }
-            .show()
-    }
-
-    fun showBackupRestoreDialog() {
-        val act = activity as? AppCompatActivity ?: return
-
-        AlertDialog.Builder(act)
-            .setTitle(R.string.backup_restore)
-            .setMessage(R.string.backup_restore_choose)
-            .setPositiveButton(R.string.do_restore) { _, _ ->
-                restoreSettings(act)
-            }
-            .setNegativeButton(R.string.do_backup) { _, _ ->
-                backupSettings(act)
-            }
             .show()
     }
 
@@ -283,111 +242,5 @@ open class PreferenceFragmentBase : Fragment() {
 
     fun getValidContext(): Context {
         return actContext ?: (activity?.applicationContext ?: requireContext())
-    }
-
-    @Suppress("DEPRECATION")
-    fun backupSettings(act: AppCompatActivity?) {
-        val context = act ?: getValidContext()
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
-        intent.addCategory(Intent.CATEGORY_OPENABLE)
-        intent.type = "application/octet-stream"
-        intent.putExtra(
-            Intent.EXTRA_TITLE,
-            BackupRestore.generateBackupFilename()
-        )
-        startActivityForResult(intent, SAVE_BACKFILE)
-    }
-
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == PICK_BACKFILE && resultCode == Activity.RESULT_OK) {
-            val uri = data?.data
-            if (uri != null) {
-                doRestoreSettings(uri)
-            }
-        } else if (requestCode == SAVE_BACKFILE && resultCode == Activity.RESULT_OK) {
-            val uri = data?.data ?: return
-            val prefs = AppHelper.appPrefs ?: return
-            val resolver = getValidContext().contentResolver
-            try {
-                BackupRestore.performBackup(prefs) { mode -> resolver.openOutputStream(uri, mode) }
-                AlertDialog.Builder(getValidContext())
-                    .setTitle(R.string.do_backup)
-                    .setMessage(R.string.backup_ok)
-                    .setPositiveButton(android.R.string.ok) { _, _ -> }
-                    .show()
-            } catch (e: Throwable) {
-                if (e is OutOfMemoryError || e is ThreadDeath || e is VirtualMachineError) throw e
-                SettingsDiagnostics.failure("PreferenceFragmentBase.backup.write", e)
-                AlertDialog.Builder(getValidContext())
-                    .setTitle(R.string.warning)
-                    .setMessage(getString(R.string.storage_cannot_backup) + "\n" + e.message)
-                    .setPositiveButton(android.R.string.ok) { _, _ -> }
-                    .show()
-            }
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    fun restoreSettings(act: AppCompatActivity?) {
-        val activity = act ?: (activity as? AppCompatActivity)
-        if (activity == null || !Helpers.checkStorageReadable(activity)) return
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-        intent.addCategory(Intent.CATEGORY_OPENABLE)
-        intent.type = "application/octet-stream"
-        startActivityForResult(intent, PICK_BACKFILE)
-    }
-
-    fun doRestoreSettings(uri: Uri?) {
-        val act = activity as? AppCompatActivity ?: return
-        if (uri == null) return
-        var input: InputStream? = null
-        try {
-            input = act.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Backup input stream unavailable")
-            val appPrefs = AppHelper.appPrefs ?: return
-            val result = BackupRestore.performRestore(
-                input,
-                act.packageManager,
-                appPrefs,
-                AppHelper.launcherComponent(act),
-            )
-            when (result.status) {
-                BackupRestore.Status.SUCCESS, BackupRestore.Status.PARTIAL_FAILURE -> {
-                    AppLocaleController.invalidateFastPath(appPrefs)
-                    AlertDialog.Builder(act)
-                        .setTitle(R.string.do_restore)
-                        .setMessage(R.string.restore_ok)
-                        .setCancelable(false)
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            act.finish()
-                            act.startActivity(act.intent)
-                        }
-                        .show()
-                }
-                BackupRestore.Status.FAILURE -> {
-                    AlertDialog.Builder(act)
-                        .setTitle(R.string.warning)
-                        .setMessage(R.string.storage_cannot_restore)
-                        .setPositiveButton(android.R.string.ok) { _, _ -> }
-                        .show()
-                }
-            }
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            SettingsDiagnostics.failure("PreferenceFragmentBase.restore.read", t)
-            AlertDialog.Builder(act)
-                .setTitle(R.string.warning)
-                .setMessage(R.string.storage_cannot_restore)
-                .setPositiveButton(android.R.string.ok) { _, _ -> }
-                .show()
-        } finally {
-            try {
-                input?.close()
-            } catch (ex: Throwable) {
-                if (ex is OutOfMemoryError || ex is ThreadDeath || ex is VirtualMachineError) throw ex
-                SettingsDiagnostics.failure("PreferenceFragmentBase.restore.close", ex)
-            }
-        }
     }
 }

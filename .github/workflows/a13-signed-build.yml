@@ -120,5 +120,5 @@ jobs:
             ${{ runner.temp }}/candidate/release-notes.md
             ${{ runner.temp }}/candidate/attestation.sigstore.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
           compression-level: 0

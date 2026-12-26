@@ -5,6 +5,8 @@
 	android:layout_width="match_parent"
 	android:layout_height="match_parent">
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/prefs_group_network_type" />
 	<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 		android:key="pref_key_system_mobiletypeicon"
 		android:summary="@string/system_mobiletypeicon_summ"
@@ -12,34 +14,31 @@
 		android:entries="@array/mobiletypeicon"
 		android:entryValues="@array/mobiletypeicon_val"
 		android:defaultValue="1" />
-
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbar_mobiletype_show_wificonnected"
 		android:title="@string/system_statusbar_mobiletype_show_wificonnected_title"
 		android:defaultValue="false" />
-
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_networkindicator_mobile"
 		android:title="@string/system_networkindicator_mobile_title"
 		android:defaultValue="false" />
-
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_4gtolte"
 		android:title="@string/system_4gtolte_title"
 		android:defaultValue="false" />
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/prefs_group_network_label" />
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbar_mobiletype_single"
 		android:title="@string/system_statusbar_mobiletype_single_title"
 		android:defaultValue="false" />
-
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbar_mobiletype_single_atleft"
 		android:title="@string/system_statusbar_mobiletype_single_atleft_title"
 		android:dependency="pref_key_system_statusbar_mobiletype_single"
 		miuizer:indentLevel="1"
 		android:defaultValue="false" />
-
 	<tv.withaibuild.customiuizer.prefs.EditTextPreferenceEx
 		android:key="pref_key_system_statusbar_mobile_showname"
 		android:title="@string/system_statusbar_mobile_showname_title"
@@ -47,8 +46,9 @@
 		app:useSimpleSummaryProvider="true"
 		miuizer:indentLevel="1"
 		android:defaultValue="" />
-	/>
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/prefs_group_text" />
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_mobiletype_single_fontsize"
 		android:title="@string/launcher_titlefontsize_title"
@@ -60,14 +60,12 @@
 		miuizer:stepValue="1"
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
-
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbar_mobiletype_single_bold"
 		android:title="@string/system_statusbar_mobiletype_single_bold_title"
 		android:dependency="pref_key_system_statusbar_mobiletype_single"
 		miuizer:indentLevel="1"
 		android:defaultValue="false" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_mobiletype_single_leftmargin"
 		android:title="@string/system_statusbar_mobiletype_single_leftmargin_title"
@@ -79,7 +77,6 @@
 		miuizer:stepValue="1"
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_mobiletype_single_rightmargin"
 		android:title="@string/system_statusbar_dualsimin2rows_rightmargin_title"
@@ -91,7 +88,6 @@
 		miuizer:stepValue="1"
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_mobiletype_single_verticaloffset"
 		android:title="@string/system_statusbar_mobiletype_single_verticaloffset"
@@ -105,11 +101,12 @@
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
 
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/prefs_group_dual_sim" />
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_statusbar_dualsimin2rows"
 		android:title="@string/system_statusbar_dualsimin2rows_title"
 		android:defaultValue="false" />
-
 	<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 		android:key="pref_key_system_statusbar_dualsimin2rows_style"
 		android:dependency="pref_key_system_statusbar_dualsimin2rows"
@@ -119,7 +116,6 @@
 		miuizer:indentLevel="1"
 		miuizer:valueAsSummary="true"
 		android:defaultValue="" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_dualsimin2rows_scale"
 		android:title="@string/launcher_iconscale_title"
@@ -132,7 +128,6 @@
 		miuizer:format="%s"
 		miuizer:displayDividerValue="10"
 		miuizer:offtext="@string/array_default" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_dualsimin2rows_leftmargin"
 		android:title="@string/system_statusbar_mobiletype_single_leftmargin_title"
@@ -144,7 +139,6 @@
 		miuizer:stepValue="1"
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_dualsimin2rows_rightmargin"
 		android:title="@string/system_statusbar_dualsimin2rows_rightmargin_title"
@@ -156,7 +150,6 @@
 		miuizer:stepValue="1"
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
-
 	<tv.withaibuild.customiuizer.prefs.SeekBarPreference
 		android:key="pref_key_system_statusbar_dualsimin2rows_verticaloffset"
 		android:title="@string/system_statusbar_mobiletype_single_verticaloffset"
@@ -169,5 +162,4 @@
 		miuizer:negativeShift="8"
 		miuizer:displayDividerValue="2"
 		miuizer:format="%s dip" />
-
 </PreferenceScreen>

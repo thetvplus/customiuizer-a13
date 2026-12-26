@@ -8,7 +8,6 @@ WITH entrypoints AS (
         'Ltv/withaibuild/customiuizer/MainActivity;',
         'Ltv/withaibuild/customiuizer/PrefsProvider;',
         'Ltv/withaibuild/customiuizer/Credentials;',
-        'Ltv/withaibuild/customiuizer/CredentialsLauncher;',
         'Ltv/withaibuild/customiuizer/CredentialsShortcut;',
         'Ltv/withaibuild/customiuizer/tasker/UnlockSettings;',
         'Ltv/withaibuild/customiuizer/tasker/UnlockReceiver;',

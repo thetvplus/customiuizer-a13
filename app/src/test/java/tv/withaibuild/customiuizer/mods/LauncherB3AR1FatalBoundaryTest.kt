@@ -40,7 +40,7 @@ class LauncherB3AR1FatalBoundaryTest {
         val hook = requireNotNull(FakeXposedInterface.findHook(UTILITIES, "startDetailsActivityForInfo"))
         val item = ItemInfo(primaryFailure = IllegalStateException("ordinary abi"))
 
-        FakeXposedInterface.executeBefore(hook, Any(), item, null)
+        hook.intercept(Any(), item, null)
 
         assertTrue("ordinary primary failure must still invoke intent.getComponent fallback", item.fallbackInvoked)
     }
@@ -53,7 +53,7 @@ class LauncherB3AR1FatalBoundaryTest {
         val item = ItemInfo(primaryFailure = RuntimeException(failure))
 
         assertSame(failure, thrownFatal {
-            FakeXposedInterface.executeBefore(hook, Any(), item, null)
+            hook.intercept(Any(), item, null)
         })
         assertFalse("wrapped OOM must not run the fallback lookup", item.fallbackInvoked)
     }
@@ -66,7 +66,7 @@ class LauncherB3AR1FatalBoundaryTest {
         val item = ItemInfo(primaryFailure = RuntimeException(failure))
 
         assertSame(failure, thrownFatal {
-            FakeXposedInterface.executeBefore(hook, Any(), item, null)
+            hook.intercept(Any(), item, null)
         })
         assertFalse(item.fallbackInvoked)
     }
@@ -79,7 +79,7 @@ class LauncherB3AR1FatalBoundaryTest {
         val item = ItemInfo(primaryFailure = RuntimeException(failure))
 
         assertSame(failure, thrownFatal {
-            FakeXposedInterface.executeBefore(hook, Any(), item, null)
+            hook.intercept(Any(), item, null)
         })
         assertFalse(item.fallbackInvoked)
     }

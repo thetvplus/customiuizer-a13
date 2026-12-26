@@ -52,8 +52,7 @@ class CatalogBatch3Test {
         prefs: PrefMap<String, Any>,
         packageName: String = "com.miui.home"
     ): FeatureRuntime {
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = this.javaClass.classLoader!!
         val lpparam = newPackageReadyParam(packageName, classLoader)
         return FeatureDispatcher.createRuntime(packageName, lpparam, classLoader, prefs)
@@ -144,8 +143,7 @@ class CatalogBatch3Test {
         val prefs = PrefMap<String, Any>()
         prefs["pref_key_system_statusbaricons_clock"] = true
 
-        @Suppress("UNCHECKED_CAST")
-        MainModule.mPrefs = prefs as PrefMap<String, Any>
+        MainModule.mPrefs = prefs
         val classLoader = ClassLoader.getSystemClassLoader().parent
         val lpparam = newPackageReadyParam("com.android.systemui", classLoader)
         val systemui = FeatureDispatcher.createRuntime("com.android.systemui", lpparam, classLoader, prefs)

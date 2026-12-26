@@ -130,7 +130,7 @@ class AppLocaleControllerTest {
 
     @Test
     fun backupRestoreForcesOneFullReconciliation() {
-        AppLocaleController.invalidateFastPath(prefs)
+        prefs.edit().also(AppLocaleController::stageReconcileMarker).apply()
 
         assertEquals(
             "",
@@ -197,17 +197,6 @@ class AppLocaleControllerTest {
         assertEquals("繁體中文（台灣）", entries[values.indexOf("zh-TW")].toString())
         assertTrue(entries[values.indexOf("pt-BR")].toString().contains("(Brasil)"))
         assertNotNull(entries.last())
-    }
-
-    @Test
-    fun localeContextCompatibilityBoundaryKeepsItsJvmSignature() {
-        assertNotNull(
-            AppLocaleController::class.java.getDeclaredMethod(
-                "getLocaleContext",
-                android.content.Context::class.java,
-                android.content.SharedPreferences::class.java
-            )
-        )
     }
 
     @Test

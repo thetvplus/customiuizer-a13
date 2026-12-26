@@ -1,6 +1,5 @@
 package tv.withaibuild.customiuizer.subs
 
-import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -16,6 +15,7 @@ import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.settings.settingsView
 import tv.withaibuild.customiuizer.settings.SettingsActionRow
+import tv.withaibuild.customiuizer.utils.AppData
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 import java.io.File
@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 import tv.withaibuild.customiuizer.utils.AppIconLoader
 
 /** An explicit draft: selecting a target never persists until the toolbar Done action. */
-@Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 class MultiAction : SubFragment() {
     enum class Actions { NAVBAR, LAUNCHER, CONTROLS, LOCKSCREEN, LAUNCH, STATUSBAR }
     private var key = ""
@@ -69,7 +68,8 @@ class MultiAction : SubFragment() {
         activityValue = savedInstanceState?.getString("draft.activity") ?: AppHelper.getStringOfAppPrefs(key + "_activity", null)
         activityUser = savedInstanceState?.getInt("draft.activityUser") ?: AppHelper.getIntOfAppPrefs(key + "_activity_user", 0)
         shortcutValue = savedInstanceState?.getString("draft.shortcut") ?: AppHelper.getStringOfAppPrefs(key + "_shortcut", null)
-        shortcutName = savedInstanceState?.getString("draft.shortcutName") ?: AppHelper.getStringOfAppPrefs(key + "_shortcut_name", null)
+        shortcutName = if (savedInstanceState != null) savedInstanceState.getString("draft.shortcutName")
+            else AppHelper.getStringOfAppPrefs(key + "_shortcut_name", null)
         shortcutIcon = savedInstanceState?.getString("draft.shortcutIcon")
         shortcutIntent = savedInstanceState?.getString("draft.shortcutIntent")
     }
@@ -95,23 +95,17 @@ class MultiAction : SubFragment() {
             ActionChoice(getString(R.string.launcher_gestures_action), entries, entryValues, action) { action = it }
             when (action) {
                 8 -> TargetRow(getString(R.string.launcher_gestures_launch), appValue, appUser) {
-                    AppSelector().also { it.setTargetFragment(this@MultiAction, 0) }.let {
-                        openSubFragment(it, null, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app)
-                    }
+                    openAppSelector(Bundle(), R.string.select_app)
                 }
                 9 -> SettingsActionRow(getString(R.string.launcher_gestures_shortcut), shortcutName ?: targetLabel(shortcutValue)) {
                     val args = Bundle().apply { putString("key", key + "_shortcut") }
-                    ShortcutSelector().also { it.setTargetFragment(this@MultiAction, 1) }.let {
-                        openSubFragment(it, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_shortcut)
-                    }
+                    openSelector(ShortcutSelector(), args, R.string.select_shortcut)
                 }
                 10 -> ActionChoice(getString(R.string.launcher_gestures_setting), resources.getStringArray(R.array.global_toggles).toList(),
                     resources.getIntArray(R.array.global_toggles_val), toggle) { toggle = it }
                 20 -> TargetRow(getString(R.string.launcher_gestures_activity), activityValue, activityUser) {
                     val args = Bundle().apply { putBoolean("activity", true) }
-                    AppSelector().also { it.setTargetFragment(this@MultiAction, 2) }.let {
-                        openSubFragment(it, args, Helpers.SettingsType.Edit, Helpers.ActionBarType.HomeUp, R.string.select_app)
-                    }
+                    openAppSelector(args, R.string.select_app, 2)
                 }
             }
         }
@@ -136,31 +130,25 @@ class MultiAction : SubFragment() {
             value = if (action == 20) value.orEmpty().substringAfter('|') else "", onClick = select)
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        val nextState = MultiActionSelectionStateReducer.reduce(
-            MultiActionSelectionState(
-                appValue = appValue,
-                appUser = appUser,
-                shortcutValue = shortcutValue,
-                shortcutName = shortcutName,
-                shortcutIcon = shortcutIcon,
-                shortcutIntent = shortcutIntent,
-                activityValue = activityValue,
-                activityUser = activityUser
-            ),
-            requestCode,
-            resultCode,
-            data
-        )
-        appValue = nextState.appValue
-        appUser = nextState.appUser
-        shortcutValue = nextState.shortcutValue
-        shortcutName = nextState.shortcutName
-        shortcutIcon = nextState.shortcutIcon
-        shortcutIntent = nextState.shortcutIntent
-        activityValue = nextState.activityValue
-        activityUser = nextState.activityUser
-        super.onActivityResult(requestCode, resultCode, data)
+    internal override fun onAppSelected(requestCode: Int, app: AppData) {
+        when (requestCode) {
+            0 -> {
+                appValue = app.iconKey
+                appUser = app.user
+            }
+            2 -> {
+                activityValue = app.iconKey
+                activityUser = app.user
+            }
+        }
+    }
+
+    internal fun onShortcutSelected(shortcut: ShortcutSelectionResult, icon: File?) {
+        if (shortcut.intentUri.isNullOrBlank()) return
+        shortcutValue = shortcut.component
+        shortcutName = shortcut.name
+        shortcutIntent = shortcut.intentUri
+        shortcutIcon = icon?.absolutePath
     }
 
     override fun saveSharedPrefs() {
@@ -170,7 +158,7 @@ class MultiAction : SubFragment() {
             .putString(key + "_activity", activityValue).putInt(key + "_activity_user", activityUser)
             .putString(key + "_shortcut", shortcutValue)
         shortcutIntent?.let { editor.putString(key + "_shortcut_intent", it) }
-        shortcutName?.let { editor.putString(key + "_shortcut_name", it) }
+        editor.putString(key + "_shortcut_name", shortcutName)
         val temp = shortcutIcon?.let { File(it) }
         if (temp?.isFile == true) {
             val target = File(requireContext().filesDir, "shortcuts/${key}_shortcut.png")

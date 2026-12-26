@@ -33,7 +33,8 @@ internal object ScreenshotConfig {
                         method.parameterTypes.let { p ->
                             p.size in 7..8 && p[0] == Context::class.java && p[1] == Bitmap::class.java &&
                                 p[2] == Uri::class.java && p[3] == OutputStream::class.java &&
-                                p[4] == CompressFormat::class.java && p.last() == Boolean::class.javaPrimitiveType
+                                p[4] == CompressFormat::class.java && !p[5].isPrimitive &&
+                                p[6] == java.lang.Boolean.TYPE && (p.size == 7 || p[7] == java.lang.Boolean.TYPE)
                         }
                 }
             }.singleOrNull() ?: return@guarded
@@ -112,8 +113,9 @@ internal object ScreenshotConfig {
         }
     }
 
-    // MIUI writes the same bitmap synchronously at quality 100 inside the saver.
-    private val active = ThreadLocal<Pair<Bitmap, Int>>()
+    // JPEG wraps its stream for EXIF. Other encoders use the supplied stream or open the URI.
+    private class Encoding(val bitmap: Bitmap, val format: CompressFormat, val quality: Int, val output: OutputStream?)
+    private val active = ThreadLocal<Encoding>()
 
     internal object Save : MethodHook() {
         override fun intercept(chain: Chain): Any? {
@@ -129,7 +131,10 @@ internal object ScreenshotConfig {
             }
             val args = if (chain.getArg(4) == format) null else chain.args.toTypedArray().also { it[4] = format }
             val previous = active.get()
-            if (quality != 100) active.set(bitmap to quality) else if (previous != null) active.remove()
+            if (quality != 100) {
+                val output = if (format == CompressFormat.JPEG) null else chain.getArg(3) as? OutputStream
+                active.set(Encoding(bitmap, format, quality, output))
+            } else if (previous != null) active.remove()
             try {
                 return if (args == null) chain.proceed() else chain.proceed(args)
             } finally {
@@ -140,11 +145,13 @@ internal object ScreenshotConfig {
 
     internal object Compress : MethodHook() {
         override fun intercept(chain: Chain): Any? {
-            val (bitmap, quality) = active.get() ?: return chain.proceed()
-            if (chain.thisObject !== bitmap || chain.getArg(1) != 100 || chain.getArg(2) is ByteArrayOutputStream) {
+            val save = active.get() ?: return chain.proceed()
+            if (chain.thisObject !== save.bitmap || chain.getArg(0) !== save.format || chain.getArg(1) != 100) {
                 return chain.proceed()
             }
-            return chain.proceed(arrayOf(chain.getArg(0), quality, chain.getArg(2)))
+            val output = chain.getArg(2)
+            if (output is ByteArrayOutputStream || save.output != null && output !== save.output) return chain.proceed()
+            return chain.proceed(arrayOf(save.format, save.quality, output))
         }
     }
 }

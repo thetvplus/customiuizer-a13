@@ -35,13 +35,5 @@ class B1_2_MigrationInteropTest {
         assertTrue(java.lang.reflect.Modifier.isPublic(constructor.modifiers))
         val instance = constructor.newInstance()
         assertNotNull(instance)
-
-        val onActivityResult = clazz.getDeclaredMethod(
-            "onActivityResult",
-            Int::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType,
-            android.content.Intent::class.java
-        )
-        assertNotNull(onActivityResult)
     }
 }

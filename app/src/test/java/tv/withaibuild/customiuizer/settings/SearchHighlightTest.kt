@@ -28,6 +28,8 @@ class SearchHighlightTest {
     @Test fun expandingLowercaseAndSurrogatePairsRetainOriginalOffsets() {
         assertEquals(listOf(0 to 1, 1 to 4), spans("İkon", "i kon"))
         assertEquals(listOf(2 to 6), spans("🎵Dock", "dock"))
+        assertEquals(listOf(0 to 1, 2 to 5), spans("İ-kon", "i kon"))
+        assertEquals(listOf(0 to 8, 9 to 11), spans("إعْدادات ١٢", "اعدادات 12"))
     }
 
     @Test fun overlappingTermsAndMissingMatchesKeepTheDisplayText() {

@@ -94,7 +94,7 @@ class NotificationMenuItemConstructorResolverTest {
         // Source-structure regression: constructor lookup helpers must only be
         // invoked from the cold-path resolver, never from the createMenuViews after-callback.
         val path = "app/src/main/java/tv/withaibuild/customiuizer/mods/SystemNotificationMoreHooks.kt"
-        val source = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+        val source = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { it.resolve(path) }
             .first { it.isFile }
 

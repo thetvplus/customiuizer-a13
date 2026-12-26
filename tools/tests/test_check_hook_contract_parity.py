@@ -2,16 +2,34 @@
 """Unit tests for check_hook_contract_parity."""
 from __future__ import annotations
 
-import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 # Make the tools directory importable.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_hook_contract_parity as parity
+
+
+EXAMPLE = "ExampleHooks.kt"
+
+
+def check_example(contracts: str, production: str, functions: str | list[str] = "ExampleHook") -> list[str]:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / EXAMPLE).write_text(production, encoding="utf-8")
+        return parity.check_batch({"testContract": (EXAMPLE, functions)}, contracts, root)
+
+
+def extract_example(source: str) -> tuple[list[parity.ProductionTarget], list[str]]:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / EXAMPLE).write_text(source, encoding="utf-8")
+        return parity.extract_production_targets(root, EXAMPLE, "ExampleHook")
 
 
 class TestParseHelpers(unittest.TestCase):
@@ -88,6 +106,29 @@ class TestContractParsing(unittest.TestCase):
 
 
 class TestProductionParsing(unittest.TestCase):
+    def test_host_parameter_is_compared_by_class_not_local_variable(self) -> None:
+        source = r'''
+fun install(loader: ClassLoader) {
+    val param = XposedHelpers.findClassIfExists("com.example.Starter\$Request", loader) ?: return
+    ModuleHelper.findAndHookMethod("com.example.Starter", loader, "execute", param, callback)
+}
+'''
+        contract = r'''
+fun share(resolver: HookTargetResolver): HookTargetContract? {
+    val request = resolver.resolveClass("com.example.Starter\$Request", id) ?: return null
+    return HookTargetContract(featureId = "share", requirements = listOf(
+        SingleTargetRequirement(target = HookTargetSpec(id = "execute", operation = HookOperation.EXACT_METHOD,
+            className = "com.example.Starter", memberName = "execute", parameterTypes = listOf(request)))))
+}
+'''
+        batch = {"share": ("Share.kt", "install")}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "Share.kt").write_text(source, encoding="utf-8")
+            self.assertEqual([], parity.check_batch(batch, contract, root))
+            errors = parity.check_batch(batch, contract.replace("$Request", "$Other"), root)
+            self.assertTrue(any(e.startswith("PARAMETER_TYPES_MISMATCH:") for e in errors), errors)
+
     def test_parses_hook_all_methods_with_class_variable(self) -> None:
         source = '''
 object SystemSecurityAndSystemHooks {
@@ -208,17 +249,8 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            prod.parent.mkdir(parents=True, exist_ok=True)
-            prod.write_text(production, encoding="utf-8")
-            contracts_path = root / "CatalogContracts.kt"
-            contracts_path.write_text(contracts, encoding="utf-8")
-            source_root = root
-            batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-            issues = parity.check_batch(batch, contracts, source_root)
-            self.assertEqual(issues, [])
+        issues = check_example(contracts, production)
+        self.assertEqual(issues, [])
 
     def test_ambiguous_nested_class_raises(self) -> None:
         with self.assertRaises(parity.TypeResolutionError):
@@ -254,18 +286,8 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            prod.parent.mkdir(parents=True, exist_ok=True)
-            prod.write_text(production, encoding="utf-8")
-            contracts_path = root / "CatalogContracts.kt"
-            contracts_path.write_text(contracts, encoding="utf-8")
-            source_root = root
-            batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-            issues = parity.check_batch(batch, contracts, source_root)
-            self.assertEqual(len([i for i in issues if "PARAMETER_TYPES_MISMATCH" in i]), 1)
-            self.assertEqual(len([i for i in issues if "ORPHAN" in i]), 0)
+        issues = check_example(contracts, production)
+        self.assertEqual([issue.partition(":")[0] for issue in issues], ["PARAMETER_TYPES_MISMATCH"], issues)
 
     def test_real_base_level_orphan(self) -> None:
         contracts = '''
@@ -293,18 +315,11 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            prod.parent.mkdir(parents=True, exist_ok=True)
-            prod.write_text(production, encoding="utf-8")
-            contracts_path = root / "CatalogContracts.kt"
-            contracts_path.write_text(contracts, encoding="utf-8")
-            source_root = root
-            batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-            issues = parity.check_batch(batch, contracts, source_root)
-            self.assertEqual(len([i for i in issues if "ORPHAN_CONTRACT_TARGET" in i]), 1)
-            self.assertEqual(len([i for i in issues if "ORPHAN_PARAMETER_TYPES" in i]), 0)
+        issues = check_example(contracts, production)
+        self.assertCountEqual(
+            [issue.partition(":")[0] for issue in issues],
+            ["ORPHAN_CONTRACT_TARGET", "MISSING_CONTRACT_TARGET"], issues,
+        )
 
 
 class TestParameterTypesParity(unittest.TestCase):
@@ -390,15 +405,10 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            src = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            src.parent.mkdir(parents=True, exist_ok=True)
-            src.write_text(source, encoding="utf-8")
-            targets, errors = parity.extract_production_targets(root, "tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")
-            self.assertEqual(errors, [])
-            self.assertEqual(len(targets), 1)
-            self.assertEqual(targets[0].key.parameter_types, ("int", "java.lang.String"))
+        targets, errors = extract_example(source)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(targets), 1)
+        self.assertEqual(targets[0].key.parameter_types, ("int", "java.lang.String"))
 
     def test_production_extracts_constructor_types(self) -> None:
         source = '''import android.content.Context
@@ -410,16 +420,11 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            src = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            src.parent.mkdir(parents=True, exist_ok=True)
-            src.write_text(source, encoding="utf-8")
-            targets, errors = parity.extract_production_targets(root, "tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")
-            self.assertEqual(errors, [])
-            self.assertEqual(len(targets), 1)
-            self.assertEqual(targets[0].key.parameter_types, ("android.content.Context", "java.lang.String"))
-            self.assertEqual(targets[0].key.member_name, "<constructors>")
+        targets, errors = extract_example(source)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(targets), 1)
+        self.assertEqual(targets[0].key.parameter_types, ("android.content.Context", "java.lang.String"))
+        self.assertEqual(targets[0].key.member_name, "<constructors>")
 
     def test_all_methods_have_empty_types(self) -> None:
         source = '''
@@ -430,15 +435,10 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            src = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            src.parent.mkdir(parents=True, exist_ok=True)
-            src.write_text(source, encoding="utf-8")
-            targets, errors = parity.extract_production_targets(root, "tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")
-            self.assertEqual(errors, [])
-            self.assertEqual(len(targets), 1)
-            self.assertEqual(targets[0].key.parameter_types, ())
+        targets, errors = extract_example(source)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(targets), 1)
+        self.assertEqual(targets[0].key.parameter_types, ())
 
     def test_parameter_types_mismatch_detected(self) -> None:
         contracts = '''
@@ -466,18 +466,8 @@ object ExampleHooks {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            prod.parent.mkdir(parents=True, exist_ok=True)
-            prod.write_text(production, encoding="utf-8")
-            contracts_path = root / "CatalogContracts.kt"
-            contracts_path.write_text(contracts, encoding="utf-8")
-            source_root = root
-            batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-            issues = parity.check_batch(batch, contracts, source_root)
-            self.assertEqual(len([i for i in issues if "PARAMETER_TYPES_MISMATCH" in i]), 1)
-            self.assertEqual(len([i for i in issues if "ORPHAN" in i]), 0)
+        issues = check_example(contracts, production)
+        self.assertEqual([issue.partition(":")[0] for issue in issues], ["PARAMETER_TYPES_MISMATCH"], issues)
 
 
 class TestDuplicateContractTarget(unittest.TestCase):
@@ -511,7 +501,7 @@ class TestDuplicateContractTarget(unittest.TestCase):
         }
         '''
         targets, _, errors = parity.parse_contract_targets(text, "testContract")
-        self.assertEqual(len([e for e in errors if "DUPLICATE_CONTRACT_TARGET" in e]), 1)
+        self.assertEqual([e.partition(":")[0] for e in errors], ["DUPLICATE_CONTRACT_TARGET"], errors)
         self.assertEqual(len(targets), 1)
 
     def test_duplicate_required_optional_target(self) -> None:
@@ -543,7 +533,7 @@ class TestDuplicateContractTarget(unittest.TestCase):
         }
         '''
         targets, _, errors = parity.parse_contract_targets(text, "testContract")
-        self.assertEqual(len([e for e in errors if "DUPLICATE_CONTRACT_TARGET" in e]), 1)
+        self.assertEqual([e.partition(":")[0] for e in errors], ["DUPLICATE_CONTRACT_TARGET"], errors)
         self.assertEqual(len(targets), 1)
 
 
@@ -640,199 +630,6 @@ class TestUnresolvedParameterTypes(unittest.TestCase):
         self.assertEqual(next(iter(targets)).parameter_types, ())
 
 
-class TestMutations(unittest.TestCase):
-    """Verify that reintroducing the repaired bugs makes the relevant tests fail."""
-
-    def _patch_and_assert_fails(self, attr: str, buggy, correct_callable) -> None:
-        original = getattr(parity, attr)
-        setattr(parity, attr, buggy)
-        try:
-            with self.assertRaises(AssertionError):
-                correct_callable()
-        finally:
-            setattr(parity, attr, original)
-
-    def test_mutation_package_dot_to_dollar_fails(self) -> None:
-        original = parity.resolve_type_expr
-
-        def buggy(expr: str, imports: dict[str, str]) -> str:
-            # Reintroduce naive package-dot-to-$ conversion for FQ names without $.
-            if "." in expr and "$" not in expr:
-                return expr.replace(".", "$").replace("$$", "$")
-            return original(expr, imports)
-
-        def correct() -> None:
-            self.assertEqual(parity.resolve_type_expr("android.content.Context", {}), "android.content.Context")
-
-        self._patch_and_assert_fails("resolve_type_expr", buggy, correct)
-
-    def test_mutation_remove_duplicate_detection_fails(self) -> None:
-        def buggy_record(
-            results: dict,
-            key: parity.TargetKey,
-            value: tuple[str, bool],
-            feature_id: str,
-            errors: list[str],
-        ) -> None:
-            # Reintroduce silent overwrite.
-            results[key] = value
-
-        text = '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                SingleTargetRequirement(
-                    target = HookTargetSpec(
-                        id = "Foo.bar",
-                        operation = HookOperation.EXACT_METHOD,
-                        className = "com.example.Foo",
-                        memberName = "bar",
-                        parameterTypes = listOf(INT)
-                    )
-                ),
-                SingleTargetRequirement(
-                    target = HookTargetSpec(
-                        id = "Foo.bar",
-                        operation = HookOperation.EXACT_METHOD,
-                        className = "com.example.Foo",
-                        memberName = "bar",
-                        parameterTypes = listOf(INT)
-                    )
-                )
-            )
-        )
-        }
-        '''
-
-        def correct() -> None:
-            targets, _, errors = parity.parse_contract_targets(text, "testContract")
-            self.assertEqual(len([e for e in errors if "DUPLICATE_CONTRACT_TARGET" in e]), 1)
-            self.assertEqual(len(targets), 1)
-
-        self._patch_and_assert_fails("_record_contract_target", buggy_record, correct)
-
-    def test_mutation_unsupported_expression_to_empty_fails(self) -> None:
-        original = parity.resolve_parameter_list
-
-        def buggy(text: str, imports: dict[str, str]) -> tuple[tuple[str, ...], list[str]]:
-            # Reintroduce silent fallback to empty for unknown list expressions.
-            text = text.strip()
-            if text == "emptyList()" or text == "listOf()":
-                return (), []
-            m = re.match(r"^listOf\s*\((.*)\)\s*$", text, re.DOTALL)
-            if not m:
-                return (), []
-            inner = m.group(1).strip()
-            if not inner:
-                return (), []
-            # ignore errors and unresolved types
-            types = []
-            for p in inner.split(","):
-                p = p.strip()
-                if not p:
-                    continue
-                try:
-                    types.append(parity.resolve_type_expr(p, imports))
-                except parity.TypeResolutionError:
-                    pass
-            return tuple(types), []
-
-        text = '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                SingleTargetRequirement(
-                    target = HookTargetSpec(
-                        id = "Foo.bar",
-                        operation = HookOperation.EXACT_METHOD,
-                        className = "com.example.Foo",
-                        memberName = "bar",
-                        parameterTypes = buildList { add(INT) }
-                    )
-                )
-            )
-        )
-        }
-        '''
-
-        def correct() -> None:
-            targets, _, errors = parity.parse_contract_targets(text, "testContract")
-            self.assertTrue(any("UNRESOLVED_PARAMETER_TYPES" in e for e in errors), errors)
-
-        self._patch_and_assert_fails("resolve_parameter_list", buggy, correct)
-
-    def test_mutation_orphan_reporting_after_same_base_mismatch_fails(self) -> None:
-        original = parity.check_batch
-
-        def buggy(batch, contracts_text, source_root):
-            # Restore the old buggy orphan reporting after same-base mismatch.
-            issues = original(batch, contracts_text, source_root)
-            for feature_id, (rel_path, function_name) in batch.items():
-                prod_targets, _ = parity.extract_production_targets(source_root, rel_path, function_name)
-                contract_targets, _, _ = parity.parse_contract_targets(contracts_text, feature_id)
-                prod_keys = {pt.key for pt in prod_targets}
-                contract_keys = set(contract_targets.keys())
-
-                def base(k):
-                    return (k.class_name, k.member_name, k.operation)
-
-                prod_by_base = {}
-                for k in prod_keys:
-                    prod_by_base.setdefault(base(k), []).append(k)
-                orphan = contract_keys - prod_keys
-                for k in orphan:
-                    b = base(k)
-                    if b in prod_by_base:
-                        prod_versions = [p.parameter_types for p in prod_by_base[b]]
-                        issues.append(
-                            f"ORPHAN_PARAMETER_TYPES: {feature_id} contract {k} not found in production; production has {prod_versions}"
-                        )
-            return issues
-
-        contracts = '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                SingleTargetRequirement(
-                    target = HookTargetSpec(
-                        id = "Foo.bar",
-                        operation = HookOperation.EXACT_METHOD,
-                        className = "com.example.Foo",
-                        memberName = "bar",
-                        parameterTypes = listOf(INT)
-                    )
-                )
-            )
-        )
-        }
-        '''
-        production = '''
-object ExampleHooks {
-    @JvmStatic
-    fun ExampleHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.example.Foo", lpparam.classLoader, "bar", Int::class.javaPrimitiveType, String::class.java, object : MethodHook() {})
-    }
-}
-'''
-
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            prod.parent.mkdir(parents=True, exist_ok=True)
-            prod.write_text(production, encoding="utf-8")
-            contracts_path = root / "CatalogContracts.kt"
-            contracts_path.write_text(contracts, encoding="utf-8")
-            source_root = root
-            batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-
-            def correct() -> None:
-                issues = parity.check_batch(batch, contracts, source_root)
-                self.assertEqual(len([i for i in issues if "PARAMETER_TYPES_MISMATCH" in i]), 1)
-                self.assertEqual(len([i for i in issues if "ORPHAN" in i]), 0)
-
-            self._patch_and_assert_fails("check_batch", buggy, correct)
-
-
 class TestAnyOfRequirement(unittest.TestCase):
     """AnyOfRequirement group semantics — candidates are not flattened."""
 
@@ -869,17 +666,6 @@ class TestAnyOfRequirement(unittest.TestCase):
         }}
         '''
 
-    def _setup(self, contracts: str, production: str):
-        td = tempfile.TemporaryDirectory()
-        self.addCleanup(td.cleanup)
-        root = Path(td.name)
-        prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-        prod.parent.mkdir(parents=True, exist_ok=True)
-        prod.write_text(production, encoding="utf-8")
-        contracts_path = root / "CatalogContracts.kt"
-        contracts_path.write_text(contracts, encoding="utf-8")
-        return root, {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-
     def test_anyof_not_flattened_to_single_targets(self) -> None:
         contracts = self._anyof_contract()
         single, anyof, errors = parity.parse_contract_targets(contracts, "testContract")
@@ -898,8 +684,7 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
+        issues = check_example(contracts, production)
         self.assertEqual(issues, [])
 
     def test_anyof_satisfied_by_fallback_candidate(self) -> None:
@@ -912,8 +697,7 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
+        issues = check_example(contracts, production)
         self.assertEqual(issues, [])
 
     def test_anyof_unsatisfied_when_no_candidate_matches(self) -> None:
@@ -926,9 +710,11 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
-        self.assertEqual(len([i for i in issues if "ANYOF_GROUP_UNSATISFIED" in i]), 1)
+        issues = check_example(contracts, production)
+        self.assertCountEqual(
+            [issue.partition(":")[0] for issue in issues],
+            ["ANYOF_GROUP_UNSATISFIED", "MISSING_CONTRACT_TARGET"], issues,
+        )
 
     def test_anyof_candidate_parameter_types_mismatch(self) -> None:
         contracts = '''
@@ -960,10 +746,8 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
-        self.assertEqual(len([i for i in issues if "ANYOF_CANDIDATE_MISMATCH" in i]), 1)
-        self.assertEqual(len([i for i in issues if "MISSING_CONTRACT_TARGET" in i]), 0)
+        issues = check_example(contracts, production)
+        self.assertEqual([issue.partition(":")[0] for issue in issues], ["ANYOF_CANDIDATE_MISMATCH"], issues)
 
     def test_anyof_misses_production_target(self) -> None:
         contracts = self._anyof_contract()
@@ -975,10 +759,11 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
-        self.assertEqual(len([i for i in issues if "ANYOF_GROUP_UNSATISFIED" in i]), 1)
-        self.assertEqual(len([i for i in issues if "MISSING_CONTRACT_TARGET" in i]), 1)
+        issues = check_example(contracts, production)
+        self.assertCountEqual(
+            [issue.partition(":")[0] for issue in issues],
+            ["ANYOF_GROUP_UNSATISFIED", "MISSING_CONTRACT_TARGET"], issues,
+        )
 
     def test_anyof_criticality_required_preserved(self) -> None:
         contracts = self._anyof_contract(optional=False)
@@ -990,9 +775,8 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
-        self.assertEqual(len([i for i in issues if "CRITICALITY_MISMATCH" in i]), 1)
+        issues = check_example(contracts, production)
+        self.assertEqual([issue.partition(":")[0] for issue in issues], ["CRITICALITY_MISMATCH"], issues)
 
     def test_anyof_criticality_optional_preserved(self) -> None:
         contracts = self._anyof_contract(optional=True)
@@ -1004,9 +788,8 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
-        self.assertEqual(len([i for i in issues if "CRITICALITY_MISMATCH" in i]), 1)
+        issues = check_example(contracts, production)
+        self.assertEqual([issue.partition(":")[0] for issue in issues], ["CRITICALITY_MISMATCH"], issues)
 
     def test_anyof_with_single_target_together(self) -> None:
         contracts = '''
@@ -1055,8 +838,7 @@ object ExampleHooks {
     }
 }
 '''
-        root, batch = self._setup(contracts, production)
-        issues = parity.check_batch(batch, contracts, root)
+        issues = check_example(contracts, production)
         self.assertEqual(issues, [])
 
     def test_empty_anyof_group(self) -> None:
@@ -1131,71 +913,70 @@ object ExampleHooks {
         self.assertTrue(any("UNPARSEABLE_ANYOF_CANDIDATE" in e for e in errors), errors)
 
 
-class TestAnyOfMutations(unittest.TestCase):
-    """Mutation tests for AnyOfRequirement group semantics."""
+class TestMutations(unittest.TestCase):
+    """Confirm the actual regression tests detect reintroduced parity bugs."""
 
-    def _patch_and_assert_fails(self, attr: str, buggy, correct_callable) -> None:
-        original = getattr(parity, attr)
-        setattr(parity, attr, buggy)
-        try:
-            with self.assertRaises(AssertionError):
-                correct_callable()
-        finally:
-            setattr(parity, attr, original)
+    def assert_mutation_detected(self, case: unittest.TestCase, attr: str, mutant: Callable) -> None:
+        # A failing fixture or an already-broken baseline must fail the mutation test.
+        case.debug()
+        with patch.object(parity, attr, mutant), self.assertRaises(case.failureException):
+            case.debug()
 
-    def _anyof_contract(self) -> str:
-        return '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                AnyOfRequirement(
-                    id = "testContract.group",
-                    criticality = Criticality.REQUIRED,
-                    candidates = listOf(
-                        HookTargetSpec(
-                            id = "Foo.bar.primary",
-                            operation = HookOperation.EXACT_METHOD,
-                            className = "com.example.Foo",
-                            memberName = "bar",
-                            parameterTypes = listOf(INT)
-                        ),
-                        HookTargetSpec(
-                            id = "Foo.bar.fallback",
-                            operation = HookOperation.EXACT_METHOD,
-                            className = "com.example.Foo",
-                            memberName = "bar",
-                            parameterTypes = listOf(String)
-                        )
-                    )
-                )
-            )
+    def test_mutation_package_dot_to_dollar_fails(self) -> None:
+        original = parity.resolve_type_expr
+
+        def buggy(expr: str, imports: dict[str, str]) -> str:
+            # Reintroduce naive package-dot-to-$ conversion for FQ names without $.
+            if "." in expr and "$" not in expr:
+                return expr.replace(".", "$").replace("$$", "$")
+            return original(expr, imports)
+
+        self.assert_mutation_detected(
+            TestJvmTypeNormalization("test_fq_top_level_class"),
+            "resolve_type_expr", buggy,
         )
-        }
-        '''
+
+    def test_mutation_remove_duplicate_detection_fails(self) -> None:
+        def buggy_record(
+            results: dict,
+            key: parity.TargetKey,
+            value: tuple[str, bool],
+            feature_id: str,
+            errors: list[str],
+        ) -> None:
+            # Reintroduce silent overwrite.
+            results[key] = value
+
+        self.assert_mutation_detected(
+            TestDuplicateContractTarget("test_duplicate_identical_target"),
+            "_record_contract_target", buggy_record,
+        )
+
+    def test_mutation_unsupported_expression_to_empty_fails(self) -> None:
+        def buggy(text: str, imports: dict[str, str]) -> tuple[tuple[str, ...], list[str]]:
+            return (), []  # Treat an unsupported expression as an empty list.
+
+        self.assert_mutation_detected(
+            TestUnresolvedParameterTypes("test_unsupported_list_expression_fails"),
+            "resolve_parameter_list", buggy,
+        )
+
+    def test_mutation_orphan_reporting_after_same_base_mismatch_fails(self) -> None:
+        original = parity.check_batch
+
+        def buggy(batch, contracts_text, source_root):
+            issues = original(batch, contracts_text, source_root)
+            for issue in tuple(issues):
+                if issue.startswith("PARAMETER_TYPES_MISMATCH:"):
+                    issues.append(issue.replace("PARAMETER_TYPES_MISMATCH:", "ORPHAN_PARAMETER_TYPES:", 1))
+            return issues
+
+        self.assert_mutation_detected(
+            TestDisjointDiagnostics("test_one_mismatch_emits_exactly_one_parameter_types_mismatch"),
+            "check_batch", buggy,
+        )
 
     def test_mutation_remove_only_matching_candidate_fails(self) -> None:
-        contracts = self._anyof_contract()
-        production = '''
-object ExampleHooks {
-    @JvmStatic
-    fun ExampleHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.example.Foo", lpparam.classLoader, "bar", Int::class.javaPrimitiveType, object : MethodHook() {})
-    }
-}
-'''
-
-        def correct() -> None:
-            with tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-                prod.parent.mkdir(parents=True, exist_ok=True)
-                prod.write_text(production, encoding="utf-8")
-                contracts_path = root / "CatalogContracts.kt"
-                contracts_path.write_text(contracts, encoding="utf-8")
-                batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-                issues = parity.check_batch(batch, contracts, root)
-                self.assertEqual(issues, [])
-
         original = parity.parse_contract_targets
 
         def buggy(text: str, feature_id: str):
@@ -1205,31 +986,12 @@ object ExampleHooks {
                 modified.append(parity.AnyOfGroup(g.group_id, g.candidates[1:], g.optional))
             return single, modified, errors
 
-        self._patch_and_assert_fails("parse_contract_targets", buggy, correct)
+        self.assert_mutation_detected(
+            TestAnyOfRequirement("test_anyof_satisfied_by_primary_candidate"),
+            "parse_contract_targets", buggy,
+        )
 
     def test_mutation_flatten_anyof_to_required_fails(self) -> None:
-        contracts = self._anyof_contract()
-        production = '''
-object ExampleHooks {
-    @JvmStatic
-    fun ExampleHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.example.Foo", lpparam.classLoader, "bar", Int::class.javaPrimitiveType, object : MethodHook() {})
-    }
-}
-'''
-
-        def correct() -> None:
-            with tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-                prod.parent.mkdir(parents=True, exist_ok=True)
-                prod.write_text(production, encoding="utf-8")
-                contracts_path = root / "CatalogContracts.kt"
-                contracts_path.write_text(contracts, encoding="utf-8")
-                batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-                issues = parity.check_batch(batch, contracts, root)
-                self.assertEqual(issues, [])
-
         original = parity.parse_contract_targets
 
         def buggy(text: str, feature_id: str):
@@ -1239,105 +1001,24 @@ object ExampleHooks {
                     single[c] = ("REQUIRED", False)
             return single, [], errors
 
-        self._patch_and_assert_fails("parse_contract_targets", buggy, correct)
+        self.assert_mutation_detected(
+            TestAnyOfRequirement("test_anyof_satisfied_by_primary_candidate"),
+            "parse_contract_targets", buggy,
+        )
 
     def test_mutation_ignore_anyof_candidate_parameter_types_fails(self) -> None:
-        contracts = '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                AnyOfRequirement(
-                    id = "testContract.group",
-                    criticality = Criticality.REQUIRED,
-                    candidates = listOf(
-                        HookTargetSpec(
-                            id = "Foo.bar",
-                            operation = HookOperation.EXACT_METHOD,
-                            className = "com.example.Foo",
-                            memberName = "bar",
-                            parameterTypes = listOf(INT)
-                        )
-                    )
-                )
-            )
-        )
-        }
-        '''
-        production = '''
-object ExampleHooks {
-    @JvmStatic
-    fun ExampleHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.example.Foo", lpparam.classLoader, "bar", String::class.java, object : MethodHook() {})
-    }
-}
-'''
-
-        def correct() -> None:
-            with tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-                prod.parent.mkdir(parents=True, exist_ok=True)
-                prod.write_text(production, encoding="utf-8")
-                contracts_path = root / "CatalogContracts.kt"
-                contracts_path.write_text(contracts, encoding="utf-8")
-                batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-                issues = parity.check_batch(batch, contracts, root)
-                self.assertEqual(len([i for i in issues if "ANYOF_CANDIDATE_MISMATCH" in i]), 1)
-
         original = parity.check_batch
 
         def buggy(batch, contracts_text, source_root):
-            # Ignore parameter types for AnyOf candidates and match on base only.
-            single, anyof, errors = parity.parse_contract_targets(contracts_text, "testContract")
-            prod_targets, _ = parity.extract_production_targets(source_root, batch["testContract"][0], batch["testContract"][1])
-            prod_keys = {pt.key for pt in prod_targets}
+            return [issue for issue in original(batch, contracts_text, source_root)
+                    if not issue.startswith("ANYOF_CANDIDATE_MISMATCH:")]
 
-            def base(k):
-                return (k.class_name, k.member_name, k.operation)
-
-            issues: list[str] = []
-            for g in anyof:
-                matched = any(base(c) == base(pk) for c in g.candidates for pk in prod_keys)
-                if not matched:
-                    issues.append(f"ANYOF_GROUP_UNSATISFIED: {g.group_id}")
-            return issues
-
-        self._patch_and_assert_fails("check_batch", buggy, correct)
+        self.assert_mutation_detected(
+            TestAnyOfRequirement("test_anyof_candidate_parameter_types_mismatch"),
+            "check_batch", buggy,
+        )
 
     def test_mutation_remove_duplicate_anyof_detection_fails(self) -> None:
-        contracts = '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                AnyOfRequirement(
-                    id = "testContract.group",
-                    criticality = Criticality.REQUIRED,
-                    candidates = listOf(
-                        HookTargetSpec(
-                            id = "Foo.bar.primary",
-                            operation = HookOperation.EXACT_METHOD,
-                            className = "com.example.Foo",
-                            memberName = "bar",
-                            parameterTypes = listOf(INT)
-                        ),
-                        HookTargetSpec(
-                            id = "Foo.bar.primary",
-                            operation = HookOperation.EXACT_METHOD,
-                            className = "com.example.Foo",
-                            memberName = "bar",
-                            parameterTypes = listOf(INT)
-                        )
-                    )
-                )
-            )
-        )
-        }
-        '''
-
-        def correct() -> None:
-            single, anyof, errors = parity.parse_contract_targets(contracts, "testContract")
-            self.assertTrue(any("DUPLICATE_ANYOF_CANDIDATE" in e for e in errors), errors)
-
         original = parity.parse_contract_targets
 
         def buggy(text: str, feature_id: str):
@@ -1346,51 +1027,12 @@ object ExampleHooks {
             errors = [e for e in errors if "DUPLICATE_ANYOF_CANDIDATE" not in e]
             return single, anyof, errors
 
-        self._patch_and_assert_fails("parse_contract_targets", buggy, correct)
+        self.assert_mutation_detected(
+            TestAnyOfRequirement("test_duplicate_anyof_candidate"),
+            "parse_contract_targets", buggy,
+        )
 
     def test_mutation_downgrade_required_anyof_fails(self) -> None:
-        contracts = '''
-        val testContract: HookTargetContract by lazy(kotlin.LazyThreadSafetyMode.NONE) { HookTargetContract(
-            featureId = "testContract",
-            requirements = listOf(
-                AnyOfRequirement(
-                    id = "testContract.group",
-                    criticality = Criticality.REQUIRED,
-                    candidates = listOf(
-                        HookTargetSpec(
-                            id = "Foo.bar.primary",
-                            operation = HookOperation.EXACT_METHOD,
-                            className = "com.example.Foo",
-                            memberName = "bar",
-                            parameterTypes = listOf(INT)
-                        )
-                    )
-                )
-            )
-        )
-        }
-        '''
-        production = '''
-object ExampleHooks {
-    @JvmStatic
-    fun ExampleHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethodSilently("com.example.Foo", lpparam.classLoader, "bar", Int::class.javaPrimitiveType, object : MethodHook() {})
-    }
-}
-'''
-
-        def correct() -> None:
-            with tempfile.TemporaryDirectory() as td:
-                root = Path(td)
-                prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-                prod.parent.mkdir(parents=True, exist_ok=True)
-                prod.write_text(production, encoding="utf-8")
-                contracts_path = root / "CatalogContracts.kt"
-                contracts_path.write_text(contracts, encoding="utf-8")
-                batch = {"testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", "ExampleHook")}
-                issues = parity.check_batch(batch, contracts, root)
-                self.assertEqual(len([i for i in issues if "CRITICALITY_MISMATCH" in i]), 1)
-
         original = parity.parse_contract_targets
 
         def buggy(text: str, feature_id: str):
@@ -1398,7 +1040,10 @@ object ExampleHooks {
             modified = [parity.AnyOfGroup(g.group_id, g.candidates, True) for g in anyof]
             return single, modified, errors
 
-        self._patch_and_assert_fails("parse_contract_targets", buggy, correct)
+        self.assert_mutation_detected(
+            TestAnyOfRequirement("test_anyof_criticality_required_preserved"),
+            "parse_contract_targets", buggy,
+        )
 
 
 class TestMultiFunctionExtraction(unittest.TestCase):
@@ -1461,18 +1106,8 @@ object ExampleHooks {
 }
 '''
 
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            prod = root / "tv" / "withaibuild" / "customiuizer" / "mods" / "ExampleHooks.kt"
-            prod.parent.mkdir(parents=True, exist_ok=True)
-            prod.write_text(production, encoding="utf-8")
-            contracts_path = root / "CatalogContracts.kt"
-            contracts_path.write_text(contracts, encoding="utf-8")
-            batch = {
-                "testContract": ("tv/withaibuild/customiuizer/mods/ExampleHooks.kt", ["ExampleHook", "HelperMethod"])
-            }
-            issues = parity.check_batch(batch, contracts, root)
-            self.assertEqual(issues, [])
+        issues = check_example(contracts, production, ["ExampleHook", "HelperMethod"])
+        self.assertEqual(issues, [])
 
 
 if __name__ == "__main__":

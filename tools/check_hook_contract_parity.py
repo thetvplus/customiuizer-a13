@@ -214,13 +214,13 @@ def first_method_literal(args: list[str], class_resolved_from_var: bool) -> str 
 def resolve_class_variables(body: str) -> dict[str, tuple[str, bool]]:
     """Map local variable names to (class_name, is_string_literal).
 
-    - XposedHelpers.findClass* returns a Class<?>, so is_string_literal=False.
+    - XposedHelpers.findClass* and resolver.resolveClass return classes.
     - val x = "com.foo.Bar" is a String class-name binding, so is_string_literal=True.
     """
     mapping: dict[str, tuple[str, bool]] = {}
     pattern = re.compile(
-        r"val\s+([A-Za-z0-9_]+)\s*=\s*XposedHelpers\.(?:findClass|findClassIfExists)\s*\(\s*\"([^\"]+)\"",
-        re.DOTALL,
+        r'val\s+(\w+)\s*=\s*(?:XposedHelpers\.findClass(?:IfExists)?|resolver\.resolveClass)'
+        r'\s*\(\s*"([^"]+)"\s*,',
     )
     for m in pattern.finditer(body):
         mapping[m.group(1)] = (unescape_string(m.group(2)), False)
@@ -316,6 +316,7 @@ def extract_production_targets(source_root: Path, rel_path: str, function_name: 
         return [], [f"UNPARSEABLE_HOOK_SURFACE: cannot locate function {function_name} in {rel_path}"]
     body, line = extracted
     class_vars = resolve_class_variables(body)
+    imports.update((key, name) for key, (name, literal) in class_vars.items() if not literal)
     guarded_ranges = find_guarded_ranges(body)
     targets: list[ProductionTarget] = []
     errors: list[str] = []
@@ -516,9 +517,11 @@ def parse_contract_targets(contracts_text: str, feature_id: str) -> tuple[dict[T
     anyof_groups: list[AnyOfGroup] = []
     errors: list[str] = []
     imports = parse_imports(contracts_text)
-    # find the val <featureId>: HookTargetContract block
+    # A host-only parameter class is resolved with the feature's ClassLoader.
+    name = re.escape(feature_id)
     block_re = re.compile(
-        rf"val\s+{re.escape(feature_id)}\s*:\s*HookTargetContract.*?\{{",
+        rf"(?:val\s+{name}\s*:\s*HookTargetContract\b[^{{\n]*"
+        rf"|fun\s+{name}\s*\([^)]*\)\s*:\s*HookTargetContract\??)\s*\{{",
         re.DOTALL,
     )
     m = block_re.search(contracts_text)
@@ -552,6 +555,7 @@ def parse_contract_targets(contracts_text: str, feature_id: str) -> tuple[dict[T
     if end < 0:
         return results, anyof_groups, errors
     block = contracts_text[open_pos + 1 : end]
+    imports.update((key, name) for key, (name, literal) in resolve_class_variables(block).items() if not literal)
 
     # parse top-level SingleTargetRequirement and AnyOfRequirement blocks
     req_pattern = re.compile(r"(SingleTargetRequirement|AnyOfRequirement)\s*\(", re.DOTALL)

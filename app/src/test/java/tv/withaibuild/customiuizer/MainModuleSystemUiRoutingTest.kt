@@ -1,7 +1,6 @@
 package tv.withaibuild.customiuizer
 
 import android.os.Build
-import android.util.SparseArray
 import android.util.SparseIntArray
 import com.android.systemui.SystemUIApplication
 import io.github.libxposed.api.XposedModuleInterface
@@ -16,10 +15,9 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.FakeSharedPreferences
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
+import tv.withaibuild.customiuizer.utils.PreferenceBootstrap
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Integration tests for MainModule -> SystemUiInstaller startup gating.
@@ -46,6 +44,7 @@ class MainModuleSystemUiRoutingTest {
 
     private val classLoader = this.javaClass.classLoader!!
     private lateinit var fakeSharedPreferences: FakeSharedPreferences
+    private var watcherAttempts = 0
 
     @Before
     fun setUp() {
@@ -53,7 +52,7 @@ class MainModuleSystemUiRoutingTest {
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
         Build.VERSION.SDK_INT = Build.VERSION_CODES.TIRAMISU
-        resetResourceHooks()
+        FakeXposedInterface.resetResourceHooks()
         fakeSharedPreferences = FakeSharedPreferences()
         FakeXposedInterface.remotePreferences = fakeSharedPreferences
     }
@@ -65,34 +64,7 @@ class MainModuleSystemUiRoutingTest {
         MainModule.mPrefs = PrefMap()
         Build.VERSION.SDK_INT = 0
         fakeSharedPreferences.reset()
-        resetResourceHooks()
-    }
-
-    private fun resetResourceHooks() {
-        val resHooks = MainModule.getResHooks()
-        val installStateClass = Class.forName("tv.withaibuild.customiuizer.mods.utils.ResourceHooks\$InstallState")
-        val uninstallField = installStateClass.getDeclaredField("UNINSTALLED").apply { isAccessible = true }
-        ResourceHooks::class.java.getDeclaredField("installState").apply {
-            isAccessible = true
-            (get(resHooks) as AtomicReference<Any>).set(uninstallField.get(null))
-        }
-        ResourceHooks::class.java.getDeclaredField("installedMask").apply {
-            isAccessible = true
-            (get(resHooks) as AtomicInteger).set(0)
-        }
-        ResourceHooks::class.java.getDeclaredField("fakes").apply {
-            isAccessible = true
-            (get(resHooks) as SparseIntArray).clear()
-        }
-        ResourceHooks::class.java.getDeclaredField("unresolved").apply {
-            isAccessible = true
-            (get(resHooks) as ConcurrentHashMap<*, *>).clear()
-        }
-        ResourceHooks::class.java.getDeclaredField("active").apply {
-            isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            (get(resHooks) as AtomicReference<SparseArray<Any?>>).set(SparseArray())
-        }
+        FakeXposedInterface.resetResourceHooks()
     }
 
     private fun moduleLoadedParam(process: String): XposedModuleInterface.ModuleLoadedParam =
@@ -122,10 +94,13 @@ class MainModuleSystemUiRoutingTest {
         } as XposedModuleInterface.PackageReadyParam
 
     private fun moduleWithPrefs(prefs: Map<String, Any>): MainModule {
-        fakeSharedPreferences.setAll(prefs)
-        fakeSharedPreferences.failFirstRegister = false
         fakeSharedPreferences.reset()
-        fakeSharedPreferences.failFirstRegister = false
+        watcherAttempts = 0
+        fakeSharedPreferences.beforeRegister = {
+            if (Thread.currentThread().stackTrace.any {
+                it.className == PreferenceBootstrap::class.java.name && it.methodName == "ensureWatcher"
+            }) watcherAttempts++
+        }
         fakeSharedPreferences.setAll(prefs)
         val module = MainModule()
         module.attachFramework(FakeXposedInterface.create()) {}
@@ -154,18 +129,18 @@ class MainModuleSystemUiRoutingTest {
         val registerAttempts: Int,
         val registerSuccess: Int,
         val watcherAttempts: Int,
-        val activeListeners: Set<String>
+        val activeListeners: Int
     )
 
-    private fun before(module: MainModule): GateSnapshot {
+    private fun snapshot(): GateSnapshot {
         return GateSnapshot(
             hooks = FakeXposedInterface.recordedHooks.size,
             resources = resourceHookCount(),
             fakes = fakesCount(),
             registerAttempts = fakeSharedPreferences.registerAttemptCount,
             registerSuccess = fakeSharedPreferences.registerCount,
-            watcherAttempts = fakeSharedPreferences.systemUiWatcherRegisterAttempts,
-            activeListeners = fakeSharedPreferences.activeListenerIdentities
+            watcherAttempts = watcherAttempts,
+            activeListeners = fakeSharedPreferences.activeListenerCount
         )
     }
 
@@ -173,20 +148,20 @@ class MainModuleSystemUiRoutingTest {
         val app = SystemUIApplication()
         val recorded = FakeXposedInterface.findHook("com.android.systemui.SystemUIApplication", "onCreate")
         assertNotNull("SystemUIApplication#onCreate hook must be installed", recorded)
-        FakeXposedInterface.executeAfter(recorded!!, app)
+        recorded!!.intercept(app)
         return app
     }
 
     @Test
     fun allOff_doesNotInstallSystemUiHooksOrOnCreate() {
         val module = moduleWithPrefs(emptyMap())
-        val beforeLoaded = before(module)
+        val beforeLoaded = snapshot()
 
         // onModuleLoaded does not register the preference listener.
         assertEquals(0, beforeLoaded.registerSuccess)
-        assertEquals(0, beforeLoaded.activeListeners.size)
+        assertEquals(0, beforeLoaded.activeListeners)
 
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertEquals("no onCreate hook", base.hooks, FakeXposedInterface.recordedHooks.size)
@@ -194,41 +169,41 @@ class MainModuleSystemUiRoutingTest {
         assertEquals(base.fakes, fakesCount())
         // PreferenceBootstrap baseline listener registered by initPrefs().
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
-        assertEquals(base.activeListeners.size + 1, fakeSharedPreferences.activeListenerIdentities.size)
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
-        assertEquals(0, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.activeListeners + 1, fakeSharedPreferences.activeListenerCount)
+        assertEquals(base.watcherAttempts, watcherAttempts)
+        assertEquals(0, watcherAttempts)
     }
 
     @Test
     fun launcherActionInSystemUiProcess_doesNotTriggerInstall() {
         val module = moduleWithPrefs(mapOf("launcher_swipedown_action" to 2))
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertEquals("no onCreate hook", base.hooks, FakeXposedInterface.recordedHooks.size)
         assertEquals(base.resources, resourceHookCount())
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.watcherAttempts, watcherAttempts)
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
-        assertEquals(base.activeListeners.size + 1, fakeSharedPreferences.activeListenerIdentities.size)
+        assertEquals(base.activeListeners + 1, fakeSharedPreferences.activeListenerCount)
     }
 
     @Test
     fun unknownActionInSystemUiProcess_doesNotTriggerInstall() {
         val module = moduleWithPrefs(mapOf("unknown_feature_action" to 2))
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertEquals("no onCreate hook", base.hooks, FakeXposedInterface.recordedHooks.size)
         assertEquals(base.resources, resourceHookCount())
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.watcherAttempts, watcherAttempts)
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
-        assertEquals(base.activeListeners.size + 1, fakeSharedPreferences.activeListenerIdentities.size)
+        assertEquals(base.activeListeners + 1, fakeSharedPreferences.activeListenerCount)
     }
 
     @Test
     fun validSystemUiAction_installsOnCreateHookAndExecutesWatchPreferencesOnce() {
         val module = moduleWithPrefs(mapOf("controls_backlong_action" to 2))
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertTrue("SystemUI onCreate hook should be installed", FakeXposedInterface.recordedHooks.size > base.hooks)
@@ -237,8 +212,8 @@ class MainModuleSystemUiRoutingTest {
         // After onPackageReady the baseline is active; no SystemUI watcher has
         // registered yet (and ensureWatcher will be a no-op once it is called).
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
-        assertEquals(base.activeListeners.size + 1, fakeSharedPreferences.activeListenerIdentities.size)
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.activeListeners + 1, fakeSharedPreferences.activeListenerCount)
+        assertEquals(base.watcherAttempts, watcherAttempts)
 
         // First onCreate after-callback runs setupStatusBar and watchPreferences.
         // Because the baseline listener is already active, ensureWatcher does not
@@ -248,22 +223,22 @@ class MainModuleSystemUiRoutingTest {
         executeSystemUiOnCreate()
         assertEquals(base.fakes + 2, fakesCount())
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
-        assertEquals(base.activeListeners.size + 1, fakeSharedPreferences.activeListenerIdentities.size)
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.activeListeners + 1, fakeSharedPreferences.activeListenerCount)
+        assertEquals(base.watcherAttempts, watcherAttempts)
 
         // Second onCreate after-callback is a no-op due to isHooked.
-        val beforeSecond = before(module)
+        val beforeSecond = snapshot()
         executeSystemUiOnCreate()
         assertEquals(beforeSecond.fakes, fakesCount())
         assertEquals(beforeSecond.registerSuccess, fakeSharedPreferences.registerCount)
-        assertEquals(beforeSecond.activeListeners.size, fakeSharedPreferences.activeListenerIdentities.size)
-        assertEquals(beforeSecond.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(beforeSecond.activeListeners, fakeSharedPreferences.activeListenerCount)
+        assertEquals(beforeSecond.watcherAttempts, watcherAttempts)
     }
 
     @Test
     fun resourceOnlyFeature_isNotSkippedByGate() {
         val module = moduleWithPrefs(mapOf("system_statusbarheight" to 20))
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertTrue("Resource hooks should be installed for system_statusbarheight", resourceHookCount() > base.resources)
@@ -271,7 +246,7 @@ class MainModuleSystemUiRoutingTest {
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
 
         // Watcher/ensure path is only invoked after onCreate.
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.watcherAttempts, watcherAttempts)
         executeSystemUiOnCreate()
         assertEquals(base.fakes + 1, fakesCount())
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
@@ -280,7 +255,7 @@ class MainModuleSystemUiRoutingTest {
     @Test
     fun navbarResourceOnlyFeature_isNotSkippedByGate() {
         val module = moduleWithPrefs(mapOf("controls_navbarheight" to 20))
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertTrue("Resource hooks should be installed for controls_navbarheight", resourceHookCount() > base.resources)
@@ -291,11 +266,11 @@ class MainModuleSystemUiRoutingTest {
     @Test
     fun nonSystemUiPackage_doesNotInstallSystemUiHooks() {
         val module = moduleWithPrefs(mapOf("controls_backlong_action" to 2))
-        val base = before(module)
+        val base = snapshot()
         module.onPackageReady(packageReadyParam("com.some.other.app", "com.some.other.app"))
 
         assertEquals(base.hooks, FakeXposedInterface.recordedHooks.size)
-        assertEquals(base.watcherAttempts, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(base.watcherAttempts, watcherAttempts)
         assertEquals(base.registerSuccess, fakeSharedPreferences.registerCount)
         assertEquals(0, fakeSharedPreferences.registerCount)
     }
@@ -306,29 +281,29 @@ class MainModuleSystemUiRoutingTest {
         val first = moduleWithPrefs(mapOf("controls_backlong_action" to 2))
         first.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
         executeSystemUiOnCreate()
-        val afterFirst = before(first)
+        val afterFirst = snapshot()
 
         // Simulate tearDown / setUp reset manually.
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
         fakeSharedPreferences.reset()
-        resetResourceHooks()
+        FakeXposedInterface.resetResourceHooks()
         FakeXposedInterface.remotePreferences = fakeSharedPreferences
 
         // Second run: all-off. No previous watcher should leak.
         val second = moduleWithPrefs(emptyMap())
-        val beforeSecond = before(second)
+        val beforeSecond = snapshot()
         second.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
         assertEquals("second run starts with no hooks", 0, beforeSecond.hooks)
-        assertEquals("second run starts with no active listeners", 0, beforeSecond.activeListeners.size)
+        assertEquals("second run starts with no active listeners", 0, beforeSecond.activeListeners)
         assertEquals("second run starts with no register attempts", 0, beforeSecond.registerAttempts)
 
         assertEquals("no onCreate hook", beforeSecond.hooks, FakeXposedInterface.recordedHooks.size)
-        assertEquals(0, fakeSharedPreferences.systemUiWatcherRegisterAttempts)
+        assertEquals(0, watcherAttempts)
         assertEquals(1, fakeSharedPreferences.registerCount)
-        assertEquals(1, fakeSharedPreferences.activeListenerIdentities.size)
+        assertEquals(1, fakeSharedPreferences.activeListenerCount)
 
         // Original first-run state should not be confused with the second.
         assertTrue("first run had more hooks", afterFirst.hooks > 0)

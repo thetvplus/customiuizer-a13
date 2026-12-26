@@ -1,8 +1,5 @@
 package tv.withaibuild.customiuizer.mods.utils
 
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -10,6 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import tv.withaibuild.customiuizer.utils.runConcurrently
 
 /**
  * Pins the contract of the simulated instance fields on A13.
@@ -141,32 +139,15 @@ class AdditionalInstanceFieldTest {
         val threads = 8
         val perThread = 5_000
         val owners = List(threads) { Any() }
-        val start = CountDownLatch(1)
-        val done = CountDownLatch(threads)
-        val failure = AtomicReference<Throwable?>(null)
-
-        for (index in 0 until threads) {
-            Thread {
-                try {
-                    start.await()
-                    val owner = owners[index]
-                    for (round in 0 until perThread) {
-                        XposedHelpers.setAdditionalInstanceField(owner, "round", round)
-                        assertEquals(round, XposedHelpers.getAdditionalInstanceField(owner, "round"))
-                        // Churn other owners so the shared map is genuinely contended.
-                        XposedHelpers.getAdditionalInstanceField(owners[(index + 1) % threads], "round")
-                    }
-                } catch (t: Throwable) {
-                    failure.compareAndSet(null, t)
-                } finally {
-                    done.countDown()
-                }
-            }.apply { isDaemon = true }.start()
+        runConcurrently(threads) { index ->
+            val owner = owners[index]
+            val neighbor = owners[(index + 1) % threads]
+            for (round in 0 until perThread) {
+                XposedHelpers.setAdditionalInstanceField(owner, "round", round)
+                assertEquals(round, XposedHelpers.getAdditionalInstanceField(owner, "round"))
+                XposedHelpers.getAdditionalInstanceField(neighbor, "round")
+            }
         }
-
-        start.countDown()
-        assertTrue("workers did not finish", done.await(60, TimeUnit.SECONDS))
-        failure.get()?.let { throw AssertionError("concurrent access failed", it) }
 
         for (owner in owners) {
             assertEquals(perThread - 1, XposedHelpers.getAdditionalInstanceField(owner, "round"))

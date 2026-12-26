@@ -150,18 +150,18 @@ object SystemNotificationAndShareHooks {
                     }
                     val dark = mContext.resources.configuration.isNightModeActive
                     val cs = XposedHelpers.newInstance(ColorScheme, primaryColor, dark, finalContentStyle)
-                    val accent1 = XposedHelpers.callMethod(cs, "getAccent1") as? List<Int> ?: return
-                    val n1 = XposedHelpers.getObjectField(cs, "neutral1") as? List<Int> ?: return
-                    val n2 = XposedHelpers.getObjectField(cs, "neutral2") as? List<Int> ?: return
-
-                    val bgColor = accent1[if (dark) 5 else 6]
+                    val accent = XposedHelpers.callMethod(cs, "getAccent1") as? List<*> ?: return
+                    val neutral = XposedHelpers.getObjectField(cs, "neutral1") as? List<*> ?: return
+                    val secondary = XposedHelpers.getObjectField(cs, "neutral2") as? List<*> ?: return
+                    val bgColor = accent.getOrNull(if (dark) 5 else 6) as? Int ?: return
+                    val protection = neutral.getOrNull(1) as? Int ?: return
+                    val mPrimaryTextColor = neutral.getOrNull(if (dark) 1 else 10) as? Int ?: return
+                    val mSecondaryTextColor = secondary.getOrNull(if (dark) 3 else 8) as? Int ?: return
+                    val mProtectionColor = ColorUtils.blendARGB(protection, bgColor, 0.7f)
                     val mParams = XposedHelpers.getObjectField(builder, "mParams")
                     XposedHelpers.callMethod(mParams, "reset")
                     XposedHelpers.callMethod(builder, "getColors", mParams)
                     val mColors = XposedHelpers.getObjectField(builder, "mColors")
-                    val mProtectionColor = ColorUtils.blendARGB(n1[1], bgColor, 0.7f)
-                    val mPrimaryTextColor = n1[if (dark) 1 else 10]
-                    val mSecondaryTextColor = n2[if (dark) 3 else 8]
                     XposedHelpers.setObjectField(mColors, "mProtectionColor", mProtectionColor)
                     XposedHelpers.setAdditionalInstanceField(mN, "mProtectionColor", mProtectionColor)
                     XposedHelpers.setObjectField(mColors, "mPrimaryTextColor", mPrimaryTextColor)

@@ -28,21 +28,25 @@
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
-		android:title="@string/miuizer"
+		android:title="@string/settings"
 		android:key="pref_key_miuizer">
+		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
+			android:key="pref_key_miuizer_locale"
+			android:title="@string/miuizer_locale_title"
+			android:persistent="false"
+			android:defaultValue="auto"
+			miuizer:valueAsSummary="true" />
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_miuizer_launchericon"
+			android:title="@string/miuizer_show_launchericon_title"
+			android:defaultValue="true" />
 		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 			android:key="pref_key_miuizer_settingsiconpos"
 			android:title="@string/miuizer_show_settingsicon_title"
-			android:summary="@string/miuizer_show_settingsicon_summ"
 			android:entries="@array/settingsicon"
 			android:entryValues="@array/settingsicon_val"
 			miuizer:valueAsSummary="true"
 			android:defaultValue="1" />
-		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
-			android:key="pref_key_miuizer_launchericon"
-			android:summary="@string/miuizer_show_launchericon_summ"
-			android:title="@string/miuizer_show_launchericon_title"
-			android:defaultValue="true" />
 	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
 
 </PreferenceScreen>

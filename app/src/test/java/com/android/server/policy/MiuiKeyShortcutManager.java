@@ -1,12 +1,10 @@
 package com.android.server.policy;
 
-import android.content.Context;
-
-/** Test stub for MiuiKeyShortcutManager reflection targets. */
+/** HyperOS 1 separates the availability check from the configured camera mode. */
 public class MiuiKeyShortcutManager {
-    public Context mContext;
-
-    public boolean getVolumeKeyLaunchCamera() {
+    public boolean isEnableVolumeDownKeyLaunchCamera() {
         return false;
     }
+
+    public int getVolumeDownKeyLaunchCamera() { return 0; }
 }

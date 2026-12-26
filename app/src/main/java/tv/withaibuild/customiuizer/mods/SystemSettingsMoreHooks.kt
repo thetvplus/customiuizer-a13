@@ -75,7 +75,7 @@ object SystemSettingsMoreHooks {
             }
             ModuleHelper.findAndHookMethod("com.android.server.usb.UsbDeviceManager\$UsbHandler", lpparam.classLoader, "handleMessage", Message::class.java, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    val msg = param.args[0] as? Message ?: return
+                    val msg = param.getArg(0) as? Message ?: return
                     var setUnlockedFunc = 12
                     try {
                         setUnlockedFunc = XposedHelpers.getStaticIntField(XposedHelpers.findClass("com.android.server.usb.UsbDeviceManager", lpparam.classLoader), "MSG_SET_SCREEN_UNLOCKED_FUNCTIONS")

@@ -39,7 +39,7 @@ object LauncherAnimationHooks {
             override fun before(param: BeforeHookCallback) {
                 val scale = currentAnimatorScale()
                 if (scale == 1.0f) return
-                param.getArgs()[2] = scaleStiffness(param.getArg(2) as? Float ?: 0f, scale)
+                param.args[2] = scaleStiffness(param.getArg(2) as? Float ?: 0f, scale)
             }
         })
 
@@ -47,16 +47,16 @@ object LauncherAnimationHooks {
             override fun before(param: BeforeHookCallback) {
                 val scale = currentAnimatorScale()
                 if (scale == 1.0f) return
-                XposedHelpers.setFloatField(param.getThisObject(), "mCenterXStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mCenterXStiffness"), scale))
-                XposedHelpers.setFloatField(param.getThisObject(), "mCenterYStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mCenterYStiffness"), scale))
-                XposedHelpers.setFloatField(param.getThisObject(), "mWidthStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mWidthStiffness"), scale))
-                XposedHelpers.setFloatField(param.getThisObject(), "mRadiusStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mRadiusStiffness"), scale))
-                XposedHelpers.setFloatField(param.getThisObject(), "mAlphaStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mAlphaStiffness"), scale))
+                XposedHelpers.setFloatField(param.thisObject, "mCenterXStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mCenterXStiffness"), scale))
+                XposedHelpers.setFloatField(param.thisObject, "mCenterYStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mCenterYStiffness"), scale))
+                XposedHelpers.setFloatField(param.thisObject, "mWidthStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mWidthStiffness"), scale))
+                XposedHelpers.setFloatField(param.thisObject, "mRadiusStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mRadiusStiffness"), scale))
+                XposedHelpers.setFloatField(param.thisObject, "mAlphaStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mAlphaStiffness"), scale))
                 try {
-                    XposedHelpers.setFloatField(param.getThisObject(), "mRatioStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mRatioStiffness"), scale))
+                    XposedHelpers.setFloatField(param.thisObject, "mRatioStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mRatioStiffness"), scale))
                 } catch (t: Throwable) {
                     RuntimeFatality.throwIfFatal(t)
-                    XposedHelpers.setFloatField(param.getThisObject(), "mRadioStiffness", scaleStiffness(XposedHelpers.getFloatField(param.getThisObject(), "mRadioStiffness"), scale))
+                    XposedHelpers.setFloatField(param.thisObject, "mRadioStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mRadioStiffness"), scale))
                 }
             }
         }
@@ -86,7 +86,7 @@ object LauncherAnimationHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "onCreate", Bundle::class.java, object : MethodHook() {
             @SuppressLint("SourceLockedOrientationActivity")
             override fun after(param: AfterHookCallback) {
-                val act = param.getThisObject() as? Activity ?: return
+                val act = param.thisObject as? Activity ?: return
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             }
         })
@@ -122,7 +122,7 @@ object LauncherAnimationHooks {
                 if (param.getArgsCount() == 3) {
                     if (XposedHelpers.getAdditionalStaticField(utilsClass, "customBlurRatio") != null) {
                         val blurRatio = MainModule.mPrefs.getInt("system_recents_blur", 100) / 100f
-                        param.getArgs()[0] = blurRatio
+                        param.args[0] = blurRatio
                         XposedHelpers.removeAdditionalStaticField(utilsClass, "customBlurRatio")
                     }
                 }

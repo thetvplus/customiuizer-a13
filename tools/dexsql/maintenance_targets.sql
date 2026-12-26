@@ -3,6 +3,29 @@
 SELECT file_id, source_path, entry_name, class_count
 FROM dex_files ORDER BY file_id;
 
+-- miui-services.jar: MIUI 14 and HyperOS 1 expose different names for the same gestures.
+SELECT d.source_path, d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormGestureController;'
+       AND m.method_name IN ('notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
+   OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiKeyShortcutManager;'
+       AND m.method_name IN ('getVolumeKeyLaunchCamera', 'isEnableVolumeDownKeyLaunchCamera',
+                             'getVolumeDownKeyLaunchCamera', 'getDoubleVolumeDownKeyFunction'))
+   OR m.method_descriptor = 'Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z'
+ORDER BY d.file_id, m.method_descriptor;
+
+SELECT DISTINCT d.source_path, d.entry_name, c.method, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE (c.method LIKE 'Lcom/android/server/wm/MiuiFreeFormGestureController;->notifyFullScreen%'
+       AND c.callee_name IN ('notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
+   OR (c.method LIKE 'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;->intercept%'
+       AND c.callee IN (
+          'Lcom/android/server/policy/MiuiKeyShortcutManager;->getVolumeKeyLaunchCamera()Z',
+          'Lcom/android/server/policy/MiuiKeyShortcutManager;->isEnableVolumeDownKeyLaunchCamera()Z',
+          'Lcom/android/server/policy/MiuiKeyShortcutManager;->getDoubleVolumeDownKeyFunction()Ljava/lang/String;',
+          'Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z'))
+ORDER BY d.source_path, d.entry_name, c.method, c.callee;
+
 -- services.jar: H03-H07 bundle definitions. Decode only the selected callers.
 SELECT file_id, descriptor, method_kind
 FROM methods WHERE method_kind IS NOT NULL AND (
@@ -129,6 +152,7 @@ ORDER BY callee;
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE m.method_descriptor IN (
+    'Lcom/android/systemui/statusbar/phone/NotificationsQuickSettingsContainer;->onFinishInflate()V',
     'Lcom/android/systemui/statusbar/phone/CentralSurfacesImpl;->onTouchEvent(Landroid/view/MotionEvent;)V',
     'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessController;->setBrightness(F)V'
 ) ORDER BY m.method_descriptor;
@@ -207,21 +231,47 @@ WHERE method_class = 'Lcom/android/server/power/PowerManagerService;'
   AND method_name = 'updateIsPoweredLocked'
   AND callee_name = 'wakePowerGroupLocked';
 
--- services.jar: status-bar configuration cache and live Insets source geometry.
-SELECT d.entry_name, m.method_descriptor
+-- services.jar: status-bar configuration cache and rotated cutout geometry.
+SELECT d.source_path, d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
-WHERE (m.class_descriptor = 'Lcom/android/server/wm/DisplayPolicy;'
-       AND m.method_name IN ('getStatusBarHeight', 'getStatusBarHeightForRotation'))
-   OR (m.class_descriptor = 'Lcom/android/server/wm/DisplayContent;'
-       AND m.method_name = 'calculateDisplayCutoutForRotation')
-   OR (m.class_descriptor = 'Lcom/android/server/wm/utils/WmDisplayCutout;'
-       AND m.method_name = 'getDisplayCutout')
-ORDER BY m.method_descriptor;
+WHERE m.method_descriptor IN (
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeight(Lcom/android/server/wm/DisplayFrames;)I',
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeightForRotation(I)I',
+ 'Lcom/android/server/wm/DisplayContent;->calculateDisplayCutoutForRotation(I)Lcom/android/server/wm/utils/WmDisplayCutout;',
+ 'Lcom/android/server/wm/utils/WmDisplayCutout;->getDisplayCutout()Landroid/view/DisplayCutout;')
+ORDER BY d.file_id, m.method_descriptor;
 
-SELECT DISTINCT method, callee FROM method_calls
-WHERE callee_class = 'Lcom/android/server/wm/DisplayPolicy;'
-  AND callee_name IN ('getStatusBarHeight', 'getStatusBarHeightForRotation')
-ORDER BY method, callee;
+SELECT d.source_path, d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE f.field_descriptor IN (
+ 'Lcom/android/server/wm/DisplayPolicy;->mStatusBarHeightForRotation:[I',
+ 'Lcom/android/server/wm/DisplayPolicy;->mUiContext:Landroid/content/Context;',
+ 'Lcom/android/server/wm/DisplayPolicy;->mDisplayContent:Lcom/android/server/wm/DisplayContent;')
+ORDER BY d.file_id, f.field_descriptor;
+
+SELECT DISTINCT d.source_path, d.entry_name, c.method, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE c.callee IN (
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeight(Lcom/android/server/wm/DisplayFrames;)I',
+ 'Lcom/android/server/wm/DisplayPolicy;->getStatusBarHeightForRotation(I)I')
+ORDER BY d.source_path, d.entry_name, c.method, c.callee;
+
+-- MiuiSystemUI.apk: both navigation containers exist before attachment. Check rotation and tint owners.
+SELECT d.entry_name, m.descriptor
+FROM methods m JOIN dex_files d USING (file_id)
+WHERE m.method_kind IS NOT NULL AND (
+  (m.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarView;'
+   AND m.name IN ('updateOrientationViews', 'updateCurrentView', 'updateCurrentRotation', 'onConfigurationChanged'))
+  OR (m.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarTransitions;' AND m.name = 'applyDarkIntensity')
+  OR (m.class_descriptor = 'Lcom/android/systemui/statusbar/phone/MiuiKeyButtonRipple;' AND m.name = '<init>')
+) ORDER BY d.entry_name, m.descriptor;
+
+SELECT d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE (f.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarView;'
+       AND f.field_name IN ('mHorizontal', 'mVertical', 'mCurrentRotation'))
+   OR (f.class_descriptor = 'Lcom/android/systemui/navigationbar/NavigationBarTransitions;' AND f.field_name = 'mView')
+ORDER BY d.entry_name, f.field_descriptor;
 
 -- MiuiSystemUI.apk: real status-bar window height uses the framework dimension.
 SELECT DISTINCT method, callee FROM method_calls
@@ -373,3 +423,40 @@ WHERE callee_name IN ('shouldUseLowPriorityView', 'recheckLowPriorityViewAndInfl
    OR (method_class LIKE '%LowPriorityInflationHelper;' AND callee_name IN ('isAmbient', 'isChildInGroup'))
    OR (method_class LIKE '%NotificationContentInflater;' AND callee_name = 'makeLowPriorityContentView')
 ORDER BY method, callee;
+
+-- Clock placement uses the base clock and cutout in both layouts.
+SELECT d.source_path, d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE m.method_descriptor IN (
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->updateLayoutForCutout()V',
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->updateSafeInsets()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->updateNotificationIconAreaInnnerParent()V')
+ORDER BY d.source_path, d.entry_name, m.method_descriptor;
+
+-- Verify the actual bindings. mMiuiClock and the left icon strip are version-specific.
+SELECT DISTINCT d.source_path, d.entry_name, a.method, a.field
+FROM method_field_accesses a JOIN dex_files d USING (file_id)
+WHERE a.method IN (
+ 'Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->onFinishInflate()V',
+ 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;->updateNotificationIconAreaInnnerParent()V')
+  AND a.field_name IN ('mClock', 'mMiuiClock', 'mCutoutSpace', 'mSystemIconArea', 'mStatusBarLeftContainer',
+                       'mDripStatusBarLeftStatusIconArea', 'mDripStatusBarNotificationIconArea', 'mCurrentStatusBarType')
+ORDER BY d.source_path, d.entry_name, a.method, a.field;
+
+-- SystemUI: check the native matrix and listener type before testing themed layouts.
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor = 'Lcom/android/keyguard/KeyguardPINView;' AND field_name = 'mViews')
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/MiuiStatusBarClockController;'
+       AND field_name = 'mClockListeners');
+
+-- miui-services references do not establish definitions in miui-framework.
+SELECT descriptor, method_kind FROM methods
+WHERE (class_descriptor = 'Landroid/util/MiuiMultiWindowAdapter;'
+       AND name IN ('getFreeformBlackList', 'setFreeformBlackList', 'getFreeformBlackListFromCloud',
+                    'getStartFromFreeformBlackListFromCloud', 'getListFromCloudData'))
+   OR (class_descriptor = 'Landroid/util/MiuiMultiWindowUtils;'
+       AND name IN ('isForceResizeable', 'isPkgMainActivityResizeable'))
+ORDER BY descriptor;

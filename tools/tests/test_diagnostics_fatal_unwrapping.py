@@ -9,7 +9,7 @@ RUNTIME_FATALITY = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild"
 DIAGNOSTIC_RECORDER = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "diagnostics" / "DiagnosticRecorder.kt"
 ROM_ENV_DIAG = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "compat" / "RomEnvironmentDiagnostics.kt"
 FEATURE_DISPATCHER = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "catalog" / "FeatureDispatcher.kt"
-MODULE_HELPER = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "utils" / "ModuleHelper.java"
+MODULE_HELPER = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "utils" / "ModuleHelper.kt"
 
 
 class DiagnosticsFatalUnwrappingContractTest(unittest.TestCase):
@@ -233,9 +233,9 @@ class DiagnosticsFatalUnwrappingContractTest(unittest.TestCase):
         self.assertNotIn("RuntimeFatality", self.dispatcher_text)
         self.assertIn("FeatureDispatcher", self.dispatcher_text)
 
-    def test_module_helper_not_modified(self):
+    def test_module_helper_shares_fatal_boundary(self):
         helper_text = MODULE_HELPER.read_text(encoding="utf-8")
-        self.assertIn("public class ModuleHelper", helper_text)
+        self.assertIn("import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality.throwIfFatal", helper_text)
 
     def test_xposed_helpers_not_modified(self):
         xposed = REPO / "app" / "src" / "main" / "java" / "tv" / "withaibuild" / "customiuizer" / "mods" / "utils" / "XposedHelpers.java"
