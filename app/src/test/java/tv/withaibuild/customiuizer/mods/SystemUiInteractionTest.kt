@@ -1,11 +1,16 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.app.Application
-import androidx.core.net.toUri
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.pm.ApplicationInfo
 import android.view.HapticFeedbackConstants
+import androidx.core.net.toUri
 import com.android.systemui.qs.tileimpl.MiuiQSFactory
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.tiles.MiuiNfcTile
+import com.android.systemui.statusbar.notification.collection.NotificationEntry
+import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import miui.util.HapticFeedbackUtil
 import org.junit.After
@@ -26,7 +31,7 @@ import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
-class CustomTileTest {
+class SystemUiInteractionTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val factory = MiuiQSFactory()
     private val loader = javaClass.classLoader!!
@@ -150,5 +155,63 @@ class CustomTileTest {
         click()
         assertEquals(listOf(HapticFeedbackConstants.VIRTUAL_KEY to false,
             HapticFeedbackConstants.LONG_PRESS to true), HapticFeedbackUtil.events)
+    }
+
+    @Test fun notificationBuilderReceivesAllColorsAfterResetAndRebind() {
+        val builder = Notification.Builder(context, "alerts")
+        for (reset in listOf(true, false)) {
+            val primary = if (reset) 2 else 5
+            SystemNotificationAndShareHooks.NotificationPalette(context.applicationInfo, false, 1, primary, 3, 4)
+                .applyTo(builder, reset)
+            val colors = XposedHelpers.getObjectField(builder, "mColors")
+            assertEquals(1, XposedHelpers.getIntField(colors, "mProtectionColor"))
+            assertEquals(primary, XposedHelpers.getIntField(colors, "mPrimaryTextColor"))
+            assertEquals(3, XposedHelpers.getIntField(colors, "mSecondaryTextColor"))
+        }
+    }
+
+    @Test fun notificationTintFollowsTheSelectedUserAndCurrentTheme() {
+        val prefs = MainModule.mPrefs
+        prefs["system_colorizenotifs"] = "3"
+        prefs["system_colorizenotifs_apps"] = setOf(context.packageName)
+        SystemNotificationAndShareHooks.ColorizeNotificationCardHook(param)
+        val manager = context.getSystemService(NotificationManager::class.java)!!
+        manager.notify(1, Notification.Builder(context, "alerts").setSmallIcon(android.R.drawable.ic_dialog_info).build())
+        val posted = manager.activeNotifications.single()
+        val n = posted.notification!!
+        val info = ApplicationInfo().apply { packageName = context.packageName }
+        XposedHelpers.callMethod(n.extras, "putParcelable", "android.appInfo", info)
+        val row = ExpandableNotificationRow(context).apply {
+            mEntry = NotificationEntry().apply { mSbn = posted }
+        }
+        val dark = context.resources.configuration.isNightModeActive
+        fun attach(night: Boolean) {
+            SystemNotificationAndShareHooks.NotificationPalette(info, night, 1, 2, 3, 0xff112233.toInt()).attachTo(n)
+        }
+        fun update() {
+            invokeRecordedRomHook(row, "updateNotificationColor", emptyList())
+            invokeRecordedRomHook(row, "onNotificationUpdated", emptyList())
+        }
+        attach(dark)
+        update()
+        update()
+        assertEquals(3, row.mNotificationColor)
+        assertEquals(0x9e112233.toInt(), row.mCurrentBackgroundTint)
+        assertEquals(1, row.tintChanges)
+
+        row.mCurrentBackgroundTint = 0
+        info.uid += 100_000
+        update()
+        assertEquals(0, row.mNotificationColor)
+        attach(!dark)
+        update()
+        assertEquals(0, row.mNotificationColor)
+        attach(dark)
+        prefs["system_colorizenotifs"] = "2"
+        update()
+        assertEquals(0, row.mNotificationColor)
+        assertEquals(0, row.mCurrentBackgroundTint)
+        assertEquals(1, row.tintChanges)
+        manager.cancel(1)
     }
 }

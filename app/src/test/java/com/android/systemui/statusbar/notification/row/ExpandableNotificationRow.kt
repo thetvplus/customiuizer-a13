@@ -4,7 +4,18 @@ import android.view.View
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.render.GroupMembershipManager
 
-class ExpandableNotificationRow : View(null) {
+class ExpandableNotificationRow(context: android.content.Context? = null) : View(context) {
+    @JvmField var mNotificationColor = 0
+    @JvmField var mCurrentBackgroundTint = 0
+    var tintChanges = 0
+
+    fun onNotificationUpdated() {}
+    fun updateNotificationColor() { mNotificationColor = 0 }
+    fun setBackgroundTintColor(tint: Int) {
+        mCurrentBackgroundTint = tint
+        tintChanges++
+    }
+
     var mSbn: Any? = null
     var dozing = false
 

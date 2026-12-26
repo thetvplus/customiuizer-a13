@@ -24,6 +24,7 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 
 | 范围 | 分类与 A13 结论 |
 | --- | --- |
+| 通知取色 | `A13_COMPAT_VARIANT`。参考 [A14 的通知配色与宿主重置](https://github.com/thetvplus/customiuizer-a14/blob/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/SystemColorizeNotificationHooks.kt)。A13 用包名、用户编号顺序取图标，保留 List 色阶与三个原生内容入口。[ROM 证据](rom-intelligence/A13_SAMPLES.md#通知取色与复用) |
 | 5G、刷新频率和磁贴振动 | `A13_COMPAT_VARIANT`。参考 [A14 开发分支的磁贴安装与回滚](https://github.com/thetvplus/customiuizer-a14/commit/4e5e1a2a6f3d5d35b5cd95e4265c08cac562ca40)。A13 由原厂工厂负责初始化，按实例管理监听，在公共点击入口处理振动。[ROM 证据](rom-intelligence/A13_SAMPLES.md#磁贴与键盘返回图标) |
 | 键盘返回图标 | `UPSTREAM_INTENT_EQUIVALENT`。保留 A13 旧设置键，只补国行手势导航提前返回时缺失的图标更新。国际版继续使用宿主逻辑。[ROM 证据](rom-intelligence/A13_SAMPLES.md#磁贴与键盘返回图标) |
 | 导航栏附加按键 | `A13_COMPAT_VARIANT`。沿用 A13 的横竖容器和旋转顺序，参考 [A14 的按键变色处理](https://github.com/thetvplus/customiuizer-a14/blob/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/Controls.kt)，只在跨越深浅阈值时更换图标。[ROM 证据](rom-intelligence/A13_SAMPLES.md#导航栏附加按键) |

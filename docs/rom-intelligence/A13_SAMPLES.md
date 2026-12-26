@@ -189,6 +189,12 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 第 9 轮用对应 A13 签名恢复原生计时，保持其它常驻查询的可见结果。当前 MonwF 使用另一套带取消原因的入口。A14 参考使用原生计时但菜单字段不同。A13 属于 `A13_COMPAT_VARIANT`，证据限上述 xaga 路径。查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。
 
+## 通知取色与复用
+
+xaga 与 fuxi 的 [SystemUI 查询](../../tools/dexsql/systemui_interactions.sql)和解码确认，`handle3thThemeColor(Context, Builder)` 以 Context 为首参。`AppIconsManager.getAppIconBitmap(String)` 传入 SystemUI 自身的用户编号，双参版按包名、用户编号取图标。A13 的 `ColorScheme` 直接提供 List 色阶。
+
+`ActivatableNotificationView.setBackgroundTintColor(int)` 写入实际色值。恢复默认色时转为 `NotificationBackgroundView.setTint(0)` 清除滤镜。保留该路径及摘要背景判断，比较带透明度的最终颜色。veux、viva 仅在有效 DEX 中确认 Monet 色阶相关成员，未据此确认通知行。实机复核分身、分组折叠、主题切换和通知更新。
+
 ## 磁贴与键盘返回图标
 
 [交互查询](../../tools/dexsql/systemui_interactions.sql)与方法解码覆盖 xaga、fuxi 的 SystemUI 和 veux、viva 独立通过 ZIP CRC、DEX 头摘要与校验和的 `classes.dex`。两份 HyperOS 的 `classes2.dex` 均未通过 CRC，不据此判定其他入口缺失。
