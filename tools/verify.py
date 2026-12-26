@@ -17,6 +17,8 @@ import os
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -148,9 +150,52 @@ def check_settings_coverage() -> int:
     return run([sys.executable, str(REPO_ROOT / "tools" / "check_settings_coverage.py")], "check-settings-coverage")
 
 
+def report_full_results(build: Path) -> int:
+    totals = Counter()
+    outcomes = {"failure": "failures", "error": "errors", "skipped": "skipped"}
+    try:
+        for report in (build / "test-results/testDebugUnitTest").glob("TEST-*.xml"):
+            suite = ET.parse(report).getroot()
+            name = report.stem.removeprefix("TEST-")
+            if suite.tag != "testsuite" or not name or suite.get("name") != name:
+                raise ValueError(f"{report.name}: inconsistent suite identity")
+            cases = suite.findall("testcase")
+            counts = Counter(tests=len(cases))
+            for case in cases:
+                if not case.get("name") or case.get("classname", name) != name:
+                    raise ValueError(f"{report.name}: invalid test identity")
+                result = [outcomes[node.tag] for node in case if node.tag in outcomes]
+                if len(result) > 1:
+                    raise ValueError(f"{report.name}: conflicting outcomes for {case.get('name')}")
+                counts.update(result)
+            for key in ("tests", *outcomes.values()):
+                if int(suite.attrib[key]) != counts[key]:
+                    raise ValueError(f"{report.name}: inconsistent {key} count")
+            totals.update(counts)
+        if totals["tests"] <= totals["skipped"]:
+            raise ValueError("no executed JVM tests")
+        lint = ET.parse(build / "reports/lint-results-debug.xml").getroot()
+        if lint.tag != "issues":
+            raise ValueError("invalid Android lint report")
+        severities = Counter(item.attrib["severity"] for item in lint.findall("issue"))
+    except (OSError, ET.ParseError, KeyError, ValueError) as error:
+        print(f"[verify] invalid verification results: {error}", file=sys.stderr)
+        return 1
+
+    tests = ", ".join(f"{totals[key]} {key}" for key in ("tests", *outcomes.values()))
+    findings = ", ".join(f"{count} {level}" for level, count in sorted(severities.items()))
+    summary = f"JVM: {tests}\nAndroid lint: {findings or '0 findings'}"
+    print(summary)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as stream:
+            print(summary.replace("\n", "\n\n"), file=stream)
+    return int(bool(totals["failures"] or totals["errors"] or severities["Error"] or severities["Fatal"]))
+
+
 def check_android(mode: str, pattern: str | None) -> int:
     if mode == "full":
-        return run([gradle_cmd(), ":app:testDebugUnitTest", ":app:lintDebug"], "gradle-full")
+        code = run([gradle_cmd(), ":app:testDebugUnitTest", ":app:lintDebug"], "gradle-full")
+        return code or report_full_results(REPO_ROOT / "app/build")
     if pattern:
         return run([gradle_cmd(), ":app:testDebugUnitTest", f"--tests=*{pattern}*"], "gradle-tests")
     return run([gradle_cmd(), ":app:compileDebugJavaWithJavac"], "gradle-compile")

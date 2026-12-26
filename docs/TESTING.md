@@ -21,10 +21,11 @@ git diff --check
 
 本地 `--changed` 显式基线用于依赖 PR 或任务固定起点，省略时用 `origin/main`。选择器比较基线与 HEAD 的共同祖先，合并已提交、暂存、未暂存和未忽略的新文件。仅全为根目录、`docs/`、`.agents/skills/` 或 `tools/dexsql/` 中的 Markdown 时跳过 Android。无法比较、空差异或其他文件类型保留 Android 检查。显式 `fast --tests` 始终运行选定测试。只改 Python 工具时可直接运行对应 unittest 和消费者。
 
-`fast` 默认执行静态门禁及 Kotlin / Java 编译，指定测试时由 Gradle 测试依赖触发编译。`full` 在一次 Gradle 调用中执行 debug JVM 和 lint。新增或修改 Python 工具时检查对应测试与语法。两个模式都执行编码、架构、兼容、Hook 合同和设置覆盖检查；默认不构建 APK、不签名、不连接设备。
+`fast` 默认执行静态门禁及 Kotlin / Java 编译，指定测试时由 Gradle 测试依赖触发编译。`full` 在一次 Gradle 调用中执行 debug JVM 和 lint，校验 JUnit XML 的套件、用例和计数并汇总 lint 等级。报告缺失或不一致、没有实际执行用例、测试失败或 lint 出现 Error / Fatal 均会失败。新增或修改 Python 工具时检查对应测试与语法。两个模式都执行编码、架构、兼容、Hook 合同和设置覆盖检查；默认不构建 APK、不签名、不连接设备。
 
 ## 测试边界
 
+- `python tools/audit_hook_ownership.py --check` 按源码位置检查 `ModuleHelper` 与 `XposedHelpers` 的方法和构造函数安装调用。统计包含桥接层调用，实际 ROM 命中需另行验证。
 - 并发用例用 `runConcurrently` 同步起跑并向 JUnit 回传异常。需要固定先后顺序时，在注册、读取或发布位置控制时序，显式检查超时。验证结束时的有效数据和仍在使用的监听器。
 - Hook 回归通过 `FakeChain` 执行实际拦截器，核对目标签名、原方法执行次数、转交参数、返回值和异常。安装失败后检查重试是否只补缺项。Python 合同测试先用原实现通过同一用例，再注入错误确认断言能捕获它。
 - 优先断言真实行为、资源输入、回退、取消和所有者释放。静态门禁用于宿主不可直接执行的 ABI、打包输入或热路径约束。删除重复检查前保留其独立断言。测试数量、源码匹配和 Host JVM 耗时各自有适用范围。

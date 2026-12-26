@@ -15,9 +15,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_ROOT = REPO_ROOT / "app" / "src" / "main" / "java"
 OWNERSHIP_REPORT_HOOK_RE = re.compile(
-    r"\bModuleHelper\s*\.\s*"
-    r"(findAndHookMethod|hookAllConstructors|hookAllMethods)",
-    re.S,
+    r"\b(?:ModuleHelper|XposedHelpers)\s*\.\s*"
+    r"(?:findAndHookMethod(?:WithId|Silently)?|findAndHookConstructor|"
+    r"hookAllConstructors|hookAllMethods(?:Silently)?|hookMethod|doHookMethod)\s*\("
 )
 
 
