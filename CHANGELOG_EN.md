@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Fixed icon title size and shadow settings on some launchers. Renaming an app now changes only the displayed name. Removing the alias shows the launcher's current name.
+- The expanded and collapsed volume panels now keep their own blur settings. The system controls dimming for each panel left at its default. Separate notification volume uses the native slider when available.
 - Backup and restore now run in the background after you select a document. Restore validates the file and setting types before replacing your settings. Current keys take precedence over older aliases. Restoring or resetting settings also updates the app language, launcher icons and auto-rotate tile.
 - Fixed the language shown after rotating the screen following a restore. An old volume panel can no longer reset the style of a new one. Invalid shortcut results leave the draft intact.
 - Fixed missing icons or text during concurrent resource registration and stale values after updates. Resource hooks that failed to install are retried on the next registration.

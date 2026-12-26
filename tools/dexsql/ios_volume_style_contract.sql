@@ -15,6 +15,7 @@ WHERE m.method_descriptor IN (
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->addColumn(IIIZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->addColumn(IIIZZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->startBlurAnim(FFI)V',
+ 'Lcom/android/systemui/miui/volume/Util;->isNotificationSingle(Landroid/content/Context;I)Z',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->vibrateH()V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeSeekBarChangeListener;->onStartTrackingTouch(Landroid/widget/SeekBar;)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeSeekBarChangeListener;->onStopTrackingTouch(Landroid/widget/SeekBar;)V',
@@ -29,7 +30,8 @@ SELECT d.source_path, d.entry_name, f.field_descriptor
 FROM class_fields f JOIN dex_files d USING (file_id)
 WHERE (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;'
        AND f.field_name IN ('mColumns', 'mIsHeadset', 'mExpanded', 'mShowing', 'mTempColumn', 'mDialogView', 'mShadowView',
-                            'mHovering', 'mAccessibilityMgr', 'mIsSafetyShowing', 'mSafetyWarning'))
+                            'mWindow', 'mHovering', 'mAccessibilityMgr', 'mIsSafetyShowing', 'mSafetyWarning'))
+   OR f.field_descriptor = 'Lcom/android/systemui/miui/volume/Util;->sIsNotificationSingle:Z'
    OR (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;'
        AND f.field_name IN ('slider', 'view', 'icon', 'cachedIconRes', 'progressView', 'progressViewBg', 'ss'))
    OR (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogView;'
@@ -43,10 +45,17 @@ FROM method_calls c JOIN dex_files d USING (file_id)
 WHERE c.callee IN (
  'Lcom/android/systemui/shared/plugins/PluginInstance;->clearClassLoader(Ljava/lang/String;)Z',
  'Lcom/android/systemui/shared/plugins/PluginInstance$Factory;->getClassLoader(Landroid/content/pm/ApplicationInfo;Ljava/lang/ClassLoader;)Ljava/lang/ClassLoader;',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->showVolumeDialogH(I)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateDialogWindowH(Z)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->addColumn(IIIZ)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->addColumn(IIIZZ)V',
+ 'Lcom/android/systemui/miui/volume/Util;->isNotificationSingle(Landroid/content/Context;I)Z',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnH(Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateTempColumnH(ZZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateExpandedH(ZZZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnsSizeH(Landroid/view/View;)V')
+   OR (c.method = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateDialogWindowH(Z)V'
+       AND c.callee_name IN ('setDimAmount', 'clearFlags', 'addFlags', 'startBlurAnim'))
    OR (c.method IN (
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnH(Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateTempColumnH(ZZ)V')
@@ -55,3 +64,9 @@ WHERE c.callee IN (
        AND c.callee_name IN ('isExpanded', 'getRotation', 'getLocationOnScreen', 'getLocationInWindow',
                              'getLeft', 'getTop', 'setTouchableInsets', 'set'))
 ORDER BY d.source_path, d.entry_name, c.method, c.callee;
+
+-- Layout and animation may read the native notification flag without calling the getter.
+SELECT DISTINCT d.source_path, d.entry_name, a.method, a.using_type
+FROM method_field_accesses a JOIN dex_files d USING (file_id)
+WHERE a.field = 'Lcom/android/systemui/miui/volume/Util;->sIsNotificationSingle:Z'
+ORDER BY d.source_path, d.entry_name, a.method, a.using_type;

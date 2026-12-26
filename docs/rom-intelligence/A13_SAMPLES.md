@@ -109,6 +109,15 @@ xaga `MiuiSystemUI.apk!classes2.dex` 的 `HeadsUpManagerPhone$HeadsUpEntryPhone.
 
 A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V`，仅取消已绑定、非 Doze 条目的自动关闭回调。原生显式移除、通知更新和 Doze 计时照常执行。安装前解析所需 Field 和 Method，视图或成员缺失时保持原生行为。核对查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。veux 对应 DEX 校验失败，实际行为待日志或设备验证。
 
+## 桌面标题和音量窗口
+
+以下为 fuxi、xaga 已签名 APK 的静态结果。veux 的 MiLauncherGlobal 和音量插件均未通过 v3 完整性校验，同名签名只作线索。
+
+- [桌面标题](../../tools/dexsql/launcher_appearance_contract.sql)的三参 `ShortcutIcon.fromXml` 转调四参实现，后者返回实际使用的图标。`ItemIcon.mTitle` 的类型 `TitleTextView` 继承 `TextView`。阴影入口为 `WallpaperUtils.getIconTitleShadowColor()I`。
+- `ShortcutInfo` 填充图标时调用 `getTitle(Context)`，构造唯一标识时传入空上下文。`onAddToDatabase` 读取 `mLabel` 写入 `label` 列。改名只替换应用的显示结果，按组件与用户匹配，刷新复用 `updateBuddyIconView(Launcher)`。
+- [音量插件](../../tools/dexsql/ios_volume_style_contract.sql)的 `showH(I)` 可提前返回或延迟显示。`showVolumeDialogH(I)` 负责显示，`updateDialogWindowH(Z)` 负责遮罩和焦点。后者在展开且参数为假时读取展开配置。恢复默认值时只处理此前接管的窗口。
+- xaga 的窗口构造器调用 `Util.isNotificationSingle(Context, int)`，动效与计时布局直接读取 `sIsNotificationSingle`。fuxi 没有这对成员，`initDialog` 通过四参 `addColumn` 添加闹钟列，再由四参方法调用五参实现。补入通知列只挂四参入口。
+
 ## 插件加载和音量计时
 
 xaga 宿主 `MiuiSystemUI.apk!classes.dex` 中，`PluginInstance$Factory.create` 调用 `getClassLoader(ApplicationInfo, ClassLoader):ClassLoader`。该入口可返回 null，也可从按包名的缓存返回 loader。模块在成功返回后绑定 `miui.systemui.plugin` 的实际 loader，空结果和异常可等待下一次宿主加载。各消费者保留进程内一次安装语义。

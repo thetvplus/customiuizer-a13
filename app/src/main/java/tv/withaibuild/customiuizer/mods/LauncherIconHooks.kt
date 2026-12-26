@@ -1,12 +1,11 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
-import android.database.Cursor
 import android.graphics.Color
 import android.os.UserHandle
 import android.text.Editable
-import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.View
@@ -26,118 +25,86 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 @Suppress("UNUSED_PARAMETER", "DEPRECATION")
 object LauncherIconHooks {
 
-    private fun modifyTitle(thisObject: Any) {
-        val isApplication = XposedHelpers.callMethod(thisObject, "isApplicatoin") as? Boolean ?: false
-        if (!isApplication) return
-        val pkgName = XposedHelpers.callMethod(thisObject, "getPackageName") as? String ?: return
-        val actName = XposedHelpers.callMethod(thisObject, "getClassName") as? String ?: return
-        val user = XposedHelpers.getObjectField(thisObject, "user") as? UserHandle ?: return
-        val newTitle = MainModule.mPrefs.getString("launcher_renameapps_list:$pkgName|$actName|${user.hashCode()}", "")
-        if (!TextUtils.isEmpty(newTitle)) XposedHelpers.setObjectField(thisObject, "mLabel", newTitle)
-    }
+    private const val RENAME_PREFIX = "pref_key_launcher_renameapps_list:"
 
     @JvmStatic
     fun RenameShortcutsHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "onCreate", android.os.Bundle::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                ModuleHelper.observeOwnedPreferenceChange("launcher.renameShortcuts", param.getThisObject()) { owner, key ->
-                    try {
-                        if (!key.contains("pref_key_launcher_renameapps_list")) return@observeOwnedPreferenceChange
-                        val newTitle = MainModule.mPrefs.getString(key, "")
-                        val mAllLoadedApps: HashSet<*>? = when {
-                            XposedHelpers.findFieldIfExists(owner.javaClass, "mAllLoadedShortcut") != null ->
-                                XposedHelpers.getObjectField(owner, "mAllLoadedShortcut") as? HashSet<*>
-                            XposedHelpers.findFieldIfExists(owner.javaClass, "mAllLoadedApps") != null ->
-                                XposedHelpers.getObjectField(owner, "mAllLoadedApps") as? HashSet<*>
-                            else ->
-                                XposedHelpers.getObjectField(owner, "mLoadedAppsAndShortcut") as? HashSet<*>
-                        }
-                        val act = owner as? Activity ?: return@observeOwnedPreferenceChange
-                        if (mAllLoadedApps != null) for (shortcut in mAllLoadedApps) {
-                            val isApp = XposedHelpers.callMethod(shortcut, "isApplicatoin") as? Boolean ?: false
-                            if (!isApp) continue
-                            val pkgName = XposedHelpers.callMethod(shortcut, "getPackageName") as? String ?: continue
-                            val actName = XposedHelpers.callMethod(shortcut, "getClassName") as? String ?: continue
-                            val user = XposedHelpers.getObjectField(shortcut, "user") as? UserHandle ?: continue
-                            if ("pref_key_launcher_renameapps_list:$pkgName|$actName|${user.hashCode()}" == key) {
-                                val newStr = if (TextUtils.isEmpty(newTitle))
-                                    XposedHelpers.getAdditionalInstanceField(shortcut, "mLabelOrig") as? CharSequence
-                                else
-                                    newTitle
-                                XposedHelpers.setObjectField(shortcut, "mLabel", newStr)
+        val loader = lpparam.classLoader
+        val info = XposedHelpers.findClassIfExists("com.miui.home.launcher.ShortcutInfo", loader) ?: return
+        val item = XposedHelpers.findClassIfExists("com.miui.home.launcher.ItemInfo", loader) ?: return
+        val isApp = XposedHelpers.findMethodExactIfExists(item, "isApplicatoin") ?: return
+        val component = XposedHelpers.findMethodExactIfExists(info, "getComponentName") ?: return
+        val userField = XposedHelpers.findFieldIfExists(info, "user") ?: return
+        val title = XposedHelpers.findMethodExactIfExists(info, "getTitle", Context::class.java) ?: return
+        if (!title.returnType.isAssignableFrom(String::class.java)) return
 
-                                act.runOnUiThread {
-                                    if (act.packageName == "com.miui.home") {
-                                        XposedHelpers.callMethod(shortcut, "updateBuddyIconView", act)
-                                    } else {
-                                        val buddyIconView = XposedHelpers.callMethod(shortcut, "getBuddyIconView")
-                                        if (buddyIconView != null) XposedHelpers.callMethod(buddyIconView, "updateInfo", owner, shortcut)
-                                    }
+        fun renameKey(shortcut: Any): String? {
+            if (isApp.invoke(shortcut) != true) return null
+            val name = component.invoke(shortcut) as? ComponentName ?: return null
+            val user = userField.get(shortcut) as? UserHandle ?: return null
+            return "$RENAME_PREFIX${name.packageName}|${name.className}|${user.hashCode()}"
+        }
+
+        // mLabel is persisted by onAddToDatabase. getTitle(null) supplies the shortcut's identity.
+        ModuleHelper.hookMethod(title, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.getArg(0) == null || param.result == null) return
+                val key = renameKey(param.thisObject) ?: return
+                val alias = MainModule.mPrefs.getString(key, "")
+                if (alias.isNotEmpty()) param.result = alias
+            }
+        }) ?: return
+
+        val launcher = XposedHelpers.findClassIfExists("com.miui.home.launcher.Launcher", loader) ?: return
+        val loaded = XposedHelpers.findFieldIfExists(launcher, "mAllLoadedShortcut")
+            ?: XposedHelpers.findFieldIfExists(launcher, "mAllLoadedApps")
+            ?: XposedHelpers.findFieldIfExists(launcher, "mLoadedAppsAndShortcut") ?: return
+        val refresh = XposedHelpers.findMethodExactIfExists(info, "updateBuddyIconView", launcher)
+        ModuleHelper.findAndHookMethod(launcher, "onCreate", android.os.Bundle::class.java, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                ModuleHelper.observeOwnedPreferenceChange("launcher.renameShortcuts", param.thisObject) { owner, key ->
+                    if (key == null || !key.startsWith(RENAME_PREFIX)) return@observeOwnedPreferenceChange
+                    val act = owner as? Activity ?: return@observeOwnedPreferenceChange
+                    act.runOnUiThread {
+                        if (act.isDestroyed || act.isFinishing) return@runOnUiThread
+                        try {
+                            val mAllLoadedApps = loaded.get(act) as? Collection<*> ?: return@runOnUiThread
+                            for (shortcut in mAllLoadedApps) {
+                                if (shortcut == null || !info.isInstance(shortcut) || renameKey(shortcut) != key) continue
+                                if (refresh != null) {
+                                    refresh.invoke(shortcut, act)
+                                } else {
+                                    val icon = XposedHelpers.callMethod(shortcut, "getBuddyIconView")
+                                    if (icon != null) XposedHelpers.callMethod(icon, "updateInfo", act, shortcut)
                                 }
                                 break
                             }
+                        } catch (t: Throwable) {
+                            RuntimeFatality.throwIfFatal(t)
+                            XposedHelpers.log(t)
                         }
-                    } catch (t: Throwable) {
-                        RuntimeFatality.throwIfFatal(t)
-                        XposedHelpers.log(t)
                     }
                 }
-            }
-        })
-
-        ModuleHelper.hookAllConstructors("com.miui.home.launcher.ShortcutInfo", lpparam.classLoader, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "mLabelOrig", XposedHelpers.getObjectField(param.getThisObject(), "mLabel"))
-                if (param.getArgsCount() > 0) modifyTitle(param.getThisObject())
-            }
-        })
-
-        @Suppress("ResultOfMethodCallIgnored")
-        ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.ShortcutInfo", lpparam.classLoader, "loadToggleInfo", Context::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "mLabelOrig", XposedHelpers.getObjectField(param.getThisObject(), "mLabel"))
-                modifyTitle(param.getThisObject())
-            }
-        })
-
-        ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.ShortcutInfo", lpparam.classLoader, "setLabelAndUpdateDB", CharSequence::class.java, Context::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                XposedHelpers.setAdditionalInstanceField(param.getThisObject(), "mLabelOrig", param.getArg(0))
-                modifyTitle(param.getThisObject())
-            }
-        })
-
-        ModuleHelper.findAndHookMethod("com.miui.home.launcher.ShortcutInfo", lpparam.classLoader, "load", Context::class.java, Cursor::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                modifyTitle(param.getThisObject())
-            }
-        })
-
-        ModuleHelper.hookAllMethodsSilently("com.miui.home.launcher.BaseAppInfo", lpparam.classLoader, "resetTitle", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                modifyTitle(param.getThisObject())
             }
         })
     }
 
     @JvmStatic
     fun TitleShadowHook(lpparam: PackageReadyParam) {
-        if (lpparam.packageName == "com.miui.home")
-            ModuleHelper.findAndHookMethod("com.miui.home.launcher.WallpaperUtils", lpparam.classLoader, "getIconTitleShadowColor", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val color = param.getResult() as? Int ?: return
-                    if (color == Color.TRANSPARENT) return
-                    param.setResult(Color.argb(Math.round(Color.alpha(color) + (255 - Color.alpha(color)) / 1.9f), Color.red(color), Color.green(color), Color.blue(color)))
-                }
-            })
-        else
-            ModuleHelper.findAndHookMethod("com.miui.home.launcher.WallpaperUtils", lpparam.classLoader, "getTitleShadowColor", Int::class.javaPrimitiveType, object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val color = param.getResult() as? Int ?: return
-                    if (color == Color.TRANSPARENT) return
-                    param.setResult(Color.argb(Math.round(Color.alpha(color) + (255 - Color.alpha(color)) / 1.9f), Color.red(color), Color.green(color), Color.blue(color)))
-                }
-            })
+        val utils = XposedHelpers.findClassIfExists("com.miui.home.launcher.WallpaperUtils", lpparam.classLoader) ?: return
+        val colorMethod = XposedHelpers.findMethodExactIfExists(utils, "getIconTitleShadowColor")
+            ?: XposedHelpers.findMethodExactIfExists(utils, "getTitleShadowColor", Integer.TYPE) ?: return
+        if (colorMethod.returnType != Integer.TYPE) return
+        ModuleHelper.hookMethod(colorMethod, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                val color = param.result as? Int ?: return
+                if (color == Color.TRANSPARENT) return
+                val alpha = Color.alpha(color)
+                param.result = Color.argb(Math.round(alpha + (255 - alpha) / 1.9f), Color.red(color), Color.green(color), Color.blue(color))
+            }
+        })
     }
 
     @JvmStatic
@@ -224,47 +191,53 @@ object LauncherIconHooks {
 
     @JvmStatic
     fun TitleFontSizeHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.miui.home.launcher.ItemIcon", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mTitle = XposedHelpers.getObjectField(param.getThisObject(), "mTitle") as? TextView ?: return
-                mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, MainModule.mPrefs.getInt("launcher_titlefontsize", 5).toFloat())
-            }
-        })
+        val loader = lpparam.classLoader
+        val pkg = lpparam.packageName
+        val item = XposedHelpers.findClassIfExists("com.miui.home.launcher.ItemIcon", loader) ?: return
+        val titleField = XposedHelpers.findFieldIfExists(item, "mTitle") ?: return
+        if (!TextView::class.java.isAssignableFrom(titleField.type)) return
 
-        if (lpparam.packageName == "com.mi.android.globallauncher")
-            ModuleHelper.hookAllMethods("com.miui.home.launcher.ItemIcon", lpparam.classLoader, "setTitleColorMode", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mTitle = XposedHelpers.getObjectField(param.getThisObject(), "mTitle") as? TextView ?: return
-                    mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, MainModule.mPrefs.getInt("launcher_titlefontsize", 5).toFloat())
-                }
-            })
-
-        ModuleHelper.hookAllMethods("com.miui.home.launcher.ShortcutIcon", lpparam.classLoader, "fromXml", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val buddyIcon = XposedHelpers.callMethod(param.getArg(3), "getBuddyIconView", param.getArg(2))
-                if (buddyIcon == null) return
-                val mTitle = XposedHelpers.getObjectField(buddyIcon, "mTitle") as? TextView ?: return
-                mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, MainModule.mPrefs.getInt("launcher_titlefontsize", 5).toFloat())
-            }
-        })
-
-        if (lpparam.packageName == "com.miui.home") {
-            ModuleHelper.hookAllMethods("com.miui.home.launcher.ShortcutIcon", lpparam.classLoader, "createShortcutIcon", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val buddyIcon = param.getResult() ?: return
-                    val mTitle = XposedHelpers.getObjectField(buddyIcon, "mTitle") as? TextView ?: return
-                    mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, MainModule.mPrefs.getInt("launcher_titlefontsize", 5).toFloat())
-                }
-            })
-
-            ModuleHelper.hookAllMethods("com.miui.home.launcher.common.Utilities", lpparam.classLoader, "adaptTitleStyleToWallpaper", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mTitle = param.getArg(1) as? TextView ?: return
-                    if (mTitle.id == mTitle.resources.getIdentifier("icon_title", "id", "com.miui.home"))
-                        mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, MainModule.mPrefs.getInt("launcher_titlefontsize", 5).toFloat())
-                }
-            })
+        fun resize(title: TextView) {
+            val sp = MainModule.mPrefs.getInt("launcher_titlefontsize", 5)
+            if (sp <= 5) return
+            val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp.toFloat(), title.resources.displayMetrics)
+            if (title.textSize != px) title.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
         }
+        val applyTitle = object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null) return
+                // The factories are static and can return an existing icon for this parent.
+                val icon = param.result ?: param.thisObject ?: return
+                if (item.isInstance(icon)) (titleField.get(icon) as? TextView)?.let(::resize)
+            }
+        }
+        ModuleHelper.findAndHookMethod(item, "onFinishInflate", applyTitle)
+        if (pkg == "com.mi.android.globallauncher") {
+            ModuleHelper.hookAllMethodsSilently(item, "setTitleColorMode", applyTitle)
+        }
+        val shortcut = "com.miui.home.launcher.ShortcutIcon"
+        val launcher = "com.miui.home.launcher.Launcher"
+        val info = "com.miui.home.launcher.ShortcutInfo"
+        // The three-argument overload delegates to this implementation on both A13 launchers.
+        if (!ModuleHelper.findAndHookMethodSilently(shortcut, loader, "fromXml",
+                Integer.TYPE, launcher, ViewGroup::class.java, info, applyTitle)) {
+            ModuleHelper.findAndHookMethodSilently(shortcut, loader, "fromXml", launcher, ViewGroup::class.java, info, applyTitle)
+        }
+        ModuleHelper.findAndHookMethodSilently(shortcut, loader, "createShortcutIcon",
+            Integer.TYPE, launcher, ViewGroup::class.java, applyTitle)
+
+        ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.common.Utilities", loader,
+            "adaptTitleStyleToWallpaper", Context::class.java, TextView::class.java, Integer.TYPE, Integer.TYPE,
+            object : MethodHook() {
+                private var titleId = -1
+
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null) return
+                    val title = param.getArg(1) as? TextView ?: return
+                    if (titleId == -1) titleId = title.resources.getIdentifier("icon_title", "id", pkg)
+                    if (titleId != 0 && title.id == titleId) resize(title)
+                }
+            })
     }
 
     @JvmStatic

@@ -2,6 +2,7 @@ package tv.withaibuild.customiuizer.mods
 
 import android.content.pm.ApplicationInfo
 import com.android.systemui.miui.volume.MiuiVolumeDialogImpl
+import com.android.systemui.miui.volume.Util
 import com.android.systemui.shared.plugins.PluginInstance
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import org.junit.After
@@ -29,6 +30,7 @@ class SystemUIPluginHookTest {
 
     @After fun tearDown() {
         FakeXposedInterface.reset()
+        Util.sIsNotificationSingle = false
         XposedHelpers.moduleInst = null
         MainModule.mPrefs = PrefMap()
     }
@@ -74,6 +76,47 @@ class SystemUIPluginHookTest {
         val owners = FakeXposedInterface.recordedHooks.map { it.executable }
             .filter { it.name == "computeTimeoutH" }.map { it.declaringClass.classLoader }
         assertEquals(listOf(hostLoader, reloaded), owners)
+    }
+
+    @Test fun failedNativeNotificationHookLeavesTheFlagAloneAndAllowsOtherFeatures() {
+        MainModule.mPrefs["system_separatevolume"] = true
+        MainModule.mPrefs["system_separatevolume_slider"] = true
+        MainModule.mPrefs[collapsed] = 3000
+        FakeXposedInterface.failHook("isNotificationSingle")
+        installFactoryHook()
+        loadPlugin(application("miui.systemui.plugin"), hostLoader)
+        assertFalse(Util.sIsNotificationSingle)
+        assertNotNull(FakeXposedInterface.findHook(dialogClass.name, "computeTimeoutH"))
+        assertNull(FakeXposedInterface.findHook(dialogClass.name, "addColumn"))
+    }
+
+    @Test fun nativeNotificationColumnUsesThePluginFlagWithoutInjectingADuplicate() {
+        SystemUIControlCenterHooks.SingleNotificationSliderHook(hostLoader)
+        assertTrue(Util.sIsNotificationSingle)
+        val hook = FakeXposedInterface.recordedHooks.single()
+        assertEquals("isNotificationSingle", hook.executable.name)
+        assertEquals(true, hook.intercept(null, null, 0))
+    }
+
+    @Test fun legacyPluginInsertsNotificationOnlyBeforeAlarm() {
+        val legacy = object : ClassLoader(hostLoader) {
+            override fun loadClass(name: String, resolve: Boolean): Class<*> {
+                if (name == Util::class.java.name) throw ClassNotFoundException(name)
+                return super.loadClass(name, resolve)
+            }
+        }
+        try {
+            SystemUIControlCenterHooks.SingleNotificationSliderHook(legacy)
+            val hook = FakeXposedInterface.recordedHooks.single { it.executable.name == "addColumn" }
+            assertEquals(4, hook.executable.parameterCount)
+            val dialog = MiuiVolumeDialogImpl()
+            for (stream in listOf(3, 2, 4, 0)) {
+                invokeRecordedRomHook(dialog, "addColumn", listOf(stream, 1, 2, true))
+            }
+            assertEquals(listOf(3, 2, 5, 4, 0), dialog.streams)
+        } finally {
+            FakeXposedInterface.resetResourceHooks()
+        }
     }
 
     @Test fun normalCollapsedAndExpandedTimeoutsPassThroughAccessibility() {

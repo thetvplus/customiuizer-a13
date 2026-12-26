@@ -53,8 +53,10 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.StepCounterController
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.ArrayList
 import java.util.Locale
 import java.util.WeakHashMap
@@ -64,10 +66,7 @@ object SystemUIControlCenterHooks {
 
     private const val STATUS_BAR_CLS = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
     private var scaledTileWidthDim = -1f
-    private var blurCollapsed = 0.0f
-    private var blurExpanded = 0.0f
-    private var notifVolumeOnResId = 0
-    private var notifVolumeOffResId = 0
+    private const val VOLUME_BLUR_OWNED = "a13.volume.blur"
 
     private fun onSystemUiPluginLoaded(hostLoader: ClassLoader, install: (ClassLoader) -> Unit) {
         val factoryMethod = XposedHelpers.findMethodExactIfExists(
@@ -95,7 +94,7 @@ object SystemUIControlCenterHooks {
     fun MIUIVolumeDialogHook(lpparam: PackageReadyParam) {
         onSystemUiPluginLoaded(lpparam.classLoader) { loader ->
             if (MainModule.mPrefs.getBoolean("system_separatevolume") && MainModule.mPrefs.getBoolean("system_separatevolume_slider")) {
-                SingleNotificationSliderHook(loader)
+                ModuleHelper.guarded("notification volume") { SingleNotificationSliderHook(loader) }
             }
             if (MainModule.mPrefs.getBoolean("system_nosilentvibrate")) {
                 ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", loader, "vibrateH", HookerClassHelper.DO_NOTHING)
@@ -104,7 +103,7 @@ object SystemUIControlCenterHooks {
                 VolumeDialogAutohideDelayHook(loader)
             }
             if (MainModule.mPrefs.getInt("system_volumeblur_collapsed", 0) > 0 || MainModule.mPrefs.getInt("system_volumeblur_expanded", 0) > 0) {
-                BlurVolumeDialogBackgroundHook(loader)
+                ModuleHelper.guarded("volume blur") { BlurVolumeDialogBackgroundHook(loader) }
             }
             if (MainModule.mPrefs.getBoolean("system_volume_ios")) {
                 ModuleHelper.guarded("iOS volume") { IosVolumeStyle.install(loader) }
@@ -182,52 +181,42 @@ object SystemUIControlCenterHooks {
 
     @JvmStatic
     fun BlurVolumeDialogBackgroundHook(classLoader: ClassLoader) {
-        MainModule.getResHooks().setObjectReplacement("miui.systemui.plugin", "fraction", "miui_volume_dim_behind_collapsed", 0f)
-        MainModule.getResHooks().setObjectReplacement("miui.systemui.plugin", "fraction", "miui_volume_dim_behind_expanded", 0f)
+        val dialog = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader) ?: return
+        val windowField = XposedHelpers.findFieldIfExists(dialog, "mWindow") ?: return
+        val expandedField = XposedHelpers.findFieldIfExists(dialog, "mExpanded") ?: return
+        val showingField = XposedHelpers.findFieldIfExists(dialog, "mShowing") ?: return
+        if (!Window::class.java.isAssignableFrom(windowField.type) ||
+            expandedField.type != java.lang.Boolean.TYPE || showingField.type != java.lang.Boolean.TYPE) return
+        val update = XposedHelpers.findMethodExactIfExists(dialog, "updateDialogWindowH", java.lang.Boolean.TYPE) ?: return
+        val show = XposedHelpers.findMethodExactIfExists(dialog, "showVolumeDialogH", Integer.TYPE) ?: return
+        val blur = XposedHelpers.findMethodExactIfExists(dialog, "startBlurAnim", java.lang.Float.TYPE,
+            java.lang.Float.TYPE, Integer.TYPE) ?: return
+        if (update.returnType != Void.TYPE || show.returnType != Void.TYPE || blur.returnType != Void.TYPE) return
 
-        ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "updateDialogWindowH", Boolean::class.javaPrimitiveType, object : MethodHook() {
+        // showH can return early, or defer the real show until after reInit().
+        val hook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mExpanded = XposedHelpers.getBooleanField(param.getThisObject(), "mExpanded")
-                var blurRatio = blurCollapsed
-                val isVisible = param.getArg(0) as? Boolean ?: false
-                if (mExpanded && !isVisible) {
-                    blurRatio = blurExpanded
-                }
-                if (!mExpanded && blurCollapsed > 0.001f) {
-                    val mWindow = XposedHelpers.getObjectField(param.getThisObject(), "mWindow") as? Window
-                    mWindow?.clearFlags(8)
-                }
-                if (mExpanded) {
-                    XposedHelpers.callMethod(param.getThisObject(), "startBlurAnim", 0f, blurRatio, 0)
-                }
-            }
-        })
-        ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "showH", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (blurCollapsed > 0.001f) {
-                    val mWindow = XposedHelpers.getObjectField(param.getThisObject(), "mWindow") as? Window
-                    mWindow?.clearFlags(8)
-                    XposedHelpers.callMethod(param.getThisObject(), "startBlurAnim", 0f, blurCollapsed, 0)
+                if (param.throwable != null) return
+                val owner = param.thisObject ?: return
+                if (!showingField.getBoolean(owner)) return
+                val window = windowField.get(owner) as? Window ?: return
+                val expanded = expandedField.getBoolean(owner)
+                val showing = param.member == show
+                val key = if (expanded && (showing || param.getArg(0) != true)) "system_volumeblur_expanded" else "system_volumeblur_collapsed"
+                val percent = MainModule.mPrefs.getInt(key, 0).coerceIn(0, 100)
+                if (percent > 0) {
+                    blur.invoke(owner, 0f, percent / 100f, 0)
+                    window.setDimAmount(0f)
+                    if (!expanded) window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    XposedHelpers.setAdditionalInstanceField(window, VOLUME_BLUR_OWNED, true)
+                } else if (XposedHelpers.removeAdditionalInstanceField(window, VOLUME_BLUR_OWNED) == true) {
+                    // A window update already restored native dim and focus.
+                    if (showing) update.invoke(owner, false)
+                    if (!expanded) blur.invoke(owner, 0f, 0f, 0)
                 }
             }
-        })
-        ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "initDialog", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                blurCollapsed = MainModule.mPrefs.getInt("system_volumeblur_collapsed", 0) / 100f
-                blurExpanded = MainModule.mPrefs.getInt("system_volumeblur_expanded", 0) / 100f
-                ModuleHelper.observePreferenceChange("systemui.volumeBlur", object : ModuleHelper.PreferenceObserver {
-                    override fun onChange(key: String) {
-                        try {
-                            if (key == "system_volumeblur_collapsed") blurCollapsed = MainModule.mPrefs.getInt(key, 0) / 100f
-                            if (key == "system_volumeblur_expanded") blurExpanded = MainModule.mPrefs.getInt(key, 0) / 100f
-                        } catch (t: Throwable) {
-                            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                            XposedHelpers.log(t)
-                        }
-                    }
-                })
-            }
-        })
+        }
+        installHookGroup(listOf(update to hook, show to hook))
     }
 
     @JvmStatic
@@ -237,32 +226,47 @@ object SystemUIControlCenterHooks {
 
     @JvmStatic
     fun SingleNotificationSliderHook(classLoader: ClassLoader) {
-        val UtilCls = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.Util", classLoader)
-        var newSingleSlider = false
-        if (UtilCls != null) {
-            val hasFeature = ModuleHelper.getStaticObjectFieldSilently(UtilCls, "sIsNotificationSingle")
-            newSingleSlider = !ModuleHelper.NOT_EXIST_SYMBOL.equals(hasFeature)
-        }
-        if (newSingleSlider) {
-            XposedHelpers.setStaticBooleanField(UtilCls, "sIsNotificationSingle", true)
-            ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.Util", classLoader, "isNotificationSingle", Context::class.java, Int::class.javaPrimitiveType, HookerClassHelper.returnConstant(true))
-        } else {
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_content_width_expanded", R.dimen.miui_volume_content_width_expanded)
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_ringer_layout_width_expanded", R.dimen.miui_volume_ringer_layout_width_expanded)
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_width_expanded", R.dimen.miui_volume_column_width_expanded)
-            MainModule.getResHooks().setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_margin_horizontal_expanded", R.dimen.miui_volume_column_margin_horizontal_expanded)
-            notifVolumeOnResId = MainModule.getResHooks().addResource("ic_miui_volume_notification", R.drawable.ic_miui_volume_notification)
-            notifVolumeOffResId = MainModule.getResHooks().addResource("ic_miui_volume_notification_mute", R.drawable.ic_miui_volume_notification_mute)
-            ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader, "addColumn", object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    if (param.getArgsCount() != 4) return
-                    val streamType = param.getArg(0) as? Int ?: return
-                    if (streamType == 4) {
-                        XposedHelpers.callMethod(param.getThisObject(), "addColumn", 5, notifVolumeOnResId, notifVolumeOffResId, true, false)
-                    }
+        val int = Integer.TYPE
+        val bool = java.lang.Boolean.TYPE
+        val util = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.Util", classLoader)
+        if (util != null) {
+            val flag = XposedHelpers.findFieldIfExists(util, "sIsNotificationSingle")
+            val check = XposedHelpers.findMethodExactIfExists(util, "isNotificationSingle", Context::class.java, int)
+            if (flag != null || check != null) {
+                // The dialog checks the method, while layout and animation read the field directly.
+                if (flag == null || flag.type != bool || !Modifier.isStatic(flag.modifiers) || Modifier.isFinal(flag.modifiers) ||
+                    check == null || check.returnType != bool || !Modifier.isStatic(check.modifiers)) return
+                val installed = ModuleHelper.hookMethod(check, HookerClassHelper.returnConstant(true)) ?: return
+                try {
+                    flag.setBoolean(null, true)
+                } catch (failure: IllegalAccessException) {
+                    installed.unhook()
+                    throw failure
                 }
-            })
+                return
+            }
         }
+
+        val dialog = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", classLoader) ?: return
+        val add = XposedHelpers.findMethodExactIfExists(dialog, "addColumn", int, int, int, bool) ?: return
+        val insert = XposedHelpers.findMethodExactIfExists(dialog, "addColumn", int, int, int, bool, bool) ?: return
+        if (add.returnType != Void.TYPE || insert.returnType != Void.TYPE) return
+
+        val res = MainModule.getResHooks()
+        val on = res.addResource("ic_miui_volume_notification", R.drawable.ic_miui_volume_notification)
+        val off = res.addResource("ic_miui_volume_notification_mute", R.drawable.ic_miui_volume_notification_mute)
+        if (on == 0 || off == 0) return
+        ModuleHelper.hookMethod(add, object : MethodHook() {
+            override fun before(param: BeforeHookCallback) {
+                if (param.getArg(0) == AudioManager.STREAM_ALARM) {
+                    insert.invoke(param.thisObject, AudioManager.STREAM_NOTIFICATION, on, off, true, false)
+                }
+            }
+        }) ?: return
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_content_width_expanded", R.dimen.miui_volume_content_width_expanded)
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_ringer_layout_width_expanded", R.dimen.miui_volume_ringer_layout_width_expanded)
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_width_expanded", R.dimen.miui_volume_column_width_expanded)
+        res.setResReplacement("miui.systemui.plugin", "dimen", "miui_volume_column_margin_horizontal_expanded", R.dimen.miui_volume_column_margin_horizontal_expanded)
     }
 
     @JvmStatic
