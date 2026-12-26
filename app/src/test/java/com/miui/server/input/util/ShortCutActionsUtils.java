@@ -7,7 +7,7 @@ import android.os.Bundle;
 public class ShortCutActionsUtils {
     public Context mContext;
 
-    public Object triggerFunction(String a, String b, Bundle c, boolean d) {
-        return null;
+    public boolean triggerFunction(String action, String reason, Bundle extras, boolean haptic) {
+        return false;
     }
 }

@@ -977,13 +977,22 @@ object CatalogContracts {
                     parameterTypes = listOf(Context::class.java, Intent::class.java)
                 )
             ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "MiuiFreeFormGestureController.notifyFullScreenWidnowModeStart",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
-                    className = "com.android.server.wm.MiuiFreeFormGestureController",
-                    memberName = "notifyFullScreenWidnowModeStart"
-                )
+            AnyOfRequirement(
+                candidates = listOf(
+                    HookTargetSpec(
+                        id = "MiuiFreeFormGestureController.notifyFullScreenWidnowModeStart",
+                        operation = HookOperation.ALL_METHODS_BY_NAME,
+                        className = "com.android.server.wm.MiuiFreeFormGestureController",
+                        memberName = "notifyFullScreenWidnowModeStart"
+                    ),
+                    HookTargetSpec(
+                        id = "MiuiFreeFormGestureController.notifyFullScreenWindowModeStart",
+                        operation = HookOperation.ALL_METHODS_BY_NAME,
+                        className = "com.android.server.wm.MiuiFreeFormGestureController",
+                        memberName = "notifyFullScreenWindowModeStart"
+                    )
+                ),
+                id = "MiuiFreeFormGestureController.fullscreen"
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
@@ -1312,15 +1321,23 @@ object CatalogContracts {
                     parameterTypes = listOf(STRING, STRING, BUNDLE, BOOLEAN)
                 )
             ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
-                    id = "MiuiKeyShortcutManager.getVolumeKeyLaunchCamera",
-                    operation = HookOperation.EXACT_METHOD,
-                    className = "com.android.server.policy.MiuiKeyShortcutManager",
-                    memberName = "getVolumeKeyLaunchCamera",
-                    parameterTypes = emptyList()
+            AnyOfRequirement(
+                candidates = listOf(
+                    HookTargetSpec(
+                        id = "MiuiKeyShortcutManager.getVolumeKeyLaunchCamera",
+                        operation = HookOperation.EXACT_METHOD,
+                        className = "com.android.server.policy.MiuiKeyShortcutManager",
+                        memberName = "getVolumeKeyLaunchCamera"
+                    ),
+                    HookTargetSpec(
+                        id = "MiuiKeyShortcutManager.isEnableVolumeDownKeyLaunchCamera",
+                        operation = HookOperation.EXACT_METHOD,
+                        className = "com.android.server.policy.MiuiKeyShortcutManager",
+                        memberName = "isEnableVolumeDownKeyLaunchCamera"
+                    )
                 ),
-                criticality = Criticality.OPTIONAL
+                criticality = Criticality.OPTIONAL,
+                id = "MiuiKeyShortcutManager.volumeDown"
             )
         )
     )

@@ -3,6 +3,29 @@
 SELECT file_id, source_path, entry_name, class_count
 FROM dex_files ORDER BY file_id;
 
+-- miui-services.jar: MIUI 14 and HyperOS 1 expose different names for the same gestures.
+SELECT d.source_path, d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormGestureController;'
+       AND m.method_name IN ('notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
+   OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiKeyShortcutManager;'
+       AND m.method_name IN ('getVolumeKeyLaunchCamera', 'isEnableVolumeDownKeyLaunchCamera',
+                             'getVolumeDownKeyLaunchCamera', 'getDoubleVolumeDownKeyFunction'))
+   OR m.method_descriptor = 'Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z'
+ORDER BY d.file_id, m.method_descriptor;
+
+SELECT DISTINCT d.source_path, d.entry_name, c.method, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE (c.method LIKE 'Lcom/android/server/wm/MiuiFreeFormGestureController;->notifyFullScreen%'
+       AND c.callee_name IN ('notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
+   OR (c.method LIKE 'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;->intercept%'
+       AND c.callee IN (
+          'Lcom/android/server/policy/MiuiKeyShortcutManager;->getVolumeKeyLaunchCamera()Z',
+          'Lcom/android/server/policy/MiuiKeyShortcutManager;->isEnableVolumeDownKeyLaunchCamera()Z',
+          'Lcom/android/server/policy/MiuiKeyShortcutManager;->getDoubleVolumeDownKeyFunction()Ljava/lang/String;',
+          'Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z'))
+ORDER BY d.source_path, d.entry_name, c.method, c.callee;
+
 -- services.jar: H03-H07 bundle definitions. Decode only the selected callers.
 SELECT file_id, descriptor, method_kind
 FROM methods WHERE method_kind IS NOT NULL AND (

@@ -1,6 +1,10 @@
 package tv.withaibuild.customiuizer.mods
 
+import com.android.server.policy.MiuiKeyShortcutManager
+import com.miui.server.input.util.ShortCutActionsUtils
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -164,6 +168,57 @@ class Batch12BehaviorTest {
 
         assertTrue("powerDoubleTapAction first install (controls_volumedowndt_torch)", FeatureDispatcher.installById("powerDoubleTapAction", server))
         assertTrue("powerDoubleTapAction second install is AlreadyInstalled", FeatureDispatcher.installById("powerDoubleTapAction", server))
+    }
+
+    @Test
+    fun stickyWindowsAcceptTheHyperOsFullscreenCallback() {
+        val prefs = PrefMap<String, Any>()
+        prefs["system_fw_sticky"] = true
+        assertTrue(FeatureDispatcher.installById("stickyFloatingWindows", runtime(prefs)))
+        assertTrue(FakeXposedInterface.recordedHooks.any {
+            it.executable.name == "notifyFullScreenWindowModeStart" && it.executable.parameterCount == 3
+        })
+    }
+
+    @Test
+    fun volumeDownAndPowerDoubleTapDispatchIndependently() {
+        val prefs = PrefMap<String, Any>()
+        prefs["controls_volumedowndt_torch"] = true
+        prefs["controls_powerdt_action"] = 2
+        assertTrue(FeatureDispatcher.installById("powerDoubleTapAction", runtime(prefs)))
+        val manager = MiuiKeyShortcutManager()
+        assertEquals(true, invokeRecordedRomHook(manager, "isEnableVolumeDownKeyLaunchCamera", emptyList()))
+        assertNull(FakeXposedInterface.findHook(manager.javaClass.name, "getVolumeDownKeyLaunchCamera"))
+        val context = FakeContext()
+        val shortcuts = ShortCutActionsUtils().apply { mContext = context }
+        val forwarded = mutableListOf<List<Any?>>()
+        fun trigger(reason: String) = invokeRecordedRomHook(shortcuts, "triggerFunction",
+            listOf("launch_camera", reason, null, true)) { args ->
+            forwarded.add(args)
+            false
+        }
+        assertEquals(false, trigger("double_click_volume_down"))
+        assertEquals(true, trigger("double_click_power"))
+        assertEquals(GlobalActions.ACTION_PREFIX + "ExpandNotifications", context.sentBroadcasts.single().action)
+        prefs["controls_powerdt_action"] = 1
+        assertEquals(false, trigger("double_click_power"))
+        assertEquals(false, trigger("long_press_volume_down"))
+        prefs["controls_volumedowndt_torch"] = false
+        assertEquals(false, invokeRecordedRomHook(manager, "isEnableVolumeDownKeyLaunchCamera", emptyList()))
+        assertEquals(listOf(
+            listOf("turn_on_torch", "double_click_volume_down", null, true),
+            listOf("launch_camera", "double_click_power", null, true),
+            listOf("launch_camera", "long_press_volume_down", null, true)
+        ), forwarded)
+    }
+
+    @Test
+    fun failedShortcutRedirectDoesNotEnableTheSystemCameraGesture() {
+        val prefs = PrefMap<String, Any>()
+        prefs["controls_volumedowndt_torch"] = true
+        FakeXposedInterface.failHook("triggerFunction")
+        FeatureDispatcher.installById("powerDoubleTapAction", runtime(prefs))
+        assertFalse(FakeXposedInterface.recordedHooks.any { it.executable.declaringClass == MiuiKeyShortcutManager::class.java })
     }
 
     @Test

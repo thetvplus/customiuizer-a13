@@ -4,6 +4,7 @@
 
 | 样本 | 真实版本 | 可用证据 |
 | --- | --- | --- |
+| viva，目录 `viva-id-A13-HyperOS1` | 印尼 HyperOS 1，`OS1.0.2.0.TGDIDXM`，API 33 | miui-services、截图及安全中心的 DEX 通过目录校验。后两个 APK 资源损坏。 |
 | fuxi，目录 `fuxi-cn-A13_MIUI14` | 国行 MIUI 14，`V14.0.31.0.TMCCNXM`，API 33 | SystemUI、Settings、services、miui-services 共 14 个 DEX 通过目录检查。其余证据见下文。 |
 | xaga，目录 `xaga-in-A13_MIUI14` | 国行 MIUI 14，`V14.0.7.0.TLOCNXM`，API 33 | 已检查的 SystemUI、Settings、framework、services、miui-services、Home、SystemUIPlugin ZIP CRC 均通过 |
 | veux，目录 `veux-id-A13_HyperOS1` | 印尼 HyperOS 1，`OS1.0.10.0.TKCIDXM`，API 33 | services、miui-services CRC 通过；Home / plugin 的 DEX CRC 通过，资源 CRC 失败 |
@@ -14,6 +15,15 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 
 按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入的 DEX 头不能单独证明完整性。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
+
+## viva 印尼 HyperOS 1
+
+系统与 product 标识为 `V816.0.2.0.TGDIDXM`，mi_ext 对应 `OS1.0.2.0.TGDIDXM`。以下为静态证据。复查使用 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)，先单独查询 `miui-services`。
+
+- viva、veux 的 `MiuiFreeFormGestureController` 使用 `notifyFullScreenWindowModeStart`，fuxi、xaga 使用 `notifyFullScreenWidnowModeStart`。两参方法均转调三参实现。小窗「记住状态」接受任一名称，三参调用成功后才清除对应记录。
+- 两份 HyperOS 的 `BaseMiuiPhoneWindowManager.interceptKeyBeforeQueueingInternal` 调用 `isEnableVolumeDownKeyLaunchCamera()Z`，MIUI 14 使用 `getVolumeKeyLaunchCamera()Z`。音量减双击经四参 `triggerFunction` 分发。保留整数相机模式和长按共用的动作查询。
+- 截图命中 `n5.d$a.e` 的八参编码方法，安全中心命中 `BatteryFragment$d.handleMessage` 对弱引用 `a` 的读取。仅独立核验通过的 `services.jar!classes2.dex` 和 `MiuiSystemUI.apk!classes.dex` 分别确认显示策略与导航栏旋转入口。其他条目不推断缺失。
+- 十个输入中，仅 `miui-services.jar` 通过整包 ZIP CRC 和 DEX 校验。六个 APK 均未通过 v3 完整性校验。桌面、插件、截图、安全中心共十个 DEX 与 veux 对应条目的 SHA-256 一致。桌面和插件的 DEX 头摘要仍不匹配。Settings 和两个 framework 没有可确认的 DEX。实机须复查两种双击手势、手动全屏及重开应用。
 
 ## fuxi 国行 MIUI 14
 
@@ -241,6 +251,9 @@ xaga 的 SystemUI 中，`NavigationBarView.onFinishInflate()` 调用 `updateOrie
 | 样本 / 文件 | SHA-256 |
 | --- | --- |
 | xaga `system/system/framework/services.jar` | `66cceb59614c69f87ad8cb10ac7c357c8f27875aa75eb6118457807e075d7a7f` |
+| viva `system_ext/framework/miui-services.jar` | `e8e65b91fec49bbba6921ae4f6e81353473592ff46b143788ebcaef1dc4a60f3` |
+| viva `services.jar!classes2.dex`（单条目） | `b7888e5bb2bd398d6a27f05af49119454f4c8455c0c1083f58127ed8509d8b60` |
+| viva `MiuiSystemUI.apk!classes.dex`（单条目） | `59a77b06d5431eea5b18564370bcb7b3513828450e594b64dd2369816799265f` |
 | veux `system/system/framework/services.jar` | `4cc071acdf3bb53747b4ddbd1d1c699d6f84fd88f7588b0221c3e93cc36f3fb0` |
 | xaga `system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk` | `c0d9bf1d5b985ca84846cd9e597b2ed694289890c227d8c15100b6168d4eed98` |
 | veux `system_ext/priv-app/MiuiSystemUI/MiuiSystemUI.apk`（仅 `classes.dex` 有效） | `f0b15216121a8ba92b28043313e90ee96fa640724d190748a28dea95882c0768` |

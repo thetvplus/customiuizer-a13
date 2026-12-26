@@ -910,23 +910,33 @@ object Controls {
 
     @JvmStatic
     fun PowerDoubleTapActionHook(lpparam: SystemServerStartingParam) {
-        val dtFromVolumeDown = MainModule.mPrefs.getBoolean("controls_volumedowndt_torch")
+        val loader = lpparam.classLoader
         val className = "com.miui.server.input.util.ShortCutActionsUtils"
-        ModuleHelper.findAndHookMethod(className, lpparam.classLoader, "triggerFunction", String::class.java, String::class.java, Bundle::class.java, Boolean::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val arg1 = param.getArg(1) as? String
-                if (dtFromVolumeDown && arg1 == "double_click_volume_down") {
-                    param.getArgs()[0] = "turn_on_torch"
-                } else if (!dtFromVolumeDown && isPowerDoubleTapReason(arg1)) {
-                    val mContext = XposedHelpers.getObjectField(param.getThisObject(), "mContext") as? Context ?: return
-                    GlobalActions.handleAction(mContext, "controls_powerdt", true)
-                    param.returnAndSkip(true)
+        ModuleHelper.findAndHookMethod(className, loader, "triggerFunction", String::class.java, String::class.java,
+            Bundle::class.java, Boolean::class.javaPrimitiveType, object : MethodHook() {
+                override fun before(param: BeforeHookCallback) {
+                    val reason = param.getArg(1) as? String ?: return
+                    if (reason == "double_click_volume_down") {
+                        if (MainModule.mPrefs.getBoolean("controls_volumedowndt_torch") && param.getArg(0) != "turn_on_torch") {
+                            param.args[0] = "turn_on_torch"
+                        }
+                    } else if (isPowerDoubleTapReason(reason)) {
+                        val context = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                        if (GlobalActions.handleAction(context, "controls_powerdt", true)) param.returnAndSkip(true)
+                    }
                 }
-            }
-        })
+            }) ?: return
 
-        if (dtFromVolumeDown) {
-            ModuleHelper.findAndHookMethod("com.android.server.policy.MiuiKeyShortcutManager", lpparam.classLoader, "getVolumeKeyLaunchCamera", HookerClassHelper.returnConstant(true))
+        if (!MainModule.mPrefs.getBoolean("controls_volumedowndt_torch")) return
+        // HyperOS also exposes getVolumeDownKeyLaunchCamera(): Int. Leave the camera mode intact.
+        val manager = "com.android.server.policy.MiuiKeyShortcutManager"
+        val enable = object : MethodHook() {
+            override fun before(param: BeforeHookCallback) {
+                if (MainModule.mPrefs.getBoolean("controls_volumedowndt_torch")) param.returnAndSkip(true)
+            }
+        }
+        if (!ModuleHelper.findAndHookMethodSilently(manager, loader, "getVolumeKeyLaunchCamera", enable)) {
+            ModuleHelper.findAndHookMethodSilently(manager, loader, "isEnableVolumeDownKeyLaunchCamera", enable)
         }
     }
 

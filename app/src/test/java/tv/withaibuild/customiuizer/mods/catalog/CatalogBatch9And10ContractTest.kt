@@ -140,6 +140,7 @@ class CatalogBatch9And10ContractTest {
                 "ActivityTaskSupervisor.startActivityFromRecents",
                 "MiuiFreeFormGestureController\$FreeFormReceiver.onReceive",
                 "MiuiFreeFormGestureController.notifyFullScreenWidnowModeStart",
+                "MiuiFreeFormGestureController.notifyFullScreenWindowModeStart",
                 "ActivityTaskManagerService.launchSmallFreeFormWindow",
                 "ActivityTaskManagerService.onSystemReady",
                 "ActivityTaskManagerService.resizeTask"
