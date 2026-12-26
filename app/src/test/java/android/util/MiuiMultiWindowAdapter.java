@@ -1,14 +1,16 @@
 package android.util;
 
+import android.content.Context;
+import java.util.ArrayList;
 import java.util.List;
 
 public class MiuiMultiWindowAdapter {
 
-    public static List<String> getListFromCloudData() {
+    public static ArrayList<String> getListFromCloudData(List<String> data) {
         return null;
     }
 
-    public static List<String> getStartFromFreeformBlackListFromCloud() {
+    public static List<String> getStartFromFreeformBlackListFromCloud(Context context) {
         return null;
     }
 
@@ -16,9 +18,11 @@ public class MiuiMultiWindowAdapter {
         return null;
     }
 
-    public static List<String> getFreeformBlackListFromCloud() {
+    public static List<String> getFreeformBlackListFromCloud(Context context) {
         return null;
     }
+
+    public static List<String> getFreeformBlackList(int user) { return null; }
 
     public static void setFreeformBlackList(List<String> list) {}
 }

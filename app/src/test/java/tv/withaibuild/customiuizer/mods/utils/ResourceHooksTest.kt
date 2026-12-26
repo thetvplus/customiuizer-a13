@@ -57,8 +57,8 @@ class ResourceHooksTest {
 
     @Test fun concurrentlyAddedResourceIdsResolveToTheirOwnValues() {
         val ids = listOf(android.R.string.ok, android.R.string.cancel, android.R.string.copy, android.R.string.paste)
-        val previous = ModuleHelper.mModuleContext
-        ModuleHelper.mModuleContext = RuntimeEnvironment.getApplication()
+        val previous = modulePackageContext
+        modulePackageContext = RuntimeEnvironment.getApplication()
         try {
             val names = List(32) { "label$it" }
             runConcurrently(4) { worker ->
@@ -72,7 +72,7 @@ class ResourceHooksTest {
                     invokeRecordedRomHook(resources, "getString", listOf(fakeId)) { null })
             }
         } finally {
-            ModuleHelper.mModuleContext = previous
+            modulePackageContext = previous
         }
     }
 

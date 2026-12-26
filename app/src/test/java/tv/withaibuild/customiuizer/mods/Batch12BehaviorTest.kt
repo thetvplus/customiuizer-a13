@@ -5,6 +5,8 @@ import com.miui.server.input.util.ShortCutActionsUtils
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -255,5 +257,26 @@ class Batch12BehaviorTest {
 
         assertTrue("noFloatingWindowBlacklist first install", FeatureDispatcher.installById("noFloatingWindowBlacklist", server))
         assertTrue("noFloatingWindowBlacklist second install is AlreadyInstalled", FeatureDispatcher.installById("noFloatingWindowBlacklist", server))
+
+        val adapter = FakeXposedInterface.recordedHooks.filter {
+            it.executable.declaringClass == android.util.MiuiMultiWindowAdapter::class.java
+        }
+        assertFalse(adapter.any { it.executable.name == "getListFromCloudData" })
+        val getter = adapter.single { it.executable.name == "getFreeformBlackList" }
+        assertEquals(0, getter.executable.parameterCount)
+        val shared = arrayListOf("one", "two")
+        val chain = FakeChain(getter.executable, null, emptyList(), shared, null)
+        assertEquals(listOf("com.android.camera"), getter.hook.intercept(chain))
+        assertEquals(1, chain.proceedCount)
+        assertEquals(listOf("one", "two"), shared)
+        val failure = IllegalStateException("cloud unavailable")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            getter.hook.intercept(FakeChain(getter.executable, null, emptyList(), null, failure))
+        })
+        val setter = adapter.single { it.executable.name == "setFreeformBlackList" }
+        val update = FakeChain(setter.executable, null, listOf(shared), null, null)
+        setter.hook.intercept(update)
+        assertEquals(1, update.proceedCount)
+        assertEquals(listOf("com.android.camera"), update.proceedArgs.single())
     }
 }

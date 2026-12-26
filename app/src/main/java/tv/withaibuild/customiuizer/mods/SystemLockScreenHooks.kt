@@ -24,7 +24,6 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallba
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
-import java.util.Collections
 
 object SystemLockScreenHooks {
 
@@ -32,61 +31,47 @@ object SystemLockScreenHooks {
     fun ScramblePINHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.keyguard.KeyguardPINView", lpparam.classLoader, "onFinishInflate", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mViews = XposedHelpers.getObjectField(param.thisObject, "mViews") as? Array<Array<View?>> ?: return
-                val mRandomViews = ArrayList<View>()
-                for (row in 1..3) {
-                    for (col in 0..2) {
-                        mViews[row][col]?.let { mRandomViews.add(it) }
-                    }
+                if (param.throwable != null) return
+                val pin = param.thisObject as? View ?: return
+                val slots = XposedHelpers.getObjectField(pin, "mViews") as? Array<*> ?: return
+                val rows = Array(4) { index ->
+                    val id = pin.resources.getIdentifier("row${index + 1}", "id", "com.android.systemui")
+                    pin.findViewById<ViewGroup>(id) ?: return
                 }
-                mRandomViews.add(mViews[4][1] ?: return)
-                Collections.shuffle(mRandomViews)
-
-                val pinview = param.thisObject as? View ?: return
-                val res = pinview.resources
-                fun findRow(id: String): ViewGroup? = pinview.findViewById(res.getIdentifier(id, "id", "com.android.systemui"))
-                val row1 = findRow("row1") ?: return
-                val row2 = findRow("row2") ?: return
-                val row3 = findRow("row3") ?: return
-                val row4 = findRow("row4") ?: return
-
-                row1.removeAllViews()
-                row2.removeAllViews()
-                row3.removeAllViews()
-                if (row4.childCount > 1) row4.removeViewAt(1)
-
-                val m0 = mRandomViews[0]
-                val m1 = mRandomViews[1]
-                val m2 = mRandomViews[2]
-                mViews[1] = arrayOf(m0, m1, m2)
-                row1.addView(m0)
-                row1.addView(m1)
-                row1.addView(m2)
-
-                val m3 = mRandomViews[3]
-                val m4 = mRandomViews[4]
-                val m5 = mRandomViews[5]
-                mViews[2] = arrayOf(m3, m4, m5)
-                row2.addView(m3)
-                row2.addView(m4)
-                row2.addView(m5)
-
-                val m6 = mRandomViews[6]
-                val m7 = mRandomViews[7]
-                val m8 = mRandomViews[8]
-                mViews[3] = arrayOf(m6, m7, m8)
-                row3.addView(m6)
-                row3.addView(m7)
-                row3.addView(m8)
-
-                val m9 = mRandomViews[9]
-                val old4 = mViews[4][2]
-                mViews[4] = arrayOf(null, m9, old4)
-                row4.addView(m9, 1)
-
-                XposedHelpers.setObjectField(param.thisObject, "mViews", mViews)
+                shufflePinKeys(rows, slots)
             }
         })
+    }
+
+    internal fun shufflePinKeys(rows: Array<ViewGroup>, slots: Array<*>) {
+        // Themes can change both the row layout and the slot matrix. Check every key before detaching any.
+        if (rows.size != 4 || slots.size < 5) return
+        val digits = ArrayList<View>(10)
+        val matrix = Array(4) { index ->
+            val native = slots[index + 1] ?: return
+            if (native.javaClass != Array<View>::class.java) return
+            val keys = Array<View?>::class.java.cast(native) ?: return
+            val row = rows[index]
+            if (keys.size < 3 || (index < 3 && row.childCount != 3)) return
+            for (column in if (index == 3) 1..1 else 0..2) {
+                val key = keys[column] ?: return
+                if (row.getChildAt(column) !== key || digits.any { it === key }) return
+                digits.add(key)
+            }
+            keys
+        }
+        digits.shuffle()
+        for (i in 0..2) rows[i].removeAllViews()
+        rows[3].removeViewAt(1)
+        for (i in 0..2) {
+            for (j in 0..2) {
+                val key = digits[i * 3 + j]
+                matrix[i][j] = key
+                rows[i].addView(key)
+            }
+        }
+        matrix[3][1] = digits[9]
+        rows[3].addView(digits[9], 1)
     }
 
     @JvmStatic

@@ -360,29 +360,27 @@ object SystemFreeformAndMultiWindowHooks {
     }
 
     private fun DisableFloatingWindowBlacklistHook(cl: ClassLoader) {
-        val clearHook = object : MethodHook() {
+        val adapter = "android.util.MiuiMultiWindowAdapter"
+        val camera = "com.android.camera"
+        val cameraOnly = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val blackList = param.result as? MutableList<String>
-                if (blackList != null) {
-                    blackList.clear()
-                    blackList.add("com.android.camera")
-                    param.result = blackList
-                }
+                val result = param.result as? List<*> ?: return
+                // The framework may return its own shared list. Do not edit it after its lock is released.
+                if (result.size != 1 || result[0] != camera) param.result = arrayListOf(camera)
             }
         }
-        ModuleHelper.hookAllMethodsSilently("android.util.MiuiMultiWindowAdapter", cl, "getListFromCloudData", clearHook)
-        ModuleHelper.hookAllMethodsSilently("android.util.MiuiMultiWindowAdapter", cl, "getStartFromFreeformBlackListFromCloud", clearHook)
-        ModuleHelper.hookAllMethods("android.util.MiuiMultiWindowAdapter", cl, "getFreeformBlackList", clearHook)
-        ModuleHelper.hookAllMethods("android.util.MiuiMultiWindowAdapter", cl, "getFreeformBlackListFromCloud", clearHook)
-        ModuleHelper.hookAllMethods("android.util.MiuiMultiWindowAdapter", cl, "setFreeformBlackList", object : MethodHook() {
+        ModuleHelper.findAndHookMethodSilently(adapter, cl, "getStartFromFreeformBlackListFromCloud", Context::class.java, cameraOnly)
+        ModuleHelper.findAndHookMethod(adapter, cl, "getFreeformBlackList", cameraOnly)
+        ModuleHelper.findAndHookMethod(adapter, cl, "getFreeformBlackListFromCloud", Context::class.java, cameraOnly)
+        ModuleHelper.findAndHookMethod(adapter, cl, "setFreeformBlackList", List::class.java, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val blackList = ArrayList<String>()
-                blackList.add("com.android.camera")
-                param.args[0] = blackList
+                param.args[0] = arrayListOf(camera)
             }
         })
-        ModuleHelper.findAndHookMethod("android.util.MiuiMultiWindowUtils", cl, "isForceResizeable", HookerClassHelper.returnConstant(true))
-        ModuleHelper.hookAllMethodsSilently("android.util.MiuiMultiWindowUtils", cl, "isPkgMainActivityResizeable", HookerClassHelper.returnConstant(true))
+        val utils = "android.util.MiuiMultiWindowUtils"
+        ModuleHelper.findAndHookMethod(utils, cl, "isForceResizeable", HookerClassHelper.returnConstant(true))
+        ModuleHelper.findAndHookMethodSilently(utils, cl, "isPkgMainActivityResizeable", Context::class.java,
+            String::class.java, HookerClassHelper.returnConstant(true))
     }
 
     @JvmStatic

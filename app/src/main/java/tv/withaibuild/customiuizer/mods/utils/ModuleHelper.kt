@@ -8,10 +8,10 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.drawable.Drawable
-import android.net.Uri
 import android.os.UserHandle
 import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.core.net.toUri
 import io.github.libxposed.api.XposedModuleInterface
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
@@ -32,6 +32,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
+
+// Only the device-protected package context lives for the process. Never cache a host Activity or configuration.
+@SuppressLint("StaticFieldLeak")
+internal var modulePackageContext: Context? = null // BRUTAL_ALLOW:STATIC_STRONG_ANDROID_OWNER
 
 object ModuleHelper {
     const val NOT_EXIST_SYMBOL = "ObjectFieldNotExist"
@@ -267,7 +271,7 @@ object ModuleHelper {
             throwIfFatal(t)
         }
         try {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$pkg".toUri())
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             if (user == 0) context.startActivity(intent)
             else XposedHelpers.callMethod(context, "startActivityAsUser", intent, XposedHelpers.newInstance(UserHandle::class.java, user))
@@ -534,16 +538,13 @@ object ModuleHelper {
         guarded("ModuleHelper.clearRegistration:$key", previous)
     }
 
-    @SuppressLint("StaticFieldLeak")
-    @JvmField var mModuleContext: Context? = null // BRUTAL_ALLOW:STATIC_STRONG_ANDROID_OWNER
-
     @JvmStatic
     @JvmOverloads
     @Synchronized
     @Throws(Throwable::class)
     fun getModuleContext(context: Context, config: Configuration? = null): Context {
-        val module = mModuleContext ?: context.createPackageContext(HookUtils.modulePkg, Context.CONTEXT_IGNORE_SECURITY)
-            .createDeviceProtectedStorageContext().also { mModuleContext = it }
+        val module = modulePackageContext ?: context.createPackageContext(HookUtils.modulePkg, Context.CONTEXT_IGNORE_SECURITY)
+            .createDeviceProtectedStorageContext().also { modulePackageContext = it }
         return if (config == null) module else module.createConfigurationContext(config)
     }
 

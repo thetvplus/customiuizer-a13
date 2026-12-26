@@ -15,7 +15,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
-import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
+import tv.withaibuild.customiuizer.mods.utils.modulePackageContext
 import tv.withaibuild.customiuizer.utils.PrefMap
 
 @RunWith(RobolectricTestRunner::class)
@@ -27,14 +27,14 @@ class NavigationButtonsTest {
 
     @Before fun setUp() {
         MainModule.mPrefs = prefs
-        ModuleHelper.mModuleContext = context
+        modulePackageContext = context
         prefs["controls_navbarleft_action"] = 2
         prefs["controls_navbarrightlong_action"] = 3
     }
 
     @After fun tearDown() {
         MainModule.mPrefs = PrefMap()
-        ModuleHelper.mModuleContext = null
+        modulePackageContext = null
     }
 
     private fun bind(vertical: Boolean, rotation: Int) {

@@ -125,7 +125,7 @@ class ModuleHelperContracts(unittest.TestCase):
 
     def test_action_names_icons_and_resource_configuration(self):
         self.ordered(body("getModuleContext"), "createPackageContext(HookUtils.modulePkg", "createDeviceProtectedStorageContext()",
-                     "mModuleContext = it", "createConfigurationContext(config)")
+                     "modulePackageContext = it", "createConfigurationContext(config)")
         self.assertIn("context.resources.configuration", body("getModuleRes"))
         for method in ("getActionName", "getActionImage"):
             text = body(method)

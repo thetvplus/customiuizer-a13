@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Keep the original PIN keys on unfamiliar lock screen layouts. Floating window exclusions now use only the dedicated methods and leave shared system lists intact.
 - Fixed sticky floating windows and the volume-down double press for the flashlight on some HyperOS 1 devices. Power button double presses can now use a separate action at the same time.
 - Fixed icon title size and shadow settings on some launchers. Renaming an app now changes only the displayed name. Removing the alias shows the launcher's current name.
 - The expanded and collapsed volume panels now keep their own blur settings. The system controls dimming for each panel left at its default. Separate notification volume uses the native slider when available.

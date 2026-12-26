@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import tv.withaibuild.customiuizer.MainModule
-import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
+import tv.withaibuild.customiuizer.mods.utils.modulePackageContext
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
@@ -31,12 +31,12 @@ class AppInfoNestedHookOwnershipTest {
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         MainModule.mPrefs = PrefMap()
-        ModuleHelper.mModuleContext = null
+        modulePackageContext = null
     }
 
     @After
     fun tearDown() {
-        ModuleHelper.mModuleContext = null
+        modulePackageContext = null
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = null
         MainModule.mPrefs = PrefMap()

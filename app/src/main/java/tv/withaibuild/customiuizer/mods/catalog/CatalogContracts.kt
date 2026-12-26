@@ -1381,44 +1381,39 @@ object CatalogContracts {
         requirements = listOf(
             SingleTargetRequirement(
                 target = HookTargetSpec(
-                    id = "MiuiMultiWindowAdapter.getListFromCloudData",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
-                    className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getListFromCloudData"
-                ),
-                criticality = Criticality.OPTIONAL
-            ),
-            SingleTargetRequirement(
-                target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.getStartFromFreeformBlackListFromCloud",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getStartFromFreeformBlackListFromCloud"
+                    memberName = "getStartFromFreeformBlackListFromCloud",
+                    parameterTypes = listOf(Context::class.java)
                 ),
                 criticality = Criticality.OPTIONAL
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.getFreeformBlackList",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getFreeformBlackList"
+                    memberName = "getFreeformBlackList",
+                    parameterTypes = emptyList()
                 )
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.getFreeformBlackListFromCloud",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "getFreeformBlackListFromCloud"
+                    memberName = "getFreeformBlackListFromCloud",
+                    parameterTypes = listOf(Context::class.java)
                 )
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowAdapter.setFreeformBlackList",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowAdapter",
-                    memberName = "setFreeformBlackList"
+                    memberName = "setFreeformBlackList",
+                    parameterTypes = listOf(List::class.java)
                 )
             ),
             SingleTargetRequirement(
@@ -1433,9 +1428,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiMultiWindowUtils.isPkgMainActivityResizeable",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "android.util.MiuiMultiWindowUtils",
-                    memberName = "isPkgMainActivityResizeable"
+                    memberName = "isPkgMainActivityResizeable",
+                    parameterTypes = listOf(Context::class.java, String::class.java)
                 ),
                 criticality = Criticality.OPTIONAL
             ),

@@ -172,8 +172,9 @@ object SystemStatusBarClockAndMoreHooks {
             ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.MiuiStatusBarClockController", lpparam.classLoader, "fireTimeChange", object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
                     val clockController = param.thisObject
-                    val mClockListeners = XposedHelpers.getObjectField(clockController, "mClockListeners") as? ArrayList<Any> ?: return
+                    val mClockListeners = XposedHelpers.getObjectField(clockController, "mClockListeners") as? List<*> ?: return
                     for (clock in mClockListeners) {
+                        if (clock == null) continue
                         val showSeconds = XposedHelpers.getAdditionalInstanceField(clock, "showSeconds")
                         if (showSeconds == null) {
                             XposedHelpers.callMethod(clock, "onTimeChange")
@@ -608,8 +609,9 @@ object SystemStatusBarClockAndMoreHooks {
             val mCalendar = XposedHelpers.getObjectField(controller, "mCalendar")
             XposedHelpers.callMethod(mCalendar, "setTimeInMillis", java.lang.System.currentTimeMillis())
             XposedHelpers.setObjectField(controller, "mIs24", DateFormat.is24HourFormat(context))
-            val mClockListeners = XposedHelpers.getObjectField(controller, "mClockListeners") as? ArrayList<Any> ?: return
+            val mClockListeners = XposedHelpers.getObjectField(controller, "mClockListeners") as? List<*> ?: return
             for (clock in mClockListeners) {
+                if (clock == null) continue
                 val showSeconds = XposedHelpers.getAdditionalInstanceField(clock, "showSeconds")
                 if (showSeconds != null) {
                     XposedHelpers.callMethod(clock, "onTimeChange")

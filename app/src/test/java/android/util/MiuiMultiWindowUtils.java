@@ -17,7 +17,7 @@ public class MiuiMultiWindowUtils {
         return false;
     }
 
-    public static boolean isPkgMainActivityResizeable() {
+    public static boolean isPkgMainActivityResizeable(Context context, String pkg) {
         return false;
     }
 }

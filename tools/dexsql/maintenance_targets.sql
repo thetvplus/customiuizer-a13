@@ -445,3 +445,18 @@ WHERE a.method IN (
   AND a.field_name IN ('mClock', 'mMiuiClock', 'mCutoutSpace', 'mSystemIconArea', 'mStatusBarLeftContainer',
                        'mDripStatusBarLeftStatusIconArea', 'mDripStatusBarNotificationIconArea', 'mCurrentStatusBarType')
 ORDER BY d.source_path, d.entry_name, a.method, a.field;
+
+-- SystemUI: check the native matrix and listener type before testing themed layouts.
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor = 'Lcom/android/keyguard/KeyguardPINView;' AND field_name = 'mViews')
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/MiuiStatusBarClockController;'
+       AND field_name = 'mClockListeners');
+
+-- miui-services references do not establish definitions in miui-framework.
+SELECT descriptor, method_kind FROM methods
+WHERE (class_descriptor = 'Landroid/util/MiuiMultiWindowAdapter;'
+       AND name IN ('getFreeformBlackList', 'setFreeformBlackList', 'getFreeformBlackListFromCloud',
+                    'getStartFromFreeformBlackListFromCloud', 'getListFromCloudData'))
+   OR (class_descriptor = 'Landroid/util/MiuiMultiWindowUtils;'
+       AND name IN ('isForceResizeable', 'isPkgMainActivityResizeable'))
+ORDER BY descriptor;

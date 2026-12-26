@@ -3,6 +3,8 @@ package tv.withaibuild.customiuizer.mods.utils
 import android.content.res.Resources
 import android.util.SparseArray
 import android.util.SparseIntArray
+import androidx.core.util.isEmpty
+import androidx.core.util.size
 import io.github.libxposed.api.XposedInterface.Chain
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -29,7 +31,7 @@ class ResourceHooks {
 
     private fun interceptResource(getter: Getter, chain: Chain): Any? {
         val ids = fakes
-        if (ids.size() == 0 && unresolved.isEmpty()) return chain.proceed()
+        if (ids.isEmpty() && unresolved.isEmpty()) return chain.proceed()
         val id = chain.getArg(0) as Int
         val fake = ids[id]
         if (fake != 0) moduleValue(getter, fake, chain)?.let { return it }
@@ -61,7 +63,7 @@ class ResourceHooks {
             return null
         }
         val copy = current.clone()
-        if (copy.size() >= MAX_ACTIVE) copy.removeAt(0)
+        if (copy.size >= MAX_ACTIVE) copy.removeAt(0)
         copy.put(id, entry)
         // A replacement registered during lookup invalidates this cache generation.
         active.compareAndSet(current, copy)
