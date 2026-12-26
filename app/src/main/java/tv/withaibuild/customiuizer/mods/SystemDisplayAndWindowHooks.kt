@@ -51,7 +51,7 @@ object SystemDisplayAndWindowHooks {
                     mColorFadeOffAnimator.duration = duration.toLong()
                 }
                 ModuleHelper.observeOwnedPreferenceChange("system.screenAnimation", param.thisObject) { owner, key ->
-                    if (key.contains("system_screenanim_duration")) {
+                    if (key == null || key.contains("system_screenanim_duration")) {
                         val animator =
                             offAnimator.get(owner) as? ObjectAnimator
                                 ?: return@observeOwnedPreferenceChange
@@ -163,7 +163,7 @@ object SystemDisplayAndWindowHooks {
                 XposedHelpers.setAdditionalInstanceField(notificationShadeDepthController, "mCustomBlurModifier", initBlurRatio)
                 XposedHelpers.setAdditionalInstanceField(mControlPanelWindowManager, "mCustomBlurModifier", initBlurRatio)
                 ModuleHelper.observeOwnedPreferenceChange("systemui.drawerBlur", param.thisObject) { owner, key ->
-                    if (key.contains("system_drawer_blur")) {
+                    if (key == null || key.contains("system_drawer_blur")) {
                         val opt = MainModule.mPrefs.getInt("system_drawer_blur", 100)
                         val currentDepthController =
                             XposedHelpers.getObjectField(owner, "notificationShadeDepthController")

@@ -78,7 +78,7 @@ object SystemUINotificationHooks {
     fun ReplaceShortcutAppHook(lpparam: PackageReadyParam) {
         val openAppHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val mContext = ModuleHelper.findContext(lpparam)
+                val mContext = ModuleHelper.findContext(lpparam) ?: return
                 var user = 0
                 var pkgAppName = ""
                 when (param.member.name) {

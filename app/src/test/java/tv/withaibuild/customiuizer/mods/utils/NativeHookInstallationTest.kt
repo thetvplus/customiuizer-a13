@@ -72,6 +72,17 @@ class NativeHookInstallationTest {
         }
     }
 
+    @Test fun silentHooksStillRethrowWrappedFatalInstallFailures() {
+        for (fatal in listOf(OutOfMemoryError("install"), ThreadDeath(), InternalError("install"))) {
+            val native = Native().apply { installFailure = IllegalStateException(fatal); bind() }
+            val failure = runCatching {
+                ModuleHelper.findAndHookMethodSilently(Target::class.java, "run", callback)
+            }.exceptionOrNull()
+            assertSame(fatal, failure)
+            assertEquals(1, native.calls.count { it == "intercept" })
+        }
+    }
+
     private fun install() = ModuleHelper.findAndHookMethodWithId(
         Target::class.java, "run", XposedHelpers.HOOK_ID_APPLICATION_ATTACH, callback
     )

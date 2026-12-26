@@ -32,7 +32,6 @@ REQUIRED_SCOPES = ("system", "android", "com.android.systemui", "com.miui.home",
 # every entry is a place where the invariant is enforced rather than consumed.
 ALLOWED = {
     "no-raw-register-receiver": {
-        "tv/withaibuild/customiuizer/mods/utils/ModuleHelper.java",
         "tv/withaibuild/customiuizer/mods/utils/ModuleHelper.kt",
     },
     "guard-framework-callbacks": {

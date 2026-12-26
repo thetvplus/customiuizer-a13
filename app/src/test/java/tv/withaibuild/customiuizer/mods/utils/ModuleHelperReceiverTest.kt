@@ -423,15 +423,6 @@ class ModuleHelperReceiverTest {
         return !map.containsKey(key)
     }
 
-    private fun staleMapContains(fieldName: String, key: String): Boolean {
-        val field = ModuleHelper::class.java.getDeclaredField(fieldName)
-        field.isAccessible = true
-        val map = field.get(null) as MutableMap<*, *>
-        if (!map.containsKey(key)) return false
-        val deque = map[key] as? Collection<*> ?: return false
-        return !deque.isEmpty()
-    }
-
     @Test
     fun moduleReceiver_partialRegistrationIsRolledBackAndOldReceiverSurvives() {
         val context = TrackableContext()

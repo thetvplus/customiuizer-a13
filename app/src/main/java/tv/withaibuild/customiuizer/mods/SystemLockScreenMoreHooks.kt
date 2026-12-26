@@ -350,7 +350,7 @@ object SystemLockScreenMoreHooks {
                 if (forcedOption == 0) return
                 val skip = MainModule.mPrefs.getBoolean("system_noscreenlock_skip")
                 if (skip) return
-                val mContext = ModuleHelper.findContext(lpparam)
+                val mContext = ModuleHelper.findContext(lpparam) ?: return
                 if (!isUnlocked(mContext, lpparam.classLoader)) return
 
                 val securityModeEnum = XposedHelpers.findClass("com.android.keyguard.KeyguardSecurityModel\$SecurityMode", lpparam.classLoader)

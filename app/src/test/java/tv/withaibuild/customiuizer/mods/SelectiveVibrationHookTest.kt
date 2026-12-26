@@ -160,6 +160,19 @@ class SelectiveVibrationHookTest {
         assertEquals(2, observerCount())
     }
 
+    @Test fun clearingPreferencesRefreshesTheModeAndAllowList() {
+        val runtime = install()
+        val owner = service()
+        ready(owner)
+        vibrate(owner, "other.pkg")
+        assertEquals(0, owner.vibrateCalls)
+        runtime.prefs.replaceSnapshot(emptyMap())
+        ModuleHelper.handlePreferenceChanged(null)
+        vibrate(owner, "other.pkg")
+        assertEquals(1, owner.vibrateCalls)
+        assertEquals(2, observerCount())
+    }
+
     @Test fun nativeReadyFailurePropagatesOnceWithoutRegisteringObservers() {
         install()
         val failure = IllegalStateException("ready failed")
