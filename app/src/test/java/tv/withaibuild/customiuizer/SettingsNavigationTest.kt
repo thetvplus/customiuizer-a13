@@ -280,7 +280,7 @@ class SettingsNavigationTest {
             compose.onNodeWithText(activity.getString(R.string.settings)).assertIsDisplayed()
             compose.onNodeWithTag(localeKey).performClick()
             compose.onNodeWithText("繁體中文（台灣）").performClick()
-            compose.onNodeWithText(activity.getString(R.string.dialog_change_locale_confirm)).assertIsDisplayed()
+            compose.onNodeWithText("Save and exit").assertIsDisplayed()
             compose.onNodeWithText(activity.getString(android.R.string.cancel)).performClick()
             assertEquals("en", prefs.getString(localeKey, null))
             assertFalse(activity.isFinishing)

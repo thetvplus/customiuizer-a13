@@ -1074,14 +1074,14 @@
     <string name="launcher_dock_background_radius_title">圆角</string>
     <string name="launcher_dock_background_shrink_summ">正值扩大，负值缩小，图标保持原位。</string>
     <string name="launcher_dock_background_shrink_title">背景尺寸微调</string>
-    <string name="launcher_dock_background_summ">融入原生 Dock。更改后重启桌面生效。</string>
+    <string name="launcher_dock_background_summ">自定义底栏背景，重启桌面后生效。</string>
     <string name="settings_keywords_deck">堆叠 卡片 多任务 横向 最近任务</string>
     <string name="settings_keywords_duo">三合一 电池 信号</string>
     <string name="system_deck_size_auto_summ">根据屏幕和可用区域调整卡片大小。</string>
     <string name="system_deck_size_auto_title">自动卡片比例</string>
     <string name="system_deck_size_summ">调整卡片整体大小，重启桌面生效。</string>
     <string name="system_deck_size_title">卡片比例</string>
-    <string name="system_recents_ios18_deck_summ">先将最近任务设为横向排列，开启后重启桌面。</string>
+    <string name="system_recents_ios18_deck_summ">最近任务需横向排列。开启后重启桌面。</string>
     <string name="system_statusbar_duo_audio_summ">耳机新连接时显示 3 秒，再恢复网络图案；网络异常提示优先。</string>
     <string name="system_statusbar_duo_audio_title">显示耳机连接状态</string>
     <string name="system_statusbar_duo_autosize_summ">随系统图标和状态栏高度调整；关闭后使用手动尺寸。</string>

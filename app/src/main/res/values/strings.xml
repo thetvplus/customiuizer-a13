@@ -1151,10 +1151,10 @@
     <string name="launcher_dock_background_full_width_title">Full-width Dock</string>
     <string name="launcher_dock_background_full_width_summ">Extend the background across the screen to the bottom edge without moving icons. Restart Launcher.</string>
     <string name="about_support_category">Development and support</string>
-    <string name="dialog_change_locale_title">更改界面语言</string>
-    <string name="dialog_change_locale_message">更改界面语言后需要重新打开应用才能生效。确认保存并退出应用吗？</string>
-    <string name="dialog_change_locale_confirm">确认并退出</string>
-    <string name="dialog_change_locale_save_failed">保存语言设置失败，请重试</string>
+    <string name="dialog_change_locale_title">Change app language?</string>
+    <string name="dialog_change_locale_message">The app will close after saving. Open it again to use the new language.</string>
+    <string name="dialog_change_locale_confirm">Save and exit</string>
+    <string name="dialog_change_locale_save_failed">Could not save the language. Try again.</string>
     <string name="launcher_dock_category">Dock</string>
     <string name="prefs_group_animation_wallpaper">Animations and wallpaper</string>
     <string name="prefs_group_apps">Apps</string>

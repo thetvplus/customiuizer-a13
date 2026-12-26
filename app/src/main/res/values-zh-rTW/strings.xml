@@ -1076,7 +1076,7 @@
     <string name="system_deck_size_auto_title">自動卡片比例</string>
     <string name="system_deck_size_summ">調整卡片整體大小，重新啟動桌面生效。</string>
     <string name="system_deck_size_title">卡片比例</string>
-    <string name="system_recents_ios18_deck_summ">先將最近任務設為橫向排列，開啟後重新啟動桌面。</string>
+    <string name="system_recents_ios18_deck_summ">最近任務需橫向排列。開啟後重新啟動桌面。</string>
     <string name="system_statusbar_duo_audio_summ">耳機新連線時顯示 3 秒，再恢復網路圖案；網路異常提示優先。</string>
     <string name="system_statusbar_duo_audio_title">顯示耳機連線狀態</string>
     <string name="system_statusbar_duo_autosize_summ">隨系統圖示與狀態列高度調整；關閉後使用手動尺寸。</string>
