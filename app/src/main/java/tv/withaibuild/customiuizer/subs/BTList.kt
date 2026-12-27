@@ -112,13 +112,16 @@ class BTList : SubFragment() {
     override fun onResume() {
         super.onResume()
         if (!receiverRegistered) {
-            val filter = IntentFilter(GlobalActions.EVENT_PREFIX + "CACHEDDEVICESUPDATE").apply {
+            val context = requireContext()
+            val updates = IntentFilter(GlobalActions.EVENT_PREFIX + "CACHEDDEVICESUPDATE")
+            context.registerReceiver(devicesReceiver, updates, GlobalActions.STATUS_BAR_PERMISSION, null, Context.RECEIVER_EXPORTED)
+            val filter = IntentFilter().apply {
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             }
-            requireContext().registerReceiver(devicesReceiver, filter, Context.RECEIVER_EXPORTED)
+            context.registerReceiver(devicesReceiver, filter, Context.RECEIVER_EXPORTED)
             receiverRegistered = true
         }
         refreshRows()

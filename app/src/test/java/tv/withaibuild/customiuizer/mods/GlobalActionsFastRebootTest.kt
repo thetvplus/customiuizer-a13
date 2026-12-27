@@ -72,6 +72,13 @@ class GlobalActionsFastRebootTest {
     }
 
     @Test
+    fun nullServiceNeverClaimsTheReboot() {
+        val results = mutableListOf<Int>()
+        GlobalActions.performFastReboot(FakePowerManager(null), true, results::add)
+        assertEquals(listOf(GlobalActions.ACTION_UNHANDLED), results)
+    }
+
+    @Test
     fun orderedBroadcastWithMissingServiceFieldMarksUnhandled() {
         var resultCode = 0
 

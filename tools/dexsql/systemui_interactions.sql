@@ -31,6 +31,21 @@ WHERE (method_class='Lcom/android/systemui/qs/tileimpl/MiuiQSFactory;' AND metho
        AND callee_name='handleSetListening')
 ORDER BY method, callee;
 
+-- Location can be referenced from the first DEX even when policy classes live in another.
+SELECT method_descriptor FROM class_methods
+WHERE method_descriptor IN (
+    'Lcom/android/systemui/Dependency;->get(Ljava/lang/Class;)Ljava/lang/Object;',
+    'Lcom/android/systemui/statusbar/phone/CentralSurfacesImpl;->start()V',
+    'Lcom/android/systemui/statusbar/policy/LocationController;->isLocationEnabled()Z',
+    'Lcom/android/systemui/statusbar/policy/LocationController;->setLocationEnabled(Z)Z')
+ORDER BY method_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class IN ('Lcom/android/systemui/qs/tiles/LocationTile;', 'Lcom/android/systemui/qs/tiles/MiuiLocationTile;')
+  AND callee IN ('Lcom/android/systemui/statusbar/policy/LocationController;->isLocationEnabled()Z',
+                 'Lcom/android/systemui/statusbar/policy/LocationController;->setLocationEnabled(Z)Z')
+ORDER BY method, callee;
+
 -- Check each owner separately. A single DEX need not include the entire view chain.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)

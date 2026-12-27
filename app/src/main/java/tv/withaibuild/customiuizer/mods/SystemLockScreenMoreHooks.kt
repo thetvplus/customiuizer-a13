@@ -403,7 +403,8 @@ object SystemLockScreenMoreHooks {
 
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.BluetoothControllerImpl", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val controller = param.thisObject
+                if (param.throwable != null || param.isSkipped) return
+                val controller = param.thisObject ?: return
                 val mContext = param.getArg(0) as? Context ?: return
                 val fetchCachedDevicesReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
@@ -426,7 +427,7 @@ object SystemLockScreenMoreHooks {
                     "systemui.fetchCachedDevicesReceiver",
                     fetchCachedDevicesReceiver,
                     IntentFilter(GlobalActions.ACTION_PREFIX + "FetchCachedDevices"),
-                    Context.RECEIVER_EXPORTED
+                    Context.RECEIVER_EXPORTED, GlobalActions.MODULE_PERMISSION
                 )
             }
         })

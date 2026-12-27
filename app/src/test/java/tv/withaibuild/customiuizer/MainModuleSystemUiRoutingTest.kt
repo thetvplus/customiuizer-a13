@@ -152,8 +152,14 @@ class MainModuleSystemUiRoutingTest {
         return app
     }
 
+    private fun assertOnlyActionHook(base: GateSnapshot) {
+        val hook = FakeXposedInterface.recordedHooks.drop(base.hooks).single().executable
+        assertEquals("com.android.systemui.statusbar.phone.CentralSurfacesImpl", hook.declaringClass.name)
+        assertEquals("start", hook.name)
+    }
+
     @Test
-    fun allOff_doesNotInstallSystemUiHooksOrOnCreate() {
+    fun allOff_keepsHomeRestartWithoutOptionalHooks() {
         val module = moduleWithPrefs(emptyMap())
         val beforeLoaded = snapshot()
 
@@ -164,7 +170,7 @@ class MainModuleSystemUiRoutingTest {
         val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
-        assertEquals("no onCreate hook", base.hooks, FakeXposedInterface.recordedHooks.size)
+        assertOnlyActionHook(base)
         assertEquals(base.resources, resourceHookCount())
         assertEquals(base.fakes, fakesCount())
         // PreferenceBootstrap baseline listener registered by initPrefs().
@@ -175,12 +181,12 @@ class MainModuleSystemUiRoutingTest {
     }
 
     @Test
-    fun launcherActionInSystemUiProcess_doesNotTriggerInstall() {
+    fun launcherActionInSystemUiProcess_needsOnlyActionHook() {
         val module = moduleWithPrefs(mapOf("launcher_swipedown_action" to 2))
         val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
-        assertEquals("no onCreate hook", base.hooks, FakeXposedInterface.recordedHooks.size)
+        assertOnlyActionHook(base)
         assertEquals(base.resources, resourceHookCount())
         assertEquals(base.watcherAttempts, watcherAttempts)
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
@@ -188,12 +194,12 @@ class MainModuleSystemUiRoutingTest {
     }
 
     @Test
-    fun unknownActionInSystemUiProcess_doesNotTriggerInstall() {
+    fun unknownActionInSystemUiProcess_keepsOnlyHomeRestart() {
         val module = moduleWithPrefs(mapOf("unknown_feature_action" to 2))
         val base = snapshot()
         module.onPackageReady(packageReadyParam("com.android.systemui", "com.android.systemui"))
 
-        assertEquals("no onCreate hook", base.hooks, FakeXposedInterface.recordedHooks.size)
+        assertOnlyActionHook(base)
         assertEquals(base.resources, resourceHookCount())
         assertEquals(base.watcherAttempts, watcherAttempts)
         assertEquals(base.registerSuccess + 1, fakeSharedPreferences.registerCount)
@@ -300,7 +306,7 @@ class MainModuleSystemUiRoutingTest {
         assertEquals("second run starts with no active listeners", 0, beforeSecond.activeListeners)
         assertEquals("second run starts with no register attempts", 0, beforeSecond.registerAttempts)
 
-        assertEquals("no onCreate hook", beforeSecond.hooks, FakeXposedInterface.recordedHooks.size)
+        assertOnlyActionHook(beforeSecond)
         assertEquals(0, watcherAttempts)
         assertEquals(1, fakeSharedPreferences.registerCount)
         assertEquals(1, fakeSharedPreferences.activeListenerCount)

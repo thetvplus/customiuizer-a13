@@ -8,6 +8,10 @@ SELECT d.source_path, d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE (m.class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormGestureController;'
        AND m.method_name IN ('notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
+   OR (m.class_descriptor = 'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;'
+       AND m.method_name IN ('initInternal','closeApp','markShortcutTriggered','injectEvent'))
+   OR (m.class_descriptor = 'Lcom/android/server/accessibility/AccessibilityManagerService;'
+       AND m.method_name = '<init>')
    OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiKeyShortcutManager;'
        AND m.method_name IN ('getVolumeKeyLaunchCamera', 'isEnableVolumeDownKeyLaunchCamera',
                              'getVolumeDownKeyLaunchCamera', 'getDoubleVolumeDownKeyFunction'))

@@ -1,8 +1,12 @@
 package tv.withaibuild.customiuizer.mods
 
+import android.app.ActivityManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.res.FakeResources
 import android.content.res.Resources
@@ -10,12 +14,15 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.core.net.toUri
 import androidx.core.widget.doAfterTextChanged
+import com.android.systemui.Dependency
 import com.android.systemui.qs.tileimpl.MiuiQSFactory
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.tiles.MiuiNfcTile
 import com.android.systemui.statusbar.StatusBarWifiView
 import com.android.systemui.statusbar.connectivity.MobileSignalController
+import com.android.systemui.statusbar.phone.CentralSurfacesImpl
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy
+import com.android.systemui.statusbar.policy.LocationController
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView
 import com.android.systemui.statusbar.views.MiuiBatteryMeterView
 import com.android.systemui.statusbar.phone.StatusBarSignalPolicy.WifiIconState
@@ -33,6 +40,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.installers.SystemUiInstaller
+import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.modulePackageContext
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
@@ -79,6 +88,115 @@ class SystemUiInteractionTest {
         tile.mContext = context
         factory.nfcTileProvider = MiuiQSFactory.Provider { tile }
         return invokeRecordedRomHook(factory, "createTileInternal", listOf(name)) { null }
+    }
+
+    @Test fun windowActionsMatchTheDeclaringRomClassAndNeverRetryARejectedClose() {
+        open class MiuiPolicy {
+            var argument: Boolean? = null
+            var retries = 0
+            fun closeApp(value: Boolean): Boolean {
+                argument = value
+                return false
+            }
+            fun closeApp(): Boolean {
+                retries++
+                return true
+            }
+        }
+        class HyperPolicy {
+            var calls = 0
+            fun closeApp(): Boolean {
+                calls++
+                return true
+            }
+        }
+        val action = Intent(GlobalActions.ACTION_PREFIX + "ForceClose")
+        val miui = object : MiuiPolicy() {}
+        GlobalActions.WindowReceiver(miui, MiuiPolicy::class.java).onReceive(context, action)
+        assertEquals(false, miui.argument)
+        assertEquals(0, miui.retries)
+        val hyper = HyperPolicy()
+        GlobalActions.WindowReceiver(hyper, HyperPolicy::class.java).onReceive(context, action)
+        assertEquals(1, hyper.calls)
+    }
+
+    @Test fun restartTargetsTheGlobalLauncherOnlyWhenItIsHome() {
+        val launcher = "com.mi.android.globallauncher"
+        val pm = shadowOf(context.packageManager)
+        val activity = ComponentName(launcher, "Launcher")
+        pm.addActivityIfNotPresent(activity)
+        pm.addIntentFilterForActivity(activity, IntentFilter("android.intent.action.MAIN").apply {
+            addCategory("android.intent.category.HOME")
+            addCategory("android.intent.category.DEFAULT")
+        })
+        SystemUiInstaller.install(param) { fail("unexpected watcher") }
+        try {
+            val host = CentralSurfacesImpl().apply { mContext = context }
+            invokeRecordedRomHook(host, "start", emptyList())
+            val restart = Intent(GlobalActions.ACTION_PREFIX + "RestartLauncher")
+            val receiver = shadowOf(context).registeredReceivers.single { it.intentFilter.hasAction(restart.action) }
+            receiver.broadcastReceiver.onReceive(context, restart)
+            val manager = shadowOf(context.getSystemService(ActivityManager::class.java))
+            assertTrue(manager.isPackageForceStopped(launcher))
+            assertFalse(manager.isPackageForceStopped("com.miui.home"))
+        } finally {
+            ModuleHelper.unregisterModuleReceiver("systemui.restart")
+        }
+    }
+
+    @Test fun emptyConfigurationKeepsOnlyHomeRestartActions() {
+        SystemUiInstaller.install(param) { fail("unexpected watcher") }
+        try {
+            val host = CentralSurfacesImpl().apply { mContext = context }
+            invokeRecordedRomHook(host, "start", emptyList())
+            val receivers = shadowOf(context).registeredReceivers
+            assertTrue(receivers.any { it.intentFilter.hasAction(GlobalActions.ACTION_PREFIX + "RestartSystemUI") })
+            assertFalse(receivers.any { it.intentFilter.hasAction(GlobalActions.ACTION_PREFIX + "ToggleGPS") })
+        } finally {
+            ModuleHelper.unregisterModuleReceiver("systemui.restart")
+        }
+    }
+
+    @Test fun statusBarSeparatesRestartsAndTogglesLocationOnlyOnTheLiveReceiver() {
+        MainModule.mPrefs["launcher_swipedown_action"] = 10
+        MainModule.mPrefs["launcher_swipedown_toggle"] = 3
+        SystemUiInstaller.install(param) { fail("unexpected watcher") }
+        val host = CentralSurfacesImpl().apply { mContext = context }
+        fun registration(name: String) = shadowOf(context).registeredReceivers.single {
+            it.intentFilter.hasAction(GlobalActions.ACTION_PREFIX + name)
+        }
+        try {
+            invokeRecordedRomHook(host, "start", emptyList())
+            val restart = registration("FastReboot")
+            assertEquals("tv.withaibuild.customiuizer.r13.permission.MODULE_ACTION", restart.broadcastPermission)
+            for (name in listOf("RestartSystemUI", "RestartSecurityCenter", "RestartLauncher")) {
+                assertSame(restart, registration(name))
+            }
+            val original = registration("ToggleGPS")
+            assertEquals("android.permission.STATUS_BAR", original.broadcastPermission)
+            assertThrows(IllegalStateException::class.java) {
+                invokeRecordedRomHook(host, "start", emptyList()) { error("failed start") }
+            }
+            assertSame(original, registration("ToggleGPS"))
+            invokeRecordedRomHook(host, "start", emptyList())
+            val current = registration("ToggleGPS")
+            assertNotSame(original.broadcastReceiver, current.broadcastReceiver)
+            assertNotSame(restart.broadcastReceiver, registration("FastReboot").broadcastReceiver)
+
+            val controller = LocationController()
+            Dependency.setMock(LocationController::class.java, controller)
+            assertTrue(GlobalActions.handleAction(context, "launcher_swipedown"))
+            val toggle = shadowOf(context).broadcastIntents.last()
+            assertEquals(GlobalActions.ACTION_PREFIX + "ToggleGPS", toggle.action)
+            current.broadcastReceiver.onReceive(context, toggle)
+            assertTrue(controller.enabled)
+            current.broadcastReceiver.onReceive(context, toggle)
+            assertFalse(controller.enabled)
+        } finally {
+            ModuleHelper.unregisterModuleReceiver("systemui.restart")
+            ModuleHelper.unregisterModuleReceiver("systemui.globalActions")
+            Dependency.clear()
+        }
     }
 
     @Test fun onlyEnabledSpecsCanClaimAnUnusedNfcTile() {

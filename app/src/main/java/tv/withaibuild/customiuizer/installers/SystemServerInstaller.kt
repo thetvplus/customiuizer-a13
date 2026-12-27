@@ -1,6 +1,5 @@
 package tv.withaibuild.customiuizer.installers
 
-
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.Controls
@@ -11,7 +10,9 @@ import tv.withaibuild.customiuizer.mods.Various
 import tv.withaibuild.customiuizer.mods.catalog.FeatureDispatcher
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.volumeMediaPlayers
 import tv.withaibuild.customiuizer.utils.UsbDefaultFunctionMapper
+import tv.withaibuild.customiuizer.utils.preferenceInt
 
 object SystemServerInstaller {
 
@@ -93,19 +94,16 @@ object SystemServerInstaller {
     fun needGlobalActions(): Boolean {
         val prefs = MainModule.mPrefs
         try {
+            if (prefs.getBoolean("system_dttosleep") || prefs.getBoolean("controls_fingerprintscreen")) return true
             for ((key, value) in prefs.asMap()) {
-                if (key.endsWith("_action") && value is Int && value > 1) {
-                    return true
-                }
+                if (key.endsWith("_action") && preferenceInt(value, 1) > 1) return true
             }
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)
         }
         try {
-            if (prefs.getStringAsInt("controls_volumemedia_up", 0) > 0 || prefs.getStringAsInt("controls_volumemedia_down", 0) > 0) {
-                return prefs.getStringSet("controls_mediaplayer_apps").isNotEmpty()
-            }
+            return volumeMediaPlayers(prefs).isNotEmpty()
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)

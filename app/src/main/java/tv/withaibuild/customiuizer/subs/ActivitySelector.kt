@@ -35,7 +35,7 @@ class ActivitySelector : SubFragmentWithSearch() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
             putExtra("user", row.app.user)
         }
-        requireContext().sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "LaunchIntent").putExtra("intent", intent))
+        requireContext().sendBroadcast(Intent(GlobalActions.PREVIEW_ACTIVITY).setPackage("android").putExtra("intent", intent))
         return true
     }
 }

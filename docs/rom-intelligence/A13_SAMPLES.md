@@ -33,6 +33,12 @@ Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作
 xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。不能据此判断 Application.attach。xaga、fuxi、veux 的 services 均能执行电话注册表的定义与调用查询。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
 
+## 全局动作
+
+- `systemui_interactions.sql` 和 `Dependency` 反汇编显示，四套样本都注册了 `LocationController`，定位磁贴调用 `isLocationEnabled()Z` 和 `setLocationEnabled(Z)Z`。xaga、fuxi 还能确认控制器声明与 `CentralSurfacesImpl.start()V`。veux、viva 的系统界面仅核对 `classes.dex`，不能由调用点推断其他分卷完整。
+- 用 `maintenance_targets.sql` 核对四套 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。xaga、fuxi 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。xaga、fuxi、veux 的 `services.jar` 可确认 `AccessibilityManagerService(Context)`，viva 的有效单卷未覆盖该声明。
+- 四套系统界面和桌面的 Manifest 均请求 `android.permission.STATUS_BAR`，veux 的国际版桌面也请求此权限。静态声明不证明实机授权。验收时分别确认桌面和系统界面发送的动作可到达，并核对用户切换、蓝牙刷新和首页重启。
+
 ## viva 印尼 HyperOS 1
 
 系统与 product 标识为 `V816.0.2.0.TGDIDXM`，mi_ext 对应 `OS1.0.2.0.TGDIDXM`。以下为静态证据。复查使用 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)，先单独查询 `miui-services`。

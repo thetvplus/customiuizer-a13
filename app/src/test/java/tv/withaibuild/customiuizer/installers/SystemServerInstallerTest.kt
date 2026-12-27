@@ -107,6 +107,26 @@ class SystemServerInstallerTest {
     }
 
     @Test
+    fun standaloneSleepAndWakeActionsInstallTheirReceiver() {
+        for (key in listOf("system_dttosleep", "controls_fingerprintscreen")) {
+            originalPrefs[key] = true
+            assertTrue(key, SystemServerInstaller.needGlobalActions())
+            originalPrefs[key] = false
+            assertFalse(key, SystemServerInstaller.needGlobalActions())
+        }
+    }
+
+    @Test
+    fun restoredActionUsesTheSameConversionAsDispatch() {
+        for (value in listOf("5", 5L, "1", "invalid")) {
+            originalPrefs["controls_backlong_action"] = value
+            val enabled = originalPrefs.getInt("controls_backlong_action", 1) > 1
+            assertTrue("server $value", enabled == SystemServerInstaller.needGlobalActions())
+            assertTrue("systemui $value", enabled == SystemUiInstaller.hasAnySystemUiStartupFeature(originalPrefs))
+        }
+    }
+
+    @Test
     fun needGlobalActions_returnsTrueForActionPreference() {
         val prefs = PrefMap<String, Any>()
         prefs["controls_backlong_action"] = 2

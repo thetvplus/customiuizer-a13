@@ -158,9 +158,7 @@ public class MainModule extends XposedModule {
         }
 
         if (scope == ProcessScope.SYSTEM_UI) {
-            if (SystemUiInstaller.hasAnySystemUiStartupFeature(mPrefs)) {
-                SystemUiInstaller.install(lpparam, this::watchPreferenceChange);
-            }
+            SystemUiInstaller.install(lpparam, this::watchPreferenceChange);
             return;
         }
 

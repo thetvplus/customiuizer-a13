@@ -388,9 +388,10 @@ object ModuleHelper {
         val ownerRef = owner?.let { WeakReference(it) }
         var state = RegistrationState.PENDING_REGISTER
 
-        fun register(filter: IntentFilter, flags: Int): Boolean {
+        fun register(filter: IntentFilter, flags: Int, permission: String? = null): Boolean {
             try {
-                context.registerReceiver(receiver, filter, flags)
+                if (permission == null) context.registerReceiver(receiver, filter, flags)
+                else context.registerReceiver(receiver, filter, permission, null, flags)
                 state = RegistrationState.ACTIVE
                 return true
             } catch (t: Throwable) {
@@ -435,11 +436,12 @@ object ModuleHelper {
 
     @JvmStatic
     fun registerModuleReceiver(
-        context: Context, key: String, receiver: BroadcastReceiver, filter: IntentFilter, flags: Int
+        context: Context, key: String, receiver: BroadcastReceiver, filter: IntentFilter, flags: Int,
+        permission: String? = null
     ): Boolean = synchronized(moduleReceivers) {
         if (!drainStale(staleModuleReceivers, key)) return false
         val entry = ReceiverRegistration(context, key, receiver)
-        if (!entry.register(filter, flags)) return false
+        if (!entry.register(filter, flags, permission)) return false
         moduleReceivers.put(key, entry)?.release()
         if (moduleReceivers[key] === entry) return true
         entry.release()

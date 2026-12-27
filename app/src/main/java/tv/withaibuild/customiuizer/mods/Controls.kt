@@ -41,7 +41,14 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
 import tv.withaibuild.customiuizer.utils.HookUtils
+import tv.withaibuild.customiuizer.utils.PrefMap
 import java.lang.reflect.Constructor
+
+internal fun volumeMediaPlayers(prefs: PrefMap<String, Any>): Set<String> {
+    if (prefs.getStringAsInt("controls_volumemedia_up", 0) <= 0 &&
+        prefs.getStringAsInt("controls_volumemedia_down", 0) <= 0) return emptySet()
+    return prefs.getStringSet("controls_mediaplayer_apps")
+}
 
 @Suppress("UNUSED_PARAMETER")
 // sScreenOnContext/sPowerContext/sVolumeContext are the system_server-process

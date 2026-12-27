@@ -3,9 +3,6 @@ package tv.withaibuild.customiuizer.installers
 import android.content.Context
 import android.provider.Settings
 import android.widget.LinearLayout
-import java.util.concurrent.atomic.AtomicBoolean
-import tv.withaibuild.customiuizer.utils.PrefMap
-
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.Controls
@@ -34,6 +31,10 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallbac
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.volumeMediaPlayers
+import tv.withaibuild.customiuizer.utils.PrefMap
+import tv.withaibuild.customiuizer.utils.preferenceInt
+import java.util.concurrent.atomic.AtomicBoolean
 
 object SystemUiInstaller {
 
@@ -42,6 +43,14 @@ object SystemUiInstaller {
         val prefs = MainModule.mPrefs
         val pkg = lpparam.packageName
         if (pkg != "com.android.systemui") return
+
+        // Home restarts are independent of optional features. Launcher gestures need no UI resources.
+        val startup = hasAnySystemUiStartupFeature(prefs)
+        val gestures = startup || prefs.asMap().any { (key, value) ->
+            key.endsWith("_action") && key.removePrefix("pref_key_").startsWith("launcher_") && preferenceInt(value, 1) > 1
+        }
+        GlobalActions.setupStatusBar(lpparam, gestures)
+        if (!startup) return
 
         if (SystemStatusBarAndClockHooks.hasCustomStatusBarHeight(prefs)) SystemStatusBarAndClockHooks.StatusBarHeightRes()
         if (prefs.getInt("controls_navbarheight", 19) > 19) Controls.NavbarHeightRes()
@@ -63,7 +72,6 @@ object SystemUiInstaller {
                 }
             }
         })
-        GlobalActions.setupStatusBar(lpparam)
 
         if (isWithinSystemUiRestartGuard(restartTime, currentTime)) {
             return
@@ -454,14 +462,9 @@ object SystemUiInstaller {
 
     private fun hasAnyGlobalAction(prefs: PrefMap<String, Any>): Boolean {
         for ((key, value) in prefs.asMap()) {
-            if (isSystemUiGlobalActionKey(key) && value is Int && value > 1) {
-                return true
-            }
+            if (isSystemUiGlobalActionKey(key) && preferenceInt(value, 1) > 1) return true
         }
-        if (prefs.getStringAsInt("controls_volumemedia_up", 0) > 0 || prefs.getStringAsInt("controls_volumemedia_down", 0) > 0) {
-            return prefs.getStringSet("controls_mediaplayer_apps").isNotEmpty()
-        }
-        return false
+        return volumeMediaPlayers(prefs).isNotEmpty()
     }
 
     /**

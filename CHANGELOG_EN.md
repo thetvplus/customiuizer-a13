@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Home restart controls now work with all optional features off and recognize Xiaomi’s global launcher. Restart, activity preview and Bluetooth device requests check sender permissions.
+- Fixed unresponsive launcher gestures, double-tap to sleep and fingerprint wake when enabled individually. Restored the location toggle.
+- Fixed force close on HyperOS 1 and stopped reporting success when Bluetooth or Wi-Fi rejects a toggle.
 - Fixed a resource ID collision that could apply the volume panel width to unrelated System UI controls.
 - Preserved the native tile list and order in both System UI and Control Center when enabling the 5G or refresh rate tile.
 

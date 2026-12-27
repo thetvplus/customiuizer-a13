@@ -22,6 +22,8 @@ Installer 按进程分工：SystemServer、SystemUi、Launcher、AndroidPackage�
 InputMethod、Settings、SecurityCenter、PowerKeeper、Wallpaper、Media、Phone、PackageInstallerRouter。
 入口只做分发；ROM 行为留在现有 Hook 与合同中，不为了统一外观迁移所有 Legacy Hook。
 
+系统界面在 `CentralSurfacesImpl.start` 成功后注册首页重启接收器。仅启用桌面手势时无需安装 `SystemUIApplication.onCreate` 或替换资源。重启、活动预览和蓝牙查询要求模块签名权限，宿主动作与蓝牙查询结果要求 `android.permission.STATUS_BAR`。媒体应用仅能通过独立入口通知暂停时间。接收器由 `ModuleHelper` 按进程内的键管理，替换失败时保留原实例。
+
 ## 功能身份与安装
 
 Catalog 路径为 `FeatureDispatcher → FeatureInstallRegistry → FeatureSpec`。

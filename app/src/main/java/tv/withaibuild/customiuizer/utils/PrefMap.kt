@@ -35,17 +35,7 @@ class PrefMap<K : Any, V : Any> {
         return state.get()[normalized] ?: defValue
     }
 
-    fun getInt(key: String, defValue: Int): Int {
-        val snap = state.get()
-        val normalized = normalizeKey(key) as K
-        return when (val value = snap[normalized]) {
-            null -> defValue
-            is Int -> value
-            is Number -> value.toInt()
-            is String -> value.toIntOrNull() ?: defValue
-            else -> defValue
-        }
-    }
+    fun getInt(key: String, defValue: Int): Int = preferenceInt(getObject(key, null), defValue)
 
     fun getLong(key: String, defValue: Long): Long {
         val snap = state.get()
@@ -184,4 +174,10 @@ class PrefMap<K : Any, V : Any> {
 
     private fun normalizeKey(key: String): String =
         if (key.startsWith("pref_key_")) key else "pref_key_$key"
+}
+
+internal fun preferenceInt(value: Any?, default: Int): Int = when (value) {
+    is Number -> value.toInt()
+    is String -> value.toIntOrNull() ?: default
+    else -> default
 }

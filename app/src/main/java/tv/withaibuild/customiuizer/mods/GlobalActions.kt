@@ -6,15 +6,13 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.Instrumentation
 import android.app.NotificationManager
-import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
-import android.content.res.Resources
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.net.wifi.WifiManager
@@ -37,7 +35,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.Toast
 import io.github.libxposed.api.XposedModuleInterface
@@ -51,33 +48,26 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
+import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.callStaticMethod
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findClass
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findClassIfExists
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
-import java.lang.System.currentTimeMillis
 import tv.withaibuild.customiuizer.utils.HookUtils
+import java.lang.System.currentTimeMillis
+import java.lang.reflect.Modifier
 
-@Suppress("WeakerAccess")
-// mGlobalReceiverContext/mSBReceiverContext are the system_server/SystemUI
-// per-process singleton Context (AccessibilityManagerService/StatusBar
-// mContext), not an Activity Context. Each reassignment first unregisters the
-// receiver bound to the previous Context, so there is no unmanaged owner
-// hand-off; Lint cannot see that ownership-replacement pattern.
-@SuppressLint("StaticFieldLeak")
 object GlobalActions {
-
-    @JvmField
-    var mStatusBar: Any? = null
-    private var mGlobalReceiverContext: Context? = null // BRUTAL_ALLOW:STATIC_STRONG_ANDROID_OWNER
-    private var mSBReceiverContext: Context? = null // BRUTAL_ALLOW:STATIC_STRONG_ANDROID_OWNER
+    internal const val MODULE_PERMISSION = HookUtils.modulePkg + ".permission.MODULE_ACTION"
+    internal const val STATUS_BAR_PERMISSION = "android.permission.STATUS_BAR"
 
     private val mMainHandler by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         Handler(Looper.getMainLooper())
     }
 
     const val ACTION_PREFIX: String = "tv.withaibuild.customiuizer.mods.action."
+    internal const val PREVIEW_ACTIVITY = ACTION_PREFIX + "PreviewActivity"
     const val EVENT_PREFIX: String = "tv.withaibuild.customiuizer.mods.event."
 
     // Result codes for ordered broadcasts. RESULT_FIRST_USER (1) is used as the sentinel
@@ -180,34 +170,68 @@ object GlobalActions {
         val mService = try {
             XposedHelpers.getObjectField(pm, "mService")
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             if (isOrdered) setResultCode(ACTION_UNHANDLED)
             XposedHelpers.log(t)
             return
         }
-        // Resolve before we claim; a ROM without the field keeps the broadcast unhandled.
+        if (mService == null) {
+            if (isOrdered) setResultCode(ACTION_UNHANDLED)
+            return
+        }
         if (isOrdered) setResultCode(ACTION_HANDLED)
         try {
             XposedHelpers.callMethod(mService, "reboot", false, null, false)
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             if (isOrdered) setResultCode(ACTION_UNHANDLED)
             XposedHelpers.log(t)
         }
     }
 
-    private val mSBReceiver = object : BroadcastReceiver() {
+    private class RestartReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            ModuleHelper.guarded("GlobalActions.restart") {
+                when (intent.action) {
+                    ACTION_PREFIX + "RestartSystemUI" -> Process.killProcess(Process.myPid())
+                    ACTION_PREFIX + "FastReboot" -> {
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@guarded
+                        performFastReboot(this, pm)
+                    }
+                    ACTION_PREFIX + "RestartLauncher", ACTION_PREFIX + "RestartSecurityCenter" -> {
+                        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@guarded
+                        val pkg = if (intent.action == ACTION_PREFIX + "RestartLauncher") {
+                            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                                .resolveActivity(context.packageManager)?.packageName
+                            if (home == "com.mi.android.globallauncher") home else "com.miui.home"
+                        } else "com.miui.securitycenter"
+                        XposedHelpers.callMethod(am, "forceStopPackage", pkg)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun expandPanel(context: Context, method: String) {
+        val token = Binder.clearCallingIdentity()
+        try {
+            XposedHelpers.callMethod(context.getSystemService("statusbar"), method)
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    private class StatusBarReceiver(private val mStatusBar: Any) : BroadcastReceiver() {
+        private val injectInputEvent by lazy {
+            InputManager::class.java.getDeclaredMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+        }
+
         @SuppressLint("WrongConstant")
         override fun onReceive(context: Context, intent: Intent) {
             try {
                 val action = intent.action ?: return
 
                 when (action) {
-                    ACTION_PREFIX + "RestartSystemUI" -> Process.killProcess(Process.myPid())
-                    ACTION_PREFIX + "FastReboot" -> {
-                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-                        performFastReboot(this, pm)
-                    }
                     ACTION_PREFIX + "ClearNotifications" -> {
                         val nms = callStaticMethod(NotificationManager::class.java, "getService")
                         XposedHelpers.callMethod(nms, "cancelAllNotifications", null, 0)
@@ -217,26 +241,17 @@ object GlobalActions {
                         clearIntent.putExtra("show_toast", true)
                         context.sendBroadcast(clearIntent)
                     }
-                    ACTION_PREFIX + "RestartLauncher" -> {
-                        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
-                        XposedHelpers.callMethod(am, "forceStopPackage", "com.miui.home")
-                    }
-                    ACTION_PREFIX + "RestartSecurityCenter" -> {
-                        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
-                        XposedHelpers.callMethod(am, "forceStopPackage", "com.miui.securitycenter")
-                    }
                     ACTION_PREFIX + "FloatingWindow" ->
                         try {
                             MiuiMultiWindowUtils.startSmallFreeform(context)
                         } catch (err: Throwable) {
-                            if (err is OutOfMemoryError) throw err
+                            RuntimeFatality.throwIfFatal(err)
                             XposedHelpers.log(err)
                         }
                     ACTION_PREFIX + "PinningWindow" ->
                         try {
-                            val foregroundInfo = ProcessManager.getForegroundInfo()
-                            val topPackage = if (foregroundInfo != null) foregroundInfo.mForegroundPackageName else null
-                            if ("com.miui.home" == topPackage || topPackage == null) return
+                            val topPackage = ProcessManager.getForegroundInfo()?.mForegroundPackageName ?: return
+                            if (topPackage == "com.miui.home" || topPackage == "com.mi.android.globallauncher") return
 
                             val activityTaskManagerCls = findClassIfExists("android.app.ActivityTaskManager", context.classLoader)
                             val activityTaskManager = callStaticMethod(activityTaskManagerCls, "getService")
@@ -244,7 +259,7 @@ object GlobalActions {
                             val displayId = Display.DEFAULT_DISPLAY
                             val rootTaskInfos = XposedHelpers.callMethod(activityTaskManager, "getAllRootTaskInfosOnDisplay", displayId) as? List<*>
                             val freeFormCount = MiuiFreeFormManager.getAllFreeFormStackInfosOnDisplay(displayId)?.size ?: 0
-                            if (freeFormCount == 2) return
+                            if (freeFormCount >= 2) return
 
                             val ao = MiuiMultiWindowUtils.getActivityOptions(context, "com.android.mms", true, false)
                             rootTaskInfos?.forEach { rootTaskInfo ->
@@ -255,28 +270,20 @@ object GlobalActions {
                                 if (wmode < 2 && mActivityType < 2) {
                                     val taskId = XposedHelpers.getIntField(rootTaskInfo, "taskId")
                                     XposedHelpers.callMethod(activityTaskManager, "startActivityFromRecents", taskId, ao.toBundle())
-                                    mMainHandler.postDelayed(object : Runnable {
-                                        override fun run() {
-                                            mMainHandler.removeCallbacks(this)
-                                            try {
-                                                val injectInputEventMethod = InputManager::class.java.getDeclaredMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType!!)
-                                                val instanceMethod = InputManager::class.java.getDeclaredMethod("getInstance")
-                                                val im = instanceMethod.invoke(InputManager::class.java)
-                                                val now = SystemClock.uptimeMillis()
-                                                val homeDown = KeyEvent(now, now, 0, 3, 0, 0, -1, 0)
-                                                val homeUp = KeyEvent(now, now, 1, 3, 0, 0, -1, 0)
-                                                injectInputEventMethod.invoke(im, homeDown, 0)
-                                                injectInputEventMethod.invoke(im, homeUp, 0)
-                                            } catch (t: Throwable) {
-                                                if (t is OutOfMemoryError) throw t
-                                            }
+                                    mMainHandler.postDelayed({
+                                        ModuleHelper.guarded("GlobalActions.pinWindow") {
+                                            val input = context.getSystemService(InputManager::class.java) ?: return@guarded
+                                            val now = SystemClock.uptimeMillis()
+                                            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HOME, 0, 0, -1, 0)
+                                            injectInputEvent.invoke(input, down, 0)
+                                            injectInputEvent.invoke(input, KeyEvent.changeAction(down, KeyEvent.ACTION_UP), 0)
                                         }
                                     }, 120)
                                     return
                                 }
                             }
                         } catch (err: Throwable) {
-                            if (err is OutOfMemoryError) throw err
+                            RuntimeFatality.throwIfFatal(err)
                             XposedHelpers.log(err)
                         }
                     ACTION_PREFIX + "SwitchOneHanded" -> {
@@ -284,175 +291,160 @@ object GlobalActions {
                         return
                     }
                     ACTION_PREFIX + "ScrollToTop" ->
-                        mMainHandler.postDelayed(object : Runnable {
-                            override fun run() {
-                                ModuleHelper.guarded("GlobalActions.scrollToTop") {
-                                    var swipeDownEvt: MotionEvent? = null
-                                    var swipeMoveEvt: MotionEvent? = null
-                                    var swipeUpEvt: MotionEvent? = null
+                        mMainHandler.postDelayed({
+                            ModuleHelper.guarded("GlobalActions.scrollToTop") {
+                                val input = context.getSystemService(InputManager::class.java) ?: return@guarded
+                                val down = SystemClock.uptimeMillis()
+                                fun send(action: Int, time: Long, y: Float, mode: Int) {
+                                    val event = MotionEvent.obtain(down, time, action, 500f, y, 0)
                                     try {
-                                        val injectInputEventMethod = InputManager::class.java.getDeclaredMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
-                                        val instanceMethod = InputManager::class.java.getDeclaredMethod("getInstance")
-                                        val im = instanceMethod.invoke(InputManager::class.java)
-                                        val uptimeMillis = SystemClock.uptimeMillis()
-                                        swipeDownEvt = MotionEvent.obtain(uptimeMillis, uptimeMillis, MotionEvent.ACTION_DOWN, 500f, 500f, 0)
-                                        swipeDownEvt.setSource(InputDevice.SOURCE_TOUCHSCREEN)
-                                        injectInputEventMethod.invoke(im, swipeDownEvt, 1)
-                                        swipeMoveEvt = MotionEvent.obtain(uptimeMillis, uptimeMillis + 25, MotionEvent.ACTION_MOVE, 500f, 240000f, 0)
-                                        swipeMoveEvt.setSource(InputDevice.SOURCE_TOUCHSCREEN)
-                                        injectInputEventMethod.invoke(im, swipeMoveEvt, 2)
-                                        swipeUpEvt = MotionEvent.obtain(uptimeMillis, uptimeMillis + 25, MotionEvent.ACTION_UP, 500f, 240000f, 0)
-                                        swipeUpEvt.setSource(InputDevice.SOURCE_TOUCHSCREEN)
-                                        injectInputEventMethod.invoke(im, swipeUpEvt, 2)
-                                    } catch (e: Throwable) {
-                                        if (e is OutOfMemoryError) throw e
-                                        XposedHelpers.log("err: $e")
+                                        event.source = InputDevice.SOURCE_TOUCHSCREEN
+                                        injectInputEvent.invoke(input, event, mode)
                                     } finally {
-                                        swipeDownEvt?.recycle()
-                                        swipeMoveEvt?.recycle()
-                                        swipeUpEvt?.recycle()
+                                        event.recycle()
                                     }
                                 }
+                                send(MotionEvent.ACTION_DOWN, down, 500f, 1)
+                                send(MotionEvent.ACTION_MOVE, down + 25, 240000f, 2)
+                                send(MotionEvent.ACTION_UP, down + 25, 240000f, 2)
                             }
                         }, 100L)
-                }
 
-                if (mStatusBar != null) {
-                    when {
-                        action == ACTION_PREFIX + "ExpandNotifications" -> try {
-                            val mNotificationPanel = XposedHelpers.getObjectField(mStatusBar, "mNotificationPanel")
-                            val mPanelExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mPanelExpanded")
-                            val mQsExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mQsExpanded")
-                            val expandOnly = intent.getBooleanExtra("expand_only", false)
-                            if (mPanelExpanded) {
-                                if (!expandOnly) {
-                                    if (mQsExpanded)
-                                        XposedHelpers.callMethod(mStatusBar, "closeQs")
-                                    else
-                                        XposedHelpers.callMethod(mStatusBar, "animateCollapsePanels")
-                                }
-                            } else {
-                                XposedHelpers.callMethod(mStatusBar, "animateExpandNotificationsPanel")
-                            }
-                        } catch (t: Throwable) {
-                            if (t is OutOfMemoryError) throw t
-                            val token = Binder.clearCallingIdentity()
-                            XposedHelpers.callMethod(context.getSystemService("statusbar"), "expandNotificationsPanel")
-                            Binder.restoreCallingIdentity(token)
-                        }
-
-                        action == ACTION_PREFIX + "ExpandSettings" -> try {
-                            val forceExpand = intent.getBooleanExtra("forceExpand", false)
-                            val mControlCenterController = XposedHelpers.getObjectField(mStatusBar, "mControlCenterController")
-                            val isUseControlCenter = XposedHelpers.callMethod(mControlCenterController, "isUseControlCenter") as? Boolean ?: false
-                            if (isUseControlCenter) {
-                                val isCollapsed = XposedHelpers.callMethod(mControlCenterController, "isCollapsed") as? Boolean ?: false
-                                if (forceExpand || isCollapsed)
-                                    XposedHelpers.callMethod(mControlCenterController, "openPanel")
-                                else
-                                    XposedHelpers.callMethod(mControlCenterController, "collapseControlCenter", true)
-                                return
-                            }
-
-                            val mNotificationPanel = XposedHelpers.getObjectField(mStatusBar, "mNotificationPanelViewController")
-                            val mPanelExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mPanelExpanded")
-                            val mQsExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mQsExpanded")
-                            if (!forceExpand && mPanelExpanded) {
+                    ACTION_PREFIX + "ExpandNotifications" -> try {
+                        val mNotificationPanel = XposedHelpers.getObjectField(mStatusBar, "mNotificationPanel")
+                        val mPanelExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mPanelExpanded")
+                        val mQsExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mQsExpanded")
+                        val expandOnly = intent.getBooleanExtra("expand_only", false)
+                        if (mPanelExpanded) {
+                            if (!expandOnly) {
                                 if (mQsExpanded)
-                                    XposedHelpers.callMethod(mStatusBar, "animateCollapsePanels", 0, false)
+                                    XposedHelpers.callMethod(mStatusBar, "closeQs")
                                 else
-                                    XposedHelpers.callMethod(mNotificationPanel, "setQsExpanded", true)
-                            } else {
-                                XposedHelpers.callMethod(mStatusBar, "animateExpandSettingsPanel", null)
+                                    XposedHelpers.callMethod(mStatusBar, "animateCollapsePanels")
                             }
-                        } catch (t: Throwable) {
-                            if (t is OutOfMemoryError) throw t
-                            val token = Binder.clearCallingIdentity()
-                            XposedHelpers.callMethod(context.getSystemService("statusbar"), "expandSettingsPanel")
-                            Binder.restoreCallingIdentity(token)
+                        } else {
+                            XposedHelpers.callMethod(mStatusBar, "animateExpandNotificationsPanel")
                         }
-
-                        action == ACTION_PREFIX + "OpenRecents" -> {
-                            val recentIntent = Intent("SYSTEM_ACTION_RECENTS")
-                            recentIntent.setPackage("com.android.systemui")
-                            context.sendBroadcast(recentIntent)
-                        }
-
-                        action == ACTION_PREFIX + "OpenVolumeDialog" -> try {
-                            val mVolumeComponent = XposedHelpers.getObjectField(mStatusBar, "mVolumeComponent")
-                            val mVolumeDialogPlugin = XposedHelpers.getObjectField(mVolumeComponent, "mDialog")
-                            val miuiVolumeDialog = XposedHelpers.getObjectField(mVolumeDialogPlugin, "mVolumeDialogImpl")
-                            if (miuiVolumeDialog == null) {
-                                XposedHelpers.log("OpenVolumeDialog", "MIUI volume dialog is NULL!")
-                                return
-                            }
-
-                            val mHandler = XposedHelpers.getObjectField(miuiVolumeDialog, "mHandler") as? Handler ?: return
-                            mHandler.post(object : Runnable {
-                                override fun run() {
-                                    try {
-                                        val mShowing = XposedHelpers.getBooleanField(miuiVolumeDialog, "mShowing")
-                                        val mExpanded = XposedHelpers.getBooleanField(miuiVolumeDialog, "mExpanded")
-
-                                        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-                                        val isInCall = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
-                                        if (mShowing) {
-                                            if (mExpanded || isInCall) {
-                                                XposedHelpers.callMethod(miuiVolumeDialog, "dismissH", 1)
-                                            } else {
-                                                val mDialogView = XposedHelpers.getObjectField(miuiVolumeDialog, "mDialogView")
-                                                val mExpandButton = XposedHelpers.getObjectField(mDialogView, "mExpandButton") as? View
-                                                val mClickExpand = XposedHelpers.getObjectField(mDialogView, "expandListener") as? View.OnClickListener
-                                                mClickExpand?.onClick(mExpandButton)
-                                            }
-                                        } else {
-                                            val mController = XposedHelpers.getObjectField(mVolumeDialogPlugin, "mController")
-                                            if (isInCall) {
-                                                XposedHelpers.callMethod(mController, "setActiveStream", 0)
-                                                XposedHelpers.setBooleanField(miuiVolumeDialog, "mNeedReInit", true)
-                                            } else if (am.isMusicActive) {
-                                                XposedHelpers.callMethod(mController, "setActiveStream", 3)
-                                                XposedHelpers.setBooleanField(miuiVolumeDialog, "mNeedReInit", true)
-                                            }
-                                            XposedHelpers.callMethod(miuiVolumeDialog, "showH", 1)
-                                        }
-                                    } catch (t: Throwable) {
-                                        if (t is OutOfMemoryError) throw t
-                                        XposedHelpers.log(t)
-                                    }
-                                }
-                            })
-                        } catch (t: Throwable) {
-                            if (t is OutOfMemoryError) throw t
-                            XposedHelpers.log(t)
-                        }
-
-                        action == ACTION_PREFIX + "ToggleHotspot" -> {
-                            val mHotspotController = callStaticMethod(
-                                findClass("com.android.systemui.Dependency", context.classLoader),
-                                "get",
-                                findClassIfExists("com.android.systemui.statusbar.policy.HotspotController", context.classLoader)
-                            )
-                            if (mHotspotController == null) return
-                            val mHotspotSupported = XposedHelpers.callMethod(mHotspotController, "isHotspotSupported") as? Boolean ?: false
-                            if (!mHotspotSupported) return
-                            val mHotspotEnabled = XposedHelpers.callMethod(mHotspotController, "isHotspotEnabled") as? Boolean ?: false
-                            if (mHotspotEnabled)
-                                showToggle(context, R.string.toggle_hotspot_off)
-                            else
-                                showToggle(context, R.string.toggle_hotspot_on)
-                            XposedHelpers.callMethod(mHotspotController, "setHotspotEnabled", !mHotspotEnabled)
-                        }
-
-                        action == ACTION_PREFIX + "ToggleFlashlight" ->
-                            callStaticMethod(findClass("com.miui.systemui.util.CommonUtil", context.classLoader), "toggleTorch")
+                    } catch (t: Throwable) {
+                        RuntimeFatality.throwIfFatal(t)
+                        expandPanel(context, "expandNotificationsPanel")
                     }
+
+                    ACTION_PREFIX + "ExpandSettings" -> try {
+                        val forceExpand = intent.getBooleanExtra("forceExpand", false)
+                        val mControlCenterController = XposedHelpers.getObjectField(mStatusBar, "mControlCenterController")
+                        val isUseControlCenter = XposedHelpers.callMethod(mControlCenterController, "isUseControlCenter") as? Boolean ?: false
+                        if (isUseControlCenter) {
+                            val isCollapsed = XposedHelpers.callMethod(mControlCenterController, "isCollapsed") as? Boolean ?: false
+                            if (forceExpand || isCollapsed)
+                                XposedHelpers.callMethod(mControlCenterController, "openPanel")
+                            else
+                                XposedHelpers.callMethod(mControlCenterController, "collapseControlCenter", true)
+                            return
+                        }
+
+                        val mNotificationPanel = XposedHelpers.getObjectField(mStatusBar, "mNotificationPanelViewController")
+                        val mPanelExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mPanelExpanded")
+                        val mQsExpanded = XposedHelpers.getBooleanField(mNotificationPanel, "mQsExpanded")
+                        if (!forceExpand && mPanelExpanded) {
+                            if (mQsExpanded)
+                                XposedHelpers.callMethod(mStatusBar, "animateCollapsePanels", 0, false)
+                            else
+                                XposedHelpers.callMethod(mNotificationPanel, "setQsExpanded", true)
+                        } else {
+                            XposedHelpers.callMethod(mStatusBar, "animateExpandSettingsPanel", null)
+                        }
+                    } catch (t: Throwable) {
+                        RuntimeFatality.throwIfFatal(t)
+                        expandPanel(context, "expandSettingsPanel")
+                    }
+
+                    ACTION_PREFIX + "OpenRecents" -> {
+                        val recentIntent = Intent("SYSTEM_ACTION_RECENTS")
+                        recentIntent.setPackage("com.android.systemui")
+                        context.sendBroadcast(recentIntent)
+                    }
+
+                    ACTION_PREFIX + "OpenVolumeDialog" -> try {
+                        val mVolumeComponent = XposedHelpers.getObjectField(mStatusBar, "mVolumeComponent")
+                        val mVolumeDialogPlugin = XposedHelpers.getObjectField(mVolumeComponent, "mDialog")
+                        val miuiVolumeDialog = XposedHelpers.getObjectField(mVolumeDialogPlugin, "mVolumeDialogImpl")
+                        if (miuiVolumeDialog == null) {
+                            XposedHelpers.log("OpenVolumeDialog", "MIUI volume dialog is NULL!")
+                            return
+                        }
+
+                        val mHandler = XposedHelpers.getObjectField(miuiVolumeDialog, "mHandler") as? Handler ?: return
+                        mHandler.post(object : Runnable {
+                            override fun run() {
+                                try {
+                                    val mShowing = XposedHelpers.getBooleanField(miuiVolumeDialog, "mShowing")
+                                    val mExpanded = XposedHelpers.getBooleanField(miuiVolumeDialog, "mExpanded")
+
+                                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                                    val isInCall = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
+                                    if (mShowing) {
+                                        if (mExpanded || isInCall) {
+                                            XposedHelpers.callMethod(miuiVolumeDialog, "dismissH", 1)
+                                        } else {
+                                            val mDialogView = XposedHelpers.getObjectField(miuiVolumeDialog, "mDialogView")
+                                            val mExpandButton = XposedHelpers.getObjectField(mDialogView, "mExpandButton") as? View
+                                            val mClickExpand = XposedHelpers.getObjectField(mDialogView, "expandListener") as? View.OnClickListener
+                                            mClickExpand?.onClick(mExpandButton)
+                                        }
+                                    } else {
+                                        val mController = XposedHelpers.getObjectField(mVolumeDialogPlugin, "mController")
+                                        if (isInCall) {
+                                            XposedHelpers.callMethod(mController, "setActiveStream", 0)
+                                            XposedHelpers.setBooleanField(miuiVolumeDialog, "mNeedReInit", true)
+                                        } else if (am.isMusicActive) {
+                                            XposedHelpers.callMethod(mController, "setActiveStream", 3)
+                                            XposedHelpers.setBooleanField(miuiVolumeDialog, "mNeedReInit", true)
+                                        }
+                                        XposedHelpers.callMethod(miuiVolumeDialog, "showH", 1)
+                                    }
+                                } catch (t: Throwable) {
+                                    RuntimeFatality.throwIfFatal(t)
+                                    XposedHelpers.log(t)
+                                }
+                            }
+                        })
+                    } catch (t: Throwable) {
+                        RuntimeFatality.throwIfFatal(t)
+                        XposedHelpers.log(t)
+                    }
+
+                    ACTION_PREFIX + "ToggleGPS" -> {
+                        val controller = controller(context.classLoader, "LocationController") ?: return
+                        val enabled = XposedHelpers.callMethod(controller, "isLocationEnabled") as? Boolean ?: return
+                        XposedHelpers.callMethod(controller, "setLocationEnabled", !enabled)
+                    }
+
+                    ACTION_PREFIX + "ToggleHotspot" -> {
+                        val mHotspotController = controller(context.classLoader, "HotspotController") ?: return
+                        val mHotspotSupported = XposedHelpers.callMethod(mHotspotController, "isHotspotSupported") as? Boolean ?: false
+                        if (!mHotspotSupported) return
+                        val mHotspotEnabled = XposedHelpers.callMethod(mHotspotController, "isHotspotEnabled") as? Boolean ?: false
+                        if (mHotspotEnabled)
+                            showToggle(context, R.string.toggle_hotspot_off)
+                        else
+                            showToggle(context, R.string.toggle_hotspot_on)
+                        XposedHelpers.callMethod(mHotspotController, "setHotspotEnabled", !mHotspotEnabled)
+                    }
+
+                    ACTION_PREFIX + "ToggleFlashlight" ->
+                        callStaticMethod(findClass("com.miui.systemui.util.CommonUtil", context.classLoader), "toggleTorch")
                 }
             } catch (t: Throwable) {
-                if (t is OutOfMemoryError) throw t
+                RuntimeFatality.throwIfFatal(t)
                 XposedHelpers.log(t)
             }
         }
+    }
+
+    private fun controller(loader: ClassLoader, name: String): Any? {
+        val type = findClassIfExists("com.android.systemui.statusbar.policy.$name", loader) ?: return null
+        return callStaticMethod(findClass("com.android.systemui.Dependency", loader), "get", type)
     }
 
     private fun showToggle(context: Context, message: Int) {
@@ -460,7 +452,7 @@ object GlobalActions {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
-    private val mGlobalReceiver = object : BroadcastReceiver() {
+    private class GlobalReceiver : BroadcastReceiver() {
         @Suppress("ConstantConditions")
         @SuppressLint("MissingPermission", "WrongConstant", "NewApi")
         override fun onReceive(context: Context, intent: Intent) {
@@ -482,7 +474,9 @@ object GlobalActions {
 
                 if (action == ACTION_PREFIX + "GoBack") {
                     Thread {
-                        Instrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                        ModuleHelper.guarded("GlobalActions.goBack") {
+                            Instrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                        }
                     }.start()
                 }
 
@@ -495,12 +489,13 @@ object GlobalActions {
 
                     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
                     @Suppress("deprecation")
+                    val current = am.getRunningTasks(1).firstOrNull()?.topActivity ?: return
+                    @Suppress("deprecation")
                     val rti = am.getRecentTasks(Integer.MAX_VALUE, 0)
 
                     for (rtitem in rti) {
                         try {
-                            @Suppress("deprecation")
-                            if (am.getRunningTasks(1)[0].topActivity == rtitem.topActivity) continue
+                            if (current == rtitem.topActivity) continue
 
                             var isLauncher = false
                             val recentIntent = Intent(rtitem.baseIntent)
@@ -524,13 +519,13 @@ object GlobalActions {
                                 break
                             }
                         } catch (t: Throwable) {
-                            if (t is OutOfMemoryError) throw t
+                            RuntimeFatality.throwIfFatal(t)
                             XposedHelpers.log(t)
                         }
                     }
                 }
 
-                if (action == ACTION_PREFIX + "LaunchIntent") {
+                if (action == ACTION_PREFIX + "LaunchIntent" || action == PREVIEW_ACTIVITY) {
                     val launchIntent = intent.getParcelableExtra("intent", Intent::class.java)
                     if (launchIntent != null) {
                         var user = 0
@@ -568,38 +563,30 @@ object GlobalActions {
                 }
 
                 if (action == ACTION_PREFIX + "ToggleColorInversion") {
-                    val opt = Settings.Secure.getInt(context.contentResolver, "accessibility_display_inversion_enabled")
+                    val opt = Settings.Secure.getInt(context.contentResolver, "accessibility_display_inversion_enabled", 0)
                     val conflictProp = ModuleHelper.proxySystemProperties("getInt", "ro.df.effect.conflict", 0, null) as? Int ?: 0
                     val conflictProp2 = ModuleHelper.proxySystemProperties("getInt", "ro.vendor.df.effect.conflict", 0, null) as? Int ?: 0
                     val hasConflict = conflictProp == 1 || conflictProp2 == 1
-                    val dfMgr = callStaticMethod(XposedHelpers.findClass("miui.hardware.display.DisplayFeatureManager", null), "getInstance")
-                    if (hasConflict && opt == 0) XposedHelpers.callMethod(dfMgr, "setScreenEffect", 15, 1)
+                    val dfMgr = if (hasConflict) callStaticMethod(findClass("miui.hardware.display.DisplayFeatureManager", null), "getInstance") else null
+                    if (dfMgr != null && opt == 0) XposedHelpers.callMethod(dfMgr, "setScreenEffect", 15, 1)
                     Settings.Secure.putInt(context.contentResolver, "accessibility_display_inversion_enabled", if (opt == 0) 1 else 0)
-                    if (hasConflict && opt != 0) XposedHelpers.callMethod(dfMgr, "setScreenEffect", 15, 0)
+                    if (dfMgr != null && opt != 0) XposedHelpers.callMethod(dfMgr, "setScreenEffect", 15, 0)
                 }
 
                 // Toggles
                 if (action == ACTION_PREFIX + "ToggleWiFi") {
                     val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
-                    if (wifiManager.isWifiEnabled) {
-                        @Suppress("deprecation")
-                        wifiManager.setWifiEnabled(false)
-                        showToggle(context, R.string.toggle_wifi_off)
-                    } else {
-                        @Suppress("deprecation")
-                        wifiManager.setWifiEnabled(true)
-                        showToggle(context, R.string.toggle_wifi_on)
+                    val enable = !wifiManager.isWifiEnabled
+                    @Suppress("deprecation")
+                    if (wifiManager.setWifiEnabled(enable)) {
+                        showToggle(context, if (enable) R.string.toggle_wifi_on else R.string.toggle_wifi_off)
                     }
                 }
                 if (action == ACTION_PREFIX + "ToggleBluetooth") {
-                    val mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
-                    if (mBluetoothAdapter.isEnabled) {
-                        mBluetoothAdapter.disable()
-                        showToggle(context, R.string.toggle_bt_off)
-                    } else {
-                        mBluetoothAdapter.enable()
-                        showToggle(context, R.string.toggle_bt_on)
-                    }
+                    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+                    val enable = !adapter.isEnabled
+                    val accepted = if (enable) adapter.enable() else adapter.disable()
+                    if (accepted) showToggle(context, if (enable) R.string.toggle_bt_on else R.string.toggle_bt_off)
                 }
                 if (action == ACTION_PREFIX + "ToggleNFC") {
                     val clsNfcAdapter = XposedHelpers.findClass("android.nfc.NfcAdapter", null)
@@ -651,7 +638,7 @@ object GlobalActions {
                         Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1)
                         showToggle(context, R.string.toggle_autorotate_on)
                     } else {
-                        val rotation = (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.rotation ?: 0
+                        val rotation = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
                         Settings.System.putInt(context.contentResolver, Settings.System.USER_ROTATION, rotation)
                         Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
                         showToggle(context, R.string.toggle_autorotate_off)
@@ -674,7 +661,7 @@ object GlobalActions {
                     }
                 }
             } catch (t: Throwable) {
-                if (t is OutOfMemoryError) throw t
+                RuntimeFatality.throwIfFatal(t)
                 XposedHelpers.log(t)
             }
         }
@@ -776,20 +763,41 @@ object GlobalActions {
         })
     }
 
+    internal class WindowReceiver(private val host: Any, private val owner: Class<*>) : BroadcastReceiver() {
+        // MIUI 14 passes false. HyperOS 1 removed the parameter.
+        private val closeApp = (XposedHelpers.findMethodExactIfExists(owner, "closeApp", Boolean::class.javaPrimitiveType)
+            ?: XposedHelpers.findMethodExactIfExists(owner, "closeApp"))
+            ?.takeIf { it.returnType == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers) }
+
+        override fun onReceive(context: Context, intent: Intent) {
+            ModuleHelper.guarded("GlobalActions.windowReceiver") {
+                when (intent.action) {
+                    ACTION_PREFIX + "ForceClose" -> {
+                        val close = closeApp ?: return@guarded
+                        if (close.parameterCount == 0) close.invoke(host) else close.invoke(host, false)
+                    }
+                    ACTION_PREFIX + "SimulateMenu" -> try {
+                        val mark = findMethodExact(owner, "markShortcutTriggered", *emptyArray<Class<*>>())
+                        val inject = findMethodExact(owner, "injectEvent", Int::class.javaPrimitiveType!!)
+                        XposedHelpers.findField(owner, "mRequestShowMenu").setBoolean(host, true)
+                        mark.invoke(host)
+                        inject.invoke(host, KeyEvent.KEYCODE_MENU)
+                    } catch (t: Throwable) {
+                        RuntimeFatality.throwIfFatal(t)
+                        val handler = XposedHelpers.getObjectField(host, "mHandler") as? Handler ?: return@guarded
+                        handler.sendMessageDelayed(handler.obtainMessage(1, "show_menu"), ViewConfiguration.getLongPressTimeout().toLong())
+                    }
+                }
+            }
+        }
+    }
+
     @JvmStatic
     fun setupGlobalActions(lpparam: XposedModuleInterface.SystemServerStartingParam) {
         ModuleHelper.hookAllConstructors("com.android.server.accessibility.AccessibilityManagerService", lpparam.classLoader, object : MethodHook() {
-            @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val mGlobalContext = param.getArg(0) as? Context ?: return
-
-                if (mGlobalReceiverContext != null) {
-                    try {
-                        mGlobalReceiverContext?.unregisterReceiver(mGlobalReceiver)
-                    } catch (t: Throwable) {
-                        if (t is OutOfMemoryError) throw t
-                    }
-                }
 
                 val intentFilter = IntentFilter()
 
@@ -816,69 +824,41 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "ToggleAutoRotation")
                 intentFilter.addAction(ACTION_PREFIX + "ToggleMobileData")
 
-                // Tools
-
-                mGlobalContext.registerReceiver(mGlobalReceiver, intentFilter, Context.RECEIVER_EXPORTED)
-                mGlobalReceiverContext = mGlobalContext
+                ModuleHelper.registerModuleReceiver(
+                    mGlobalContext, "system.globalActions", GlobalReceiver(), intentFilter,
+                    Context.RECEIVER_EXPORTED, STATUS_BAR_PERMISSION
+                )
+                ModuleHelper.registerModuleReceiver(
+                    mGlobalContext, "system.previewActivity", GlobalReceiver(), IntentFilter(PREVIEW_ACTIVITY),
+                    Context.RECEIVER_EXPORTED, MODULE_PERMISSION
+                )
             }
         })
 
         ModuleHelper.hookAllMethods("com.android.server.policy.BaseMiuiPhoneWindowManager", lpparam.classLoader, "initInternal", object : MethodHook() {
-            @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                val intentFilter = IntentFilter()
-                intentFilter.addAction(ACTION_PREFIX + "SimulateMenu")
-                intentFilter.addAction(ACTION_PREFIX + "ForceClose")
-                intentFilter.addAction(ACTION_PREFIX + "SaveLastMusicPausedTime")
-                val thisObject = param.thisObject ?: return
-                val superCls = thisObject.javaClass.superclass ?: return
-                val windowReceiver = object : BroadcastReceiver() {
+                if (param.throwable != null || param.isSkipped) return
+                val host = param.thisObject ?: return
+                val context = param.getArg(0) as? Context ?: return
+                val filter = IntentFilter(ACTION_PREFIX + "SimulateMenu").apply {
+                    addAction(ACTION_PREFIX + "ForceClose")
+                }
+                ModuleHelper.registerModuleReceiver(
+                    context, "system.globalActionsWindowReceiver", WindowReceiver(host, param.member.declaringClass), filter,
+                    Context.RECEIVER_EXPORTED, STATUS_BAR_PERMISSION
+                )
+                if (volumeMediaPlayers(MainModule.mPrefs).isEmpty()) return
+
+                // Selected players run without system permissions. Only accept a pause timestamp here.
+                val pauseReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
-                        ModuleHelper.guarded("GlobalActions.windowReceiver") {
-                            val action = intent.action ?: return@guarded
-
-                            if (action == ACTION_PREFIX + "SimulateMenu") try {
-                                val fRequestShowMenu = XposedHelpers.findField(superCls, "mRequestShowMenu")
-                                fRequestShowMenu.isAccessible = true
-                                fRequestShowMenu.set(thisObject, true)
-                                val markShortcutTriggered = findMethodExact(superCls, "markShortcutTriggered", *emptyArray<Class<*>>())
-                                markShortcutTriggered.isAccessible = true
-                                markShortcutTriggered.invoke(thisObject)
-                                val injectEvent = findMethodExact(superCls, "injectEvent", Int::class.javaPrimitiveType!!)
-                                injectEvent.isAccessible = true
-                                injectEvent.invoke(thisObject, 82)
-                            } catch (t1: Throwable) {
-                                if (t1 is OutOfMemoryError) throw t1
-                                try {
-                                    val mHandler = XposedHelpers.getObjectField(thisObject, "mHandler") as? Handler
-                                    mHandler?.sendMessageDelayed(mHandler.obtainMessage(1, "show_menu"), ViewConfiguration.getLongPressTimeout().toLong())
-                                } catch (t2: Throwable) {
-                                    if (t2 is OutOfMemoryError) throw t2
-                                    XposedHelpers.log(t2)
-                                }
-                            }
-
-                            if (action == ACTION_PREFIX + "ForceClose") try {
-                                val closeApp = findMethodExact(superCls, "closeApp", Boolean::class.javaPrimitiveType!!)
-                                closeApp.isAccessible = true
-                                closeApp.invoke(thisObject, false)
-                            } catch (t: Throwable) {
-                                if (t is OutOfMemoryError) throw t
-                                XposedHelpers.log(t)
-                            }
-
-                            if (action == ACTION_PREFIX + "SaveLastMusicPausedTime") {
-                                Settings.System.putLong(context.contentResolver, "last_music_paused_time", currentTimeMillis())
-                            }
+                        ModuleHelper.guarded("GlobalActions.musicPause") {
+                            Settings.System.putLong(context.contentResolver, "last_music_paused_time", currentTimeMillis())
                         }
                     }
                 }
                 ModuleHelper.registerModuleReceiver(
-                    mContext,
-                    "system.globalActionsWindowReceiver",
-                    windowReceiver,
-                    intentFilter,
+                    context, "system.musicPause", pauseReceiver, IntentFilter(ACTION_PREFIX + "SaveLastMusicPausedTime"),
                     Context.RECEIVER_EXPORTED
                 )
             }
@@ -886,22 +866,25 @@ object GlobalActions {
     }
 
     @JvmStatic
-    fun setupStatusBar(lpparam: PackageReadyParam) {
+    fun setupStatusBar(lpparam: PackageReadyParam, gestures: Boolean) {
         val statusBarClass = findClassIfExists("com.android.systemui.statusbar.phone.CentralSurfacesImpl", lpparam.classLoader)
         if (statusBarClass == null) return
         ModuleHelper.findAndHookMethod(statusBarClass, "start", object : MethodHook() {
-            @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun after(param: AfterHookCallback) {
-                mStatusBar = param.thisObject
-                val mStatusBarContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-
-                if (mSBReceiverContext != null) {
-                    try {
-                        mSBReceiverContext?.unregisterReceiver(mSBReceiver)
-                    } catch (t: Throwable) {
-                        if (t is OutOfMemoryError) throw t
-                    }
+                if (param.throwable != null || param.isSkipped) return
+                val statusBar = param.thisObject ?: return
+                val context = XposedHelpers.getObjectField(statusBar, "mContext") as? Context ?: return
+                val restarts = IntentFilter().apply {
+                    addAction(ACTION_PREFIX + "RestartSystemUI")
+                    addAction(ACTION_PREFIX + "RestartLauncher")
+                    addAction(ACTION_PREFIX + "RestartSecurityCenter")
+                    addAction(ACTION_PREFIX + "FastReboot")
                 }
+                ModuleHelper.registerModuleReceiver(
+                    context, "systemui.restart", RestartReceiver(), restarts,
+                    Context.RECEIVER_EXPORTED, MODULE_PERMISSION
+                )
+                if (!gestures) return
 
                 val intentFilter = IntentFilter()
 
@@ -916,18 +899,16 @@ object GlobalActions {
 
                 intentFilter.addAction(ACTION_PREFIX + "ClearMemory")
                 intentFilter.addAction(ACTION_PREFIX + "ClearNotifications")
-                intentFilter.addAction(ACTION_PREFIX + "RestartSystemUI")
-                intentFilter.addAction(ACTION_PREFIX + "RestartLauncher")
-                intentFilter.addAction(ACTION_PREFIX + "RestartSecurityCenter")
                 intentFilter.addAction(ACTION_PREFIX + "FloatingWindow")
                 intentFilter.addAction(ACTION_PREFIX + "PinningWindow")
                 intentFilter.addAction(ACTION_PREFIX + "SwitchOneHanded")
-                intentFilter.addAction(ACTION_PREFIX + "FastReboot")
 
                 intentFilter.addAction(ACTION_PREFIX + "ScrollToTop")
 
-                mStatusBarContext.registerReceiver(mSBReceiver, intentFilter, Context.RECEIVER_EXPORTED)
-                mSBReceiverContext = mStatusBarContext
+                ModuleHelper.registerModuleReceiver(
+                    context, "systemui.globalActions", StatusBarReceiver(statusBar), intentFilter,
+                    Context.RECEIVER_EXPORTED, STATUS_BAR_PERMISSION
+                )
             }
         })
     }
@@ -976,7 +957,7 @@ object GlobalActions {
                 intent
             }
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)
             null
         }
@@ -1000,7 +981,7 @@ object GlobalActions {
     @JvmStatic
     fun launchIntent(context: Context, intent: Intent?): Boolean {
         if (intent == null) return false
-        val bIntent = Intent(ACTION_PREFIX + "LaunchIntent")
+        val bIntent = Intent(ACTION_PREFIX + "LaunchIntent").setPackage("android")
         bIntent.putExtra("intent", intent)
         context.sendBroadcast(bIntent)
         return true
@@ -1017,7 +998,7 @@ object GlobalActions {
             context.sendBroadcast(showIntent)
             true
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)
             false
         }
@@ -1029,7 +1010,7 @@ object GlobalActions {
             context.sendBroadcast(Intent(ACTION_PREFIX + action))
             true
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)
             false
         }
@@ -1054,7 +1035,7 @@ object GlobalActions {
             context.sendBroadcast(Intent(ACTION_PREFIX + "Toggle" + whatStr))
             true
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)
             false
         }

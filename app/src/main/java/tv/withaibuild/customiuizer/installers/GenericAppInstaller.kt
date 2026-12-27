@@ -2,8 +2,6 @@ package tv.withaibuild.customiuizer.installers
 
 import android.app.Application
 import android.content.Context
-import java.util.concurrent.atomic.AtomicBoolean
-
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.Controls
@@ -14,6 +12,8 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallbac
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.volumeMediaPlayers
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Installer for generic applications that are not part of a dedicated process scope.
@@ -36,8 +36,7 @@ object GenericAppInstaller {
 
         val isStatusBarColor = prefs.getBoolean("system_statusbarcolor") && prefs.getStringSet("system_statusbarcolor_apps").contains(pkg)
         val isNoOverscroll = prefs.getBoolean("system_nooverscroll") && prefs.getStringSet("system_nooverscroll_apps").contains(pkg)
-        val controlMedia = (prefs.getStringAsInt("controls_volumemedia_up", 0) > 0
-                || prefs.getStringAsInt("controls_volumemedia_down", 0) > 0) && prefs.getStringSet("controls_mediaplayer_apps").contains(pkg)
+        val controlMedia = pkg in volumeMediaPlayers(prefs)
 
         if (isStatusBarColor || isNoOverscroll || controlMedia) {
             ModuleHelper.findAndHookMethodWithId(Application::class.java, "attach", XposedHelpers.HOOK_ID_APPLICATION_ATTACH, Context::class.java, object : MethodHook() {
