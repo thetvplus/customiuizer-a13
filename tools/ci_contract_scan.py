@@ -57,18 +57,8 @@ def scan_workflow(path: Path, expected_branch: str, default_branch: str) -> list
     if re.search(r'packages\s*:\s*(?:["\']?)tools(?:["\']?)\s*$', text, re.M):
         add("CI_SDK_LEGACY_TOOLS", "legacy tools package pulls obsolete emulator/tooling")
 
-    hardcoded_37 = re.search(r'sdkmanager[^\n]*["\']platforms;android-37["\']', text)
-    has_resolver = (
-        "android-CinnamonBun" in text
-        and re.search(r"sdkmanager\s+--list", text)
-        and re.search(r"PLATFORM_PACKAGE|SDK_PLATFORM_PACKAGE", text)
-    )
-    if hardcoded_37 and not has_resolver:
-        add(
-            "CI_API37_RESOLUTION",
-            "API 37 must be discovered with android-37/CinnamonBun fallback",
-            hardcoded_37.start(),
-        )
+    if re.search(r"""["']platforms;android-37["']""", text):
+        add("CI_API37_RESOLUTION", "Use the exact stable platform from ci_install_android_sdk.sh")
 
     if "actions/checkout@" in text:
         if not re.search(r"permissions\s*:\s*\n(?:[ \t]+[^\n]+\n)*?[ \t]+contents\s*:\s*read\b", text):

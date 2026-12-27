@@ -7,10 +7,13 @@
 | Kotlin compiler / language / API / JVM target | 2.5.0 / 2.5 / 2.5 / 27 |
 | Android compile / min / target SDK | 37.2 / 33 / 34 |
 | SDK Build Tools | 37.0.0 |
+| Lint 专用 ASM | 9.11.1 |
 | libxposed API / service | 102.0.0 / 102.0.0 |
 
 AGP 使用内置 Kotlin。根构建脚本指定编译器版本。Java 和 Kotlin 统一生成 JVM 27 字节码，D8 / R8 转换为 Android 13 可用的 DEX。应用模块无需 `org.jetbrains.kotlin.android`，不使用 `android.builtInKotlin=false` 或
 `android.newDsl=false`。Kotlin runtime 仍由版本目录与 BOM 管理。
+
+CI 通过 [Android CLI](../tools/ci_install_android_sdk.sh) 安装固定平台与构建工具。ASM 约束仅作用于 `androidLintTool`，确保 Lint 能读取 JVM 27 的类文件，不改变 APK 依赖。
 
 设置端直接声明 AndroidX Core KTX 1.20.0 和 Lifecycle Runtime Compose 2.11.1，使用 Compose BOM 2026.12.00，Compose 编译器与 Kotlin 同版。CI 使用 [.python-version](../.python-version) 指定的 Python 3.15.3。本地构建支持 Python 3.12 及以上，默认执行 `python`，可通过 `PYTHON` 指定可执行文件。Gradle 的 `:app:generateSettings` 自动调用 [tools.generate_settings](../tools/generate_settings.py)，生成目录位于 `app/build/generated/source/settings`。只修改 XML 和路由源文件即可。
 
