@@ -1292,17 +1292,19 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "BaseMiuiPhoneWindowManager.postKeyLongPress",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.server.policy.BaseMiuiPhoneWindowManager",
-                    memberName = "postKeyLongPress"
+                    memberName = "postKeyLongPress",
+                    parameterTypes = listOf(INT, BOOLEAN)
                 )
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "BaseMiuiPhoneWindowManager.removeKeyLongPress",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.server.policy.BaseMiuiPhoneWindowManager",
-                    memberName = "removeKeyLongPress"
+                    memberName = "removeKeyLongPress",
+                    parameterTypes = listOf(INT)
                 )
             )
         )

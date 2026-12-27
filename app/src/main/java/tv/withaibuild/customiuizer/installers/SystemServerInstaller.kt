@@ -4,6 +4,7 @@ import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.Controls
 import tv.withaibuild.customiuizer.mods.GlobalActions
+import tv.withaibuild.customiuizer.mods.ScreenOffKeys
 import tv.withaibuild.customiuizer.mods.SystemSettingsMoreHooks
 import tv.withaibuild.customiuizer.mods.SystemStatusBarAndClockHooks
 import tv.withaibuild.customiuizer.mods.Various
@@ -11,6 +12,7 @@ import tv.withaibuild.customiuizer.mods.catalog.FeatureDispatcher
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.volumeMediaPlayers
+import tv.withaibuild.customiuizer.prefs.hasVolumeMediaAction
 import tv.withaibuild.customiuizer.utils.UsbDefaultFunctionMapper
 import tv.withaibuild.customiuizer.utils.preferenceInt
 
@@ -66,9 +68,10 @@ object SystemServerInstaller {
         if (prefs.getBoolean("system_nodarkforce")) FeatureDispatcher.installById("noDarkForce", serverRuntime)
         if (prefs.getBoolean("system_fw_sticky")) FeatureDispatcher.installById("stickyFloatingWindows", serverRuntime)
         if (prefs.getBoolean("system_lswallpaper")) FeatureDispatcher.installById("setLockscreenWallpaper", serverRuntime)
-        if (prefs.getBoolean("controls_powerflash")) Controls.PowerKeyHook(lpparam)
-        if (prefs.getBoolean("controls_fingerprintfailure")) Controls.FingerprintHapticFailureHook(lpparam)
-        if (prefs.getBoolean("controls_fingerprintscreen")) Controls.FingerprintScreenOnHook(lpparam)
+        val flash = prefs.getBoolean("controls_powerflash")
+        val media = hasVolumeMediaAction(prefs)
+        if (flash || media) ScreenOffKeys.install(lpparam.classLoader, flash, media)
+        Controls.installFingerprintFeedback(lpparam.classLoader)
         if (prefs.getBoolean("controls_fingerprintwake")) Controls.NoFingerprintWakeHook(lpparam)
         if (prefs.getBoolean("various_disableapp")) FeatureDispatcher.installById("appsDisableService", serverRuntime)
         if (prefs.getBoolean("system_disableanynotif")) FeatureDispatcher.installById("disableAnyNotificationBlock", serverRuntime)
@@ -78,9 +81,6 @@ object SystemServerInstaller {
         if (prefs.getStringAsInt("system_vibration", 1) > 1) FeatureDispatcher.installById("selectiveVibration", serverRuntime)
         if (prefs.getStringAsInt("system_blocktoasts", 1) > 1) FeatureDispatcher.installById("selectiveToasts", serverRuntime)
         if (prefs.getStringAsInt("system_rotateanim", 1) > 1) FeatureDispatcher.installById("rotationAnimation", serverRuntime)
-        if (prefs.getStringAsInt("controls_fingerprintsuccess", 1) > 1) Controls.FingerprintHapticSuccessHook(lpparam)
-        if (prefs.getStringAsInt("controls_volumemedia_up", 0) > 0 ||
-            prefs.getStringAsInt("controls_volumemedia_down", 0) > 0) Controls.VolumeMediaButtonsHook(lpparam)
 
         if (prefs.getBoolean("system_fw_splitscreen")) FeatureDispatcher.installById("multiWindowPlus", serverRuntime)
         if (prefs.getBoolean("system_fw_noblacklist")) FeatureDispatcher.installById("noFloatingWindowBlacklist", serverRuntime)

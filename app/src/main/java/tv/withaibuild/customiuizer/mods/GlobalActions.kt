@@ -1045,15 +1045,11 @@ object GlobalActions {
     fun isMediaActionsAllowed(mContext: Context?): Boolean {
         if (mContext == null) return false
         val am = mContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        val isMusicActive = am.isMusicActive
-        val isMusicActiveRemotely = XposedHelpers.callMethod(am, "isMusicActiveRemotely") as? Boolean ?: false
-        var isAllowed = isMusicActive || isMusicActiveRemotely
-        if (!isAllowed) {
-            val mCurrentTime = currentTimeMillis()
-            val mLastPauseTime = Settings.System.getLong(mContext.contentResolver, "last_music_paused_time", mCurrentTime)
-            if (mCurrentTime - mLastPauseTime < 10 * 60 * 1000) isAllowed = true
-        }
-        return isAllowed
+        if (am.isMusicActive) return true
+        if (XposedHelpers.findMethodExactIfExists(AudioManager::class.java, "isMusicActiveRemotely")?.invoke(am) == true) return true
+        val now = currentTimeMillis()
+        val paused = Settings.System.getLong(mContext.contentResolver, "last_music_paused_time", now)
+        return now - paused in 0 until 10 * 60 * 1000L
     }
 
     @JvmStatic

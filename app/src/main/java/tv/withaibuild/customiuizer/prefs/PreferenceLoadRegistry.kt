@@ -1,7 +1,16 @@
 package tv.withaibuild.customiuizer.prefs
 
 import android.content.SharedPreferences
+import android.view.KeyEvent
 import tv.withaibuild.customiuizer.mods.utils.ProcessScopes
+import tv.withaibuild.customiuizer.utils.PrefMap
+import tv.withaibuild.customiuizer.utils.preferenceInt
+
+internal val volumeMediaKeys = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE..KeyEvent.KEYCODE_MEDIA_PREVIOUS
+
+internal fun hasVolumeMediaAction(prefs: PrefMap<String, Any>): Boolean =
+    prefs.getStringAsInt("controls_volumemedia_up", 0) in volumeMediaKeys ||
+        prefs.getStringAsInt("controls_volumemedia_down", 0) in volumeMediaKeys
 
 /**
  * A single, reusable predicate for the preference-load decision.
@@ -89,10 +98,9 @@ object PreferenceLoadRegistry {
                 "pref_key_controls_mediaplayer_apps"
             ),
             predicate = PreferenceLoadPredicate { prefs, packageName ->
-                val mediaEnabled = isVolumeMediaEnabled(prefs)
-                val selected = prefs.getStringSet("pref_key_controls_mediaplayer_apps", null)
-                    ?.contains(packageName) == true
-                mediaEnabled && selected
+                prefs.getStringSet("pref_key_controls_mediaplayer_apps", null)?.contains(packageName) == true &&
+                    (mediaAction(prefs, "pref_key_controls_volumemedia_up") ||
+                        mediaAction(prefs, "pref_key_controls_volumemedia_down"))
             }
         )
     )
@@ -125,23 +133,13 @@ object PreferenceLoadRegistry {
         return packages
     }
 
-    /**
-     * Preserves the exact Java `||` short-circuit and exception behaviour of
-     * the original [tv.withaibuild.customiuizer.MainModule.isVolumeMediaEnabled].
-     *
-     * The `try/catch` wraps the whole `(up > 0) || (down > 0)` expression, so:
-     * - `up = "1"`, `down = "bad"` -> true (right side never evaluated).
-     * - `up = "0"`, `down = "bad"` -> false (right side throws, caught).
-     * - `up = "bad"`, `down = "1"` -> false (left side throws, caught).
-     */
-    private fun isVolumeMediaEnabled(prefs: SharedPreferences): Boolean {
-        val up = prefs.getString("pref_key_controls_volumemedia_up", "0")
-        val down = prefs.getString("pref_key_controls_volumemedia_down", "0")
-        return try {
-            (up != null && up.toInt() > 0)
-                || (down != null && down.toInt() > 0)
-        } catch (e: NumberFormatException) {
-            false
+    // A restored numeric value may not be stored as the ListPreference string.
+    private fun mediaAction(prefs: SharedPreferences, key: String): Boolean {
+        val code = try {
+            prefs.getString(key, null)?.let { it.toIntOrNull() ?: 0 } ?: prefs.getInt(key, 0)
+        } catch (_: ClassCastException) {
+            preferenceInt(prefs.all[key], 0)
         }
+        return code in volumeMediaKeys
     }
 }

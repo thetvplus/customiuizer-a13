@@ -39,6 +39,16 @@ xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通
 - 用 `maintenance_targets.sql` 核对四套 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。xaga、fuxi 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。xaga、fuxi、veux 的 `services.jar` 可确认 `AccessibilityManagerService(Context)`，viva 的有效单卷未覆盖该声明。
 - 四套系统界面和桌面的 Manifest 均请求 `android.permission.STATUS_BAR`，veux 的国际版桌面也请求此权限。静态声明不证明实机授权。验收时分别确认桌面和系统界面发送的动作可到达，并核对用户切换、蓝牙刷新和首页重启。
 
+## 熄屏按键与指纹反馈
+
+用 `maintenance_targets.sql` 分别检查窗口策略、系统服务和系统界面，再反汇编对应调用。
+
+- xaga、fuxi、veux、viva 的 `MiuiPhoneWindowManager.interceptKeyBeforeQueueing(KeyEvent,int)` 从 `0x20000000` 读取可交互状态。基类使用 `startedWakingUp(I)V`、`postKeyLongPress(IZ)V` 和 `removeKeyLongPress(I)V`，菜单键 82 与最近任务键 187 共用长按分支。
+- 手电筒控制器在 MIUI 14 的 `statusbar.policy` 和 HyperOS 1 的 `controlcenter.policy`。两者都读取 `miui.intent.extra.IS_ENABLE`，通过 `Settings.Global.torch_state` 回报灯态。抬起监听器传入 `com.android.systemui:PICK_UP`，系统服务保留来源包名和详情。未从框架分卷确认唤醒原因码，仅对已确认亮灯、来源和详情匹配且原因码为 0 的请求生效。
+- xaga、fuxi、veux 的人脸和指纹客户端都调用 `AuthenticationClient.onAuthenticated(Identifier,boolean,ArrayList)`，错误振动共用 `AcquisitionClient.vibrateError()`。仅对指纹 AIDL 和 HIDL 客户端处理反馈。viva 的 `services.jar` 仅核对 `classes2.dex`，未覆盖这组声明。veux、viva 的系统界面仅核对 `classes.dex`。
+
+实机复核短按、连按、组合键和亮屏取消，确认相机占用、手动开灯和抬起唤醒互不干扰。分别验证指纹成功与失败的振动、失败亮屏和人脸识别的原生反馈。
+
 ## viva 印尼 HyperOS 1
 
 系统与 product 标识为 `V816.0.2.0.TGDIDXM`，mi_ext 对应 `OS1.0.2.0.TGDIDXM`。以下为静态证据。复查使用 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)，先单独查询 `miui-services`。

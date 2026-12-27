@@ -119,76 +119,30 @@ class PreferenceLoadRegistryTest {
     }
 
     @Test
-    fun volumeMedia_upGreaterThanZeroAndSelected_loads() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_up" to "1",
-            "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
-        )
-        assertTrue(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
+    fun volumeMedia_readsEachDirectionIndependentlyAndAcceptsNumericBackups() {
+        for ((up, down) in listOf("87" to "bad", "bad" to "88", 85 to "0", "0" to 87)) {
+            val fake = prefs(
+                "pref_key_controls_volumemedia_up" to up,
+                "pref_key_controls_volumemedia_down" to down,
+                "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
+            )
+            assertTrue("up=$up down=$down", PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
+            assertFalse(PreferenceLoadRegistry.shouldLoad(fake, unrelatedPackage))
+            assertEquals(setOf(selectedPackage), PreferenceLoadRegistry.selectedScopePackages(fake))
+        }
     }
 
     @Test
-    fun volumeMedia_downGreaterThanZeroAndSelected_loads() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_down" to "1",
-            "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
-        )
-        assertTrue(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
-    }
-
-    @Test
-    fun volumeMedia_bothZeroAndSelected_doesNotLoad() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_up" to "0",
-            "pref_key_controls_volumemedia_down" to "0",
-            "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
-        )
-        assertFalse(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
-    }
-
-    @Test
-    fun volumeMedia_enabledButPackageAbsent_doesNotLoad() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_up" to "1",
-            "pref_key_controls_mediaplayer_apps" to setOf("com.other.app")
-        )
-        assertFalse(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
-    }
-
-    @Test
-    fun volumeMedia_upOne_downBad_shortCircuitTrue() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_up" to "1",
-            "pref_key_controls_volumemedia_down" to "bad",
-            "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
-        )
-        assertTrue(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
-    }
-
-    @Test
-    fun volumeMedia_upZero_downBad_catchesAndFalse() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_up" to "0",
-            "pref_key_controls_volumemedia_down" to "bad",
-            "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
-        )
-        assertFalse(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
-    }
-
-    @Test
-    fun volumeMedia_upBad_downOne_leftThrowsAndFalse() {
-        val fake = prefs(
-            "pref_key_controls_volumemedia_up" to "bad",
-            "pref_key_controls_volumemedia_down" to "1",
-            "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
-        )
-        assertFalse(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
-    }
-
-    @Test
-    fun volumeMedia_appSetMissing_doesNotLoad() {
-        val fake = prefs("pref_key_controls_volumemedia_up" to "1")
-        assertFalse(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
+    fun volumeMedia_doesNotLoadForDisabledOrInvalidKeysOrAnAbsentSelection() {
+        for (value in listOf("0", "bad", "1", 89)) {
+            val fake = prefs(
+                "pref_key_controls_volumemedia_up" to value,
+                "pref_key_controls_volumemedia_down" to "0",
+                "pref_key_controls_mediaplayer_apps" to setOf(selectedPackage)
+            )
+            assertFalse(PreferenceLoadRegistry.shouldLoad(fake, selectedPackage))
+        }
+        assertFalse(PreferenceLoadRegistry.shouldLoad(prefs("pref_key_controls_volumemedia_up" to "85"), selectedPackage))
     }
 
     @Test

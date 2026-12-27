@@ -9,7 +9,10 @@ FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE (m.class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormGestureController;'
        AND m.method_name IN ('notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
    OR (m.class_descriptor = 'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;'
-       AND m.method_name IN ('initInternal','closeApp','markShortcutTriggered','injectEvent'))
+       AND m.method_name IN ('initInternal','closeApp','markShortcutTriggered','injectEvent',
+                             'startedWakingUp','postKeyLongPress','removeKeyLongPress'))
+   OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiPhoneWindowManager;'
+       AND m.method_name IN ('interceptKeyBeforeQueueing', 'processBackFingerprintDpcenterEvent'))
    OR (m.class_descriptor = 'Lcom/android/server/accessibility/AccessibilityManagerService;'
        AND m.method_name = '<init>')
    OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiKeyShortcutManager;'
@@ -29,6 +32,45 @@ WHERE (c.method LIKE 'Lcom/android/server/wm/MiuiFreeFormGestureController;->not
           'Lcom/android/server/policy/MiuiKeyShortcutManager;->getDoubleVolumeDownKeyFunction()Ljava/lang/String;',
           'Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z'))
 ORDER BY d.source_path, d.entry_name, c.method, c.callee;
+
+-- Screen-off keys: check inherited fields in both service jars, then decode the callers for flags and extras.
+SELECT field_descriptor FROM class_fields
+WHERE class_descriptor IN ('Lcom/android/server/policy/PhoneWindowManager;',
+                           'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;',
+                           'Lcom/android/server/policy/MiuiPhoneWindowManager;')
+  AND field_name IN ('mContext', 'mHandler', 'mPowerManager', 'mBroadcastWakeLock')
+ORDER BY field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method = 'Lcom/android/server/policy/MiuiPhoneWindowManager;->interceptKeyBeforeQueueing(Landroid/view/KeyEvent;I)I'
+       AND callee_name = 'interceptKeyBeforeQueueingInternal')
+   OR (method_class = 'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;'
+       AND callee_name IN ('postKeyLongPress', 'removeKeyLongPress'))
+   OR (method_class = 'Lcom/android/server/power/PowerManagerService$BinderService;'
+       AND method_name = 'wakeUp' AND callee_name LIKE '%wakePowerGroupLocked')
+   OR (method_class = 'Lcom/android/keyguard/injector/KeyguardSensorInjector$mPickupSensorListener$1;'
+       AND callee_name = 'wakeUp')
+   OR (method IN ('Lcom/android/systemui/statusbar/policy/MiuiFlashlightControllerImpl;->setTorchState(Z)V',
+                  'Lcom/android/systemui/controlcenter/policy/MiuiFlashlightControllerImpl;->setTorchState(Z)V')
+       AND callee_name = 'putInt')
+ORDER BY method, callee;
+
+-- Fingerprint feedback: both face and fingerprint delegate to AuthenticationClient.
+SELECT method_descriptor FROM class_methods
+WHERE class_descriptor IN ('Lcom/android/server/biometrics/sensors/AuthenticationClient;',
+                           'Lcom/android/server/biometrics/sensors/AcquisitionClient;')
+  AND method_name IN ('onAuthenticated', 'vibrateError')
+ORDER BY method_descriptor;
+
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor = 'Lcom/android/server/biometrics/sensors/AuthenticationClient;' AND field_name = 'mAuthSuccess')
+   OR (class_descriptor = 'Lcom/android/server/biometrics/sensors/BaseClientMonitor;' AND field_name = 'mContext')
+ORDER BY field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class LIKE 'Lcom/android/server/biometrics/sensors/%'
+  AND (callee_name = 'vibrateError' OR (method_name = 'onAuthenticated' AND callee_name = 'onAuthenticated'))
+ORDER BY method, callee;
 
 -- services.jar: H03-H07 bundle definitions. Decode only the selected callers.
 SELECT file_id, descriptor, method_kind

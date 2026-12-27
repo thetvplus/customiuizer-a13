@@ -137,7 +137,7 @@ class SystemServerInstallerTest {
     @Test
     fun needGlobalActions_mediaFallbackTrueWithPlayerApps() {
         val prefs = PrefMap<String, Any>()
-        prefs["controls_volumemedia_up"] = 1
+        prefs["controls_volumemedia_up"] = 87
         prefs["controls_mediaplayer_apps"] = setOf("com.spotify.music")
         MainModule.mPrefs = prefs
         assertTrue("media key enabled with player apps triggers global actions", SystemServerInstaller.needGlobalActions())
@@ -146,7 +146,7 @@ class SystemServerInstallerTest {
     @Test
     fun needGlobalActions_mediaFallbackFalseWithoutPlayerApps() {
         val prefs = PrefMap<String, Any>()
-        prefs["controls_volumemedia_up"] = 1
+        prefs["controls_volumemedia_up"] = 87
         prefs["controls_mediaplayer_apps"] = setOf<String>()
         MainModule.mPrefs = prefs
         assertFalse("media key enabled without player apps does not trigger global actions", SystemServerInstaller.needGlobalActions())
@@ -157,7 +157,7 @@ class SystemServerInstallerTest {
         val prefs = PrefMap<String, Any>()
         val mediaPlayers = setOf("com.spotify.music")
         val backing = mutableMapOf(
-            "pref_key_controls_volumemedia_up" to 1,
+            "pref_key_controls_volumemedia_up" to 87,
             "pref_key_controls_mediaplayer_apps" to mediaPlayers
         )
         val throwingMap = object : MutableMap<String, Any> by backing {

@@ -8,12 +8,20 @@ public class BaseMiuiPhoneWindowManager {
     public Context mContext;
     public Handler mHandler;
 
-    public void postKeyLongPress(int key, long time) {
+    public int shortcuts;
+    public int nativePosts;
+
+    public void startedWakingUp(int reason) {
+    }
+
+    public void postKeyLongPress(int key, boolean locked) {
+        nativePosts++;
     }
 
     public void removeKeyLongPress(int key) {
     }
 
     public void markShortcutTriggered() {
+        shortcuts++;
     }
 }

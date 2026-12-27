@@ -9,7 +9,6 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.os.PowerManager
 import android.util.Log
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
@@ -42,9 +41,6 @@ object HookUtils {
     private fun logFailure(operation: String, throwable: Throwable) {
         Log.e(TAG, operation, throwable)
     }
-
-    @JvmField
-    var mWakeLock: PowerManager.WakeLock? = null
 
     const val modulePkg: String = BuildConfig.APPLICATION_ID
 
