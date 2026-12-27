@@ -359,41 +359,64 @@ object Controls {
             })
     }
 
+    private const val GESTURE_STUB = "com.miui.home.recents.GestureStubView"
+
     @JvmStatic
     fun BackGestureAreaHeightHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethodSilently("com.miui.home.recents.GestureStubView", lpparam.classLoader, "getGestureStubWindowParam", object : MethodHook() {
+        val stub = XposedHelpers.findClassIfExists(GESTURE_STUB, lpparam.classLoader) ?: return
+        val position = XposedHelpers.findFieldIfExists(stub, "mGestureStubPos") ?: return
+        val rotation = XposedHelpers.findFieldIfExists(stub, "mRotation") ?: return
+        val width = XposedHelpers.findFieldIfExists(stub, "mScreenWidth") ?: return
+        val height = XposedHelpers.findFieldIfExists(stub, "mScreenHeight") ?: return
+        ModuleHelper.findAndHookMethod(stub, "getGestureStubWindowParam", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.isSkipped || param.throwable != null) return
                 val lp = param.result as? WindowManager.LayoutParams ?: return
-                val pct = MainModule.mPrefs.getInt("controls_fsg_coverage", 60)
-                lp.height = Math.round(lp.height / 60.0f * pct)
-                param.result = lp
+                val pct = MainModule.mPrefs.getInt("pref_key_controls_fsg_coverage", 60)
+                val host = param.thisObject
+                if (pct == 60 || pct !in 20..95 || position.getInt(host) !in 0..1) return
+                // Portrait split screen can already cover the whole display.
+                val side = when (rotation.getInt(host)) {
+                    Surface.ROTATION_0, Surface.ROTATION_180 -> height
+                    Surface.ROTATION_90, Surface.ROTATION_270 -> width
+                    else -> return
+                }.getInt(host)
+                if (side > 0) lp.height = Math.round(side * pct / 100f)
             }
         })
     }
 
     @JvmStatic
     fun BackGestureAreaWidthHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethodSilently("com.miui.home.recents.GestureStubView", lpparam.classLoader, "initScreenSizeAndDensity", Int::class.javaPrimitiveType, object : MethodHook() {
+        val stub = XposedHelpers.findClassIfExists(GESTURE_STUB, lpparam.classLoader) ?: return
+        val defaultSize = XposedHelpers.findFieldIfExists(stub, "mGestureStubDefaultSize") ?: return
+        val size = XposedHelpers.findFieldIfExists(stub, "mGestureStubSize") ?: return
+        if (defaultSize.type != Int::class.javaPrimitiveType || size.type != Int::class.javaPrimitiveType) return
+        val initialize = XposedHelpers.findMethodExactIfExists(stub, "initScreenSizeAndDensity")
+        val method = initialize ?: XposedHelpers.findMethodExactIfExists(stub, "initScreenSizeAndDensity",
+            Int::class.javaPrimitiveType) ?: return
+        ModuleHelper.hookMethod(method, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val pct = MainModule.mPrefs.getInt("controls_fsg_width", 100)
-                if (pct == 100) return
-                var mGestureStubDefaultSize = XposedHelpers.getIntField(param.thisObject, "mGestureStubDefaultSize")
-                var mGestureStubSize = XposedHelpers.getIntField(param.thisObject, "mGestureStubSize")
-                mGestureStubDefaultSize = Math.round(mGestureStubDefaultSize * pct / 100f)
-                mGestureStubSize = Math.round(mGestureStubSize * pct / 100f)
-                XposedHelpers.setIntField(param.thisObject, "mGestureStubDefaultSize", mGestureStubDefaultSize)
-                XposedHelpers.setIntField(param.thisObject, "mGestureStubSize", mGestureStubSize)
+                if (param.isSkipped || param.throwable != null) return
+                val pct = MainModule.mPrefs.getInt("pref_key_controls_fsg_width", 100)
+                if (pct !in 101..400) return
+                val host = param.thisObject
+                val original = defaultSize.getInt(host)
+                val current = size.getInt(host)
+                if (original <= 0 || current <= 0) return
+                defaultSize.setInt(host, Math.round(original * pct / 100f))
+                size.setInt(host, Math.round(current * pct / 100f))
             }
         })
 
-        ModuleHelper.findAndHookMethodSilently("com.miui.home.recents.GestureStubView", lpparam.classLoader, "setSize", Int::class.javaPrimitiveType, object : MethodHook() {
+        // A13 rotateGesture passes the already scaled default to setSize.
+        if (initialize != null) return
+        ModuleHelper.findAndHookMethodSilently(stub, "setSize", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pct = MainModule.mPrefs.getInt("controls_fsg_width", 100)
-                if (pct == 100) return
-                val mGestureStubDefaultSize = XposedHelpers.getIntField(param.thisObject, "mGestureStubDefaultSize")
-                val arg = param.getArg(0) as? Int ?: return
-                if (arg == mGestureStubDefaultSize) return
-                param.args[0] = Math.round(arg * pct / 100f)
+                val pct = MainModule.mPrefs.getInt("pref_key_controls_fsg_width", 100)
+                if (pct !in 101..400) return
+                val arg = param.getArg(0) as Int
+                if (arg > 0 && arg != defaultSize.getInt(param.thisObject)) param.args[0] = Math.round(arg * pct / 100f)
             }
         })
     }

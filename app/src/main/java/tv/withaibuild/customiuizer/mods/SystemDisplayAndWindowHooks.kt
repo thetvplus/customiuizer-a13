@@ -148,63 +148,11 @@ object SystemDisplayAndWindowHooks {
 
     @JvmStatic
     fun DrawerBlurRatioHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.MiuiNotificationPanelViewController", lpparam.classLoader, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mView = param.getArg(0) as? android.view.View ?: return
-                val mContext = mView.context
-
-                val mControlPanelWindowManager = XposedHelpers.callStaticMethod(
-                    XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader),
-                    "get",
-                    XposedHelpers.findClass("com.android.systemui.controlcenter.phone.ControlPanelWindowManager", lpparam.classLoader)
-                )
-                val notificationShadeDepthController = XposedHelpers.getObjectField(param.thisObject, "notificationShadeDepthController")
-                val initBlurRatio = MainModule.mPrefs.getInt("system_drawer_blur", 100)
-                XposedHelpers.setAdditionalInstanceField(notificationShadeDepthController, "mCustomBlurModifier", initBlurRatio)
-                XposedHelpers.setAdditionalInstanceField(mControlPanelWindowManager, "mCustomBlurModifier", initBlurRatio)
-                ModuleHelper.observeOwnedPreferenceChange("systemui.drawerBlur", param.thisObject) { owner, key ->
-                    if (key == null || key.contains("system_drawer_blur")) {
-                        val opt = MainModule.mPrefs.getInt("system_drawer_blur", 100)
-                        val currentDepthController =
-                            XposedHelpers.getObjectField(owner, "notificationShadeDepthController")
-                        XposedHelpers.setAdditionalInstanceField(currentDepthController, "mCustomBlurModifier", opt)
-                        XposedHelpers.setAdditionalInstanceField(mControlPanelWindowManager, "mCustomBlurModifier", opt)
-                    }
-                }
-            }
-        })
-
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.NotificationShadeDepthController\$updateBlurCallback\$1", lpparam.classLoader, "doFrame", Long::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val parentCtrl = XposedHelpers.getSurroundingThis(param.thisObject)
-                val blurRatio = XposedHelpers.getAdditionalInstanceField(parentCtrl, "mCustomBlurModifier")
-                val mBlurUtils = XposedHelpers.getObjectField(parentCtrl, "blurUtilsExt")
-                XposedHelpers.setAdditionalInstanceField(mBlurUtils, "mCustomBlurModifier", blurRatio)
-            }
-
-            override fun after(param: AfterHookCallback) {
-                val parentCtrl = XposedHelpers.getSurroundingThis(param.thisObject)
-                val mBlurUtils = XposedHelpers.getObjectField(parentCtrl, "blurUtilsExt")
-                XposedHelpers.removeAdditionalInstanceField(mBlurUtils, "mCustomBlurModifier")
-            }
-        })
-
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BlurUtilsExt", lpparam.classLoader, "applyBlurByRadius", android.view.View::class.java, Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val multiplier = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mCustomBlurModifier") as? Int ?: return
-                val blurUtils = XposedHelpers.getObjectField(param.thisObject, "blurUtils")
-                val ratio = XposedHelpers.callMethod(blurUtils, "ratioOfBlurRadius", 1.0f * (param.getArg(1) as Int)) as? Float ?: return
-                val newRatio = ratio * multiplier / 100f
-                param.args[1] = Math.round((XposedHelpers.callMethod(blurUtils, "blurRadiusOfRatio", newRatio) as? Float ?: 0f))
-            }
-        })
-
-        ModuleHelper.findAndHookMethod("com.android.systemui.controlcenter.phone.ControlPanelWindowManager", lpparam.classLoader, "setBlurRatio", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val modifier = XposedHelpers.getAdditionalInstanceField(param.thisObject, "mCustomBlurModifier") as? Int ?: 100
-                param.args[0] = (param.getArg(0) as Float) * modifier / 100f
-            }
-        })
+        val loader = lpparam.classLoader
+        XposedHelpers.findClassIfExists("com.android.systemui.statusbar.NotificationShadeDepthController\$updateBlurCallback\$1",
+            loader)?.let(DrawerBlur::installShade)
+        XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.phone.ControlPanelWindowManager",
+            loader)?.let(DrawerBlur::installPanel)
     }
 
     @JvmStatic

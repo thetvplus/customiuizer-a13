@@ -564,23 +564,25 @@ object SystemAudioAndVisualAndMoreHooks {
 
     @JvmStatic
     fun ScreenshotFloatTimeHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.miui.screenshot.GlobalScreenshot", lpparam.classLoader, "startGotoThumbnailAnimation", Runnable::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mIsShowLongScreenShotGuide = try {
-                    XposedHelpers.getBooleanField(param.thisObject, "mIsShowLongScreenShotGuide")
-                } catch (t: Throwable) {
-                    RuntimeFatality.throwIfFatal(t)
-                    false
+        val loader = lpparam.classLoader
+        if (ScreenshotConfig.installTimeout(loader)) return
+        // Older, unminified builds expose only the queued dismiss callback.
+        ModuleHelper.findAndHookMethodSilently("com.miui.screenshot.GlobalScreenshot", loader,
+            "startGotoThumbnailAnimation", Runnable::class.java, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.isSkipped || param.throwable != null) return
+                    val seconds = MainModule.mPrefs.getInt("system_screenshot_floattime", 0)
+                    if (seconds !in 1..60) return
+                    val host = param.thisObject ?: return
+                    val guide = XposedHelpers.findFieldIfExists(host.javaClass, "mIsShowLongScreenShotGuide")
+                    if (guide?.getBoolean(host) == true) return
+                    val handler = XposedHelpers.getObjectField(host, "mHandler") as? Handler ?: return
+                    val quit = XposedHelpers.getObjectField(host, "mQuitThumbnailRunnable") as? Runnable ?: return
+                    if (!handler.hasCallbacks(quit)) return
+                    handler.removeCallbacks(quit)
+                    handler.postDelayed(quit, seconds * 1000L)
                 }
-                if (mIsShowLongScreenShotGuide) return
-                val opt = MainModule.mPrefs.getInt("system_screenshot_floattime", 0)
-                if (opt <= 0) return
-                val mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler ?: return
-                val mQuitThumbnailRunnable = XposedHelpers.getObjectField(param.thisObject, "mQuitThumbnailRunnable") as? Runnable ?: return
-                mHandler.removeCallbacks(mQuitThumbnailRunnable)
-                mHandler.postDelayed(mQuitThumbnailRunnable, opt * 1000L)
-            }
-        })
+            })
     }
 
     @JvmStatic

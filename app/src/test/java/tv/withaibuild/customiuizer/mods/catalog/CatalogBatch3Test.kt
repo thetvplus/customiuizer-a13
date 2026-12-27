@@ -126,11 +126,15 @@ class CatalogBatch3Test {
 
     @Test
     fun noUnlockAnimation_installed() {
+        FakeXposedInterface.reset()
         val prefs = PrefMap<String, Any>()
         prefs["pref_key_launcher_nounlockanim"] = true
         val launcher = launcherRuntime(prefs)
 
         assertTrue(FeatureDispatcher.installById("noUnlockAnimation", launcher))
+        val registered = FakeXposedInterface.recordedHooks.single { it.executable.name == "isSystemAnimationOpen" }
+        assertEquals(listOf(android.content.Context::class.java, Boolean::class.javaPrimitiveType),
+            registered.executable.parameterTypes.toList())
 
         val summary = DiagnosticRecorder.summarize()[DiagnosticIds.NO_UNLOCK_ANIMATION]
         assertNotNull(summary)

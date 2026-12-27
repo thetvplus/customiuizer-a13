@@ -7,20 +7,52 @@ import android.graphics.Bitmap
 import android.graphics.Bitmap.CompressFormat
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.view.MotionEvent
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import io.github.libxposed.api.XposedInterface.Chain
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
+import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findClassIfExists
 import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.GetPathUtils
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.lang.reflect.Modifier
 
 internal object ScreenshotConfig {
+    // Both the initial preview and touch/drag resets read the same timeout. The
+    // long screenshot guide has a separate Runnable with its own fixed delay.
+    fun installTimeout(loader: ClassLoader): Boolean {
+        val miui = findClassIfExists("com.miui.screenshot.h0", loader)
+        val hyper = findClassIfExists("com.miui.screenshot.i", loader)
+        return (miui != null && installTimeout(miui, true)) || (hyper != null && installTimeout(hyper, false))
+    }
+
+    internal fun installTimeout(host: Class<*>, miui: Boolean): Boolean {
+        val show = XposedHelpers.findMethodExactIfExists(host, if (miui) "a" else "N0", Runnable::class.java)
+        val touch = XposedHelpers.findMethodExactIfExists(host, if (miui) "a" else "r0", MotionEvent::class.java)
+        if (show?.returnType != Void.TYPE || touch?.returnType != Boolean::class.javaPrimitiveType) return false
+        val delay = XposedHelpers.findFieldIfExists(host, if (miui) "G0" else "R") ?: return false
+        if (delay.type != Int::class.javaPrimitiveType || Modifier.isStatic(delay.modifiers) != miui ||
+            Modifier.isFinal(delay.modifiers)) return false
+        return ModuleHelper.findAndHookConstructor(host.name, host.classLoader, Context::class.java, Handler::class.java, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.isSkipped || param.throwable != null) return
+                val seconds = MainModule.mPrefs.getInt("pref_key_system_screenshot_floattime", 0)
+                if (seconds !in 1..60) return
+                val current = delay.getInt(param.thisObject)
+                val requested = seconds * 1000
+                if (current == requested || (current == 12_000 && requested < current)) return
+                delay.setInt(param.thisObject, requested)
+            }
+        }) != null
+    }
     @JvmStatic
     fun install(loader: ClassLoader) {
         ModuleHelper.guarded("screenshot.install") {

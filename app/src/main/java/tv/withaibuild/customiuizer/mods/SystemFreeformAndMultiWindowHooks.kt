@@ -6,18 +6,18 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Bundle
-import android.os.Handler
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.MiuiMultiWindowUtils
 import android.util.Pair
 import android.view.View
-import android.widget.ImageView
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.mods.GlobalActions
+import tv.withaibuild.customiuizer.mods.utils.HookScope
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
@@ -333,30 +333,51 @@ object SystemFreeformAndMultiWindowHooks {
         if (AtmClass != null) {
             ModuleHelper.findAndHookMethod(AtmClass, "updateResizeBlackList", Context::class.java, HookerClassHelper.DO_NOTHING)
             ModuleHelper.findAndHookMethod(AtmClass, "getSplitScreenBlackListFromXml", HookerClassHelper.DO_NOTHING)
-            ModuleHelper.hookAllMethods(AtmClass, "inResizeBlackList", HookerClassHelper.returnConstant(false))
+            ModuleHelper.findAndHookMethod(AtmClass, "inResizeBlackList", String::class.java, HookerClassHelper.returnConstant(false))
         }
     }
 
     @JvmStatic
     fun MultiWindowPlusHook(lpparam: PackageReadyParam) {
-        if (lpparam.packageName == "com.miui.home") {
-            ModuleHelper.findAndHookMethodSilently("com.android.systemui.shared.recents.model.Task", lpparam.classLoader, "isSupportSplit", HookerClassHelper.returnConstant(true))
-            ModuleHelper.hookAllMethods("com.miui.home.recents.views.RecentMenuView", lpparam.classLoader, "onMessageEvent", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mHandler = XposedHelpers.getObjectField(param.thisObject, "mHandler") as? Handler ?: return
-                    mHandler.postDelayed({
-                        ModuleHelper.guarded {
-                            val mMenuItemMultiWindow = XposedHelpers.getObjectField(param.thisObject, "mMenuItemMultiWindow") as? ImageView
-                            val mMenuItemSmallWindow = XposedHelpers.getObjectField(param.thisObject, "mMenuItemSmallWindow") as? ImageView
-                            mMenuItemMultiWindow?.isEnabled = true
-                            mMenuItemMultiWindow?.imageAlpha = 255
-                            mMenuItemSmallWindow?.isEnabled = true
-                            mMenuItemSmallWindow?.imageAlpha = 255
-                        }
-                    }, 200)
-                }
-            })
+        if (lpparam.packageName != "com.miui.home") return
+        val loader = lpparam.classLoader
+        val task = XposedHelpers.findClassIfExists("com.android.systemui.shared.recents.model.Task", loader) ?: return
+        val menu = XposedHelpers.findClassIfExists("com.miui.home.recents.views.RecentMenuView", loader) ?: return
+        val config = XposedHelpers.findClassIfExists("com.miui.home.launcher.DeviceConfig", loader) ?: return
+        val supported = XposedHelpers.findMethodExactIfExists(config, "supportsMultiWindowAndNotInSecuritySpace") ?: return
+        val selecting = XposedHelpers.findMethodExactIfExists(config, "isInSplitSelectState") ?: return
+        val current = XposedHelpers.findFieldIfExists(menu, "mTask") ?: return
+        val key = XposedHelpers.findFieldIfExists(task, "key") ?: return
+        val remote = XposedHelpers.findFieldIfExists(key.type, "isWorldCirculate") ?: return
+        val grouped = XposedHelpers.findMethodExactIfExists(task, "hasMultipleTasks") ?: return
+        val split = object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.isSkipped || param.result != false || param.throwable != null) return
+                val inMenu = menu.isInstance(param.thisObject)
+                val item = (if (inMenu) current.get(param.thisObject) else param.thisObject) ?: return
+                if (remote.getBoolean(key.get(item) ?: return) || grouped.invoke(item) != false) return
+                if (supported.invoke(null) != true || (inMenu && selecting.invoke(null) != false)) return
+                param.result = true
+            }
         }
+        ModuleHelper.findAndHookMethod(task, "isSupportSplit", split)
+        ModuleHelper.findAndHookMethod(menu, "isSupportMultiWindow", split)
+
+        // The Task overload rejects grouped, remote and casting tasks before consulting
+        // package support. Keep those checks and the native async menu update.
+        val utils = XposedHelpers.findClassIfExists("com.miui.home.launcher.RecentsAndFSGestureUtils", loader) ?: return
+        val scope = HookScope()
+        val support = ModuleHelper.findAndHookMethod(utils, "canTaskEnterSmallWindow", Context::class.java,
+            String::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, object : MethodHook() {
+                override fun before(param: BeforeHookCallback) {
+                    if (scope.owns(param.getArg(1)) && supported.invoke(null) == true) param.returnAndSkip(true)
+                }
+            }) ?: return
+        val caller = ModuleHelper.findAndHookMethod(utils, "canTaskEnterSmallWindow", Context::class.java,
+            task, String::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, object : MethodHook() {
+                override fun intercept(chain: XposedInterface.Chain) = scope.proceed(chain, chain.getArg(2))
+            })
+        if (caller == null) support.unhook()
     }
 
     private fun DisableFloatingWindowBlacklistHook(cl: ClassLoader) {

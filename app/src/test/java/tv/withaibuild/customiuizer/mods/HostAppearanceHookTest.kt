@@ -1,12 +1,18 @@
 package tv.withaibuild.customiuizer.mods
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
 import android.util.TypedValue
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.widget.TextView
 import com.android.systemui.miui.volume.MiuiVolumeDialogImpl
+import com.miui.home.launcher.DeviceConfig
 import com.miui.home.launcher.Launcher
+import com.miui.home.launcher.LauncherState
+import com.miui.home.launcher.common.BlurUtils
+import com.miui.home.recents.GestureStubView
+import com.miui.home.recents.util.RectFSpringAnim
 import com.miui.home.launcher.ShortcutInfo
 import com.miui.home.launcher.ShortcutIcon
 import com.miui.home.launcher.WallpaperUtils
@@ -44,14 +50,160 @@ class HostAppearanceHookTest {
         MainModule.mPrefs = PrefMap()
     }
 
-    private fun launcherParam() =
+    private fun launcherParam(pkg: String = "com.mi.android.globallauncher") =
         Proxy.newProxyInstance(loader, arrayOf(PackageReadyParam::class.java)) { _, method, _ ->
             when (method.name) {
                 "getClassLoader" -> loader
-                "getPackageName" -> "com.mi.android.globallauncher"
+                "getPackageName" -> pkg
                 else -> null
             }
         } as PackageReadyParam
+
+    @Test fun sideGesturesUseFreshDensityAndTheRotatedDisplayInsteadOfThePreviousWindow() {
+        Controls.BackGestureAreaHeightHook(launcherParam())
+        Controls.BackGestureAreaWidthHook(launcherParam())
+        val stub = GestureStubView()
+        MainModule.mPrefs["controls_fsg_width"] = 150
+        repeat(2) {
+            invokeRecordedRomHook(stub, "initScreenSizeAndDensity", emptyList())
+            assertEquals(30, stub.mGestureStubDefaultSize)
+            assertEquals(36, stub.mGestureStubSize)
+        }
+        val window = stub.getGestureStubWindowParam()
+        fun height(): Int {
+            invokeRecordedRomHook(stub, "getGestureStubWindowParam", emptyList()) { window }
+            return window.height
+        }
+        window.height = 2400
+        MainModule.mPrefs["controls_fsg_coverage"] = 75
+        assertEquals(1800, height())
+        assertEquals(1800, height())
+        stub.mRotation = 1
+        assertEquals(810, height())
+        stub.mGestureStubPos = 2
+        window.height = 24
+        assertEquals(24, height())
+        stub.mGestureStubPos = 1
+        MainModule.mPrefs["controls_fsg_coverage"] = 60
+        window.height = 1080
+        assertEquals(1080, height())
+    }
+
+    @Test fun recentsOnlyModifiesItsOwnWindowWhileTheNativeCallIsActive() {
+        LauncherAnimationHooks.RecentsBlurRatioHook(launcherParam())
+        MainModule.mPrefs["system_recents_blur"] = 50
+        Robolectric.buildActivity(Launcher::class.java).setup().use { first ->
+            Robolectric.buildActivity(Launcher::class.java).setup().use { second ->
+                val host = first.get()
+                fun blur(activity: Activity, value: Float = 1f) =
+                    invokeRecordedRomHook(BlurUtils, "fastBlur", listOf(value, activity.window, false)) { it[0] }
+                fun progress() = invokeRecordedRomHook(BlurUtils, "fastBlurWhenUseCompleteRecentsBlur",
+                    listOf(host, 0.8f, false)) { it[1] }
+                fun reset(activity: Activity, body: () -> Any?) =
+                    invokeRecordedRomHook(BlurUtils, "fastBlurWhenGestureResetTaskView", listOf(activity, false)) { body() }
+                reset(host) { null }
+                assertEquals(1f, blur(host))
+                val failure = IllegalStateException("launcher")
+                assertSame(failure, assertThrows(IllegalStateException::class.java) {
+                    invokeRecordedRomHook(BlurUtils, "fastBlurWhenEnterRecents", listOf(host, LauncherState(), true)) {
+                        assertEquals(0.5f, blur(host))
+                        assertEquals(1f, blur(second.get()))
+                        assertEquals(0f, blur(host, 0f))
+                        reset(second.get()) { assertEquals(1f, blur(host)) }
+                        assertEquals(0.5f, blur(host))
+                        throw failure
+                    }
+                })
+                assertEquals(1f, blur(host))
+                assertEquals(0.4f, progress())
+                host.folder = true
+                assertEquals(0.8f, progress())
+                MainModule.mPrefs["system_recents_blur"] = 100
+                assertEquals(1f, reset(host) { blur(host) })
+            }
+        }
+    }
+
+    @Test fun multiWindowKeepsTaskExclusionsAndLeavesUnrelatedCallsAlone() {
+        SystemFreeformAndMultiWindowHooks.MultiWindowPlusHook(launcherParam("com.miui.home"))
+        val task = com.android.systemui.shared.recents.model.Task()
+        val menu = com.miui.home.recents.views.RecentMenuView(task)
+        fun split() = invokeRecordedRomHook(menu, "isSupportMultiWindow", emptyList())
+        assertEquals(true, split())
+        task.grouped = true
+        assertEquals(false, split())
+        task.grouped = false
+        task.key.isWorldCirculate = true
+        assertEquals(false, split())
+
+        val utils = com.miui.home.launcher.RecentsAndFSGestureUtils
+        fun allowed(pkg: String) = invokeRecordedRomHook(utils, "canTaskEnterSmallWindow", listOf(null, pkg, 1, 0))
+        val args = listOf(null, task, "camera", 1, 0)
+        assertEquals(false, invokeRecordedRomHook(utils, "canTaskEnterSmallWindow", args) { false })
+        task.key.isWorldCirculate = false
+        assertEquals(true, invokeRecordedRomHook(utils, "canTaskEnterSmallWindow", args) {
+            assertEquals(false, allowed("maps"))
+            allowed("camera")
+        })
+        assertEquals(false, allowed("camera"))
+        try {
+            DeviceConfig.selecting = true
+            assertEquals(false, split())
+            assertEquals(true, invokeRecordedRomHook(task, "isSupportSplit", emptyList()))
+            DeviceConfig.selecting = false
+            DeviceConfig.supportsSplit = false
+            assertEquals(false, split())
+            assertEquals(false, invokeRecordedRomHook(utils, "canTaskEnterSmallWindow", args) { allowed("camera") })
+        } finally {
+            DeviceConfig.selecting = false
+            DeviceConfig.supportsSplit = true
+        }
+    }
+
+    @Test fun recentsWallpaperScaleDoesNotChangeLauncherWidePolicy() {
+        MainModule.mPrefs["system_recents_disable_wallpaperscale"] = true
+        LauncherAnimationHooks.DisableLauncherWallpaperScale(launcherParam())
+        Robolectric.buildActivity(Launcher::class.java).setup().use { activity ->
+            val host = activity.get()
+            val overview = com.miui.home.recents.OverviewState()
+            var calls = 0
+            fun zoom(inward: Boolean) = invokeRecordedRomHook(host, "animateWallpaperZoom", listOf(inward)) { calls++ }
+            invokeRecordedRomHook(overview, "onStateEnabled", listOf(host)) {
+                zoom(true)
+                assertEquals(0, calls)
+                zoom(false)
+                assertEquals(1, calls)
+            }
+            zoom(true)
+            assertEquals(2, calls)
+        }
+    }
+
+    @Test fun springInitializationRestoresTheReusedInstanceOnSuccessAndFailure() {
+        LauncherAnimationHooks.FixAnimHook(launcherParam())
+        val rect = RectFSpringAnim()
+        val setScale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
+        val original = ValueAnimator.getDurationScale()
+        try {
+            setScale.invoke(null, 2f)
+            val failure = IllegalStateException("animation")
+            assertSame(failure, assertThrows(IllegalStateException::class.java) {
+                invokeRecordedRomHook(rect, "initAllAnimations", emptyList()) {
+                    assertEquals(15f, rect.mRatioStiffness, 0f)
+                    throw failure
+                }
+            })
+            assertEquals(60f, rect.mRatioStiffness, 0f)
+            repeat(2) {
+                invokeRecordedRomHook(rect, "initAllAnimations", emptyList()) {
+                    assertEquals(2.5f, rect.mCenterXStiffness, 0f)
+                }
+                assertEquals(10f, rect.mCenterXStiffness, 0f)
+            }
+        } finally {
+            setScale.invoke(null, original)
+        }
+    }
 
     @Test fun renameKeepsTheDatabaseLabelAndTheLaunchersNullContextKey() {
         LauncherIconHooks.RenameShortcutsHook(launcherParam())

@@ -430,9 +430,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiSettingsUtils.isSystemAnimationOpen",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.miui.launcher.utils.MiuiSettingsUtils",
-                    memberName = "isSystemAnimationOpen"
+                    memberName = "isSystemAnimationOpen",
+                    parameterTypes = listOf(Context::class.java, BOOLEAN)
                 )
             )
         )
@@ -1369,9 +1370,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "ActivityTaskManagerServiceImpl.inResizeBlackList",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.server.wm.ActivityTaskManagerServiceImpl",
-                    memberName = "inResizeBlackList"
+                    memberName = "inResizeBlackList",
+                    parameterTypes = listOf(String::class.java)
                 )
             )
         )

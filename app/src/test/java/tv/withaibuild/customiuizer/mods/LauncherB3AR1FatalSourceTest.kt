@@ -18,7 +18,6 @@ class LauncherB3AR1FatalSourceTest {
             extractFun("LauncherSystemHooks.kt", "StickyFloatingWindowsLauncherHook"),
             extractFun("LauncherIconHooks.kt", "RenameShortcutsHook"),
             extractFun("LauncherIconHooks.kt", "IconScaleHook"),
-            extractFun("LauncherAnimationHooks.kt", "FixAnimHook"),
             extractFun("LauncherFolderHooks.kt", "PrivacyFolderHook")
         )
         for (body in bodies) {

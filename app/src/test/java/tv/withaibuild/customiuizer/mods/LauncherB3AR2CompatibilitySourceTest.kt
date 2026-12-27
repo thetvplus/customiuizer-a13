@@ -26,11 +26,6 @@ class LauncherB3AR2CompatibilitySourceTest {
         assertFalse(fsg.contains("findClass(\n            \"com.miui.home.recents.BaseRecentsImpl\""))
         assertFalse(fsg.contains("findClass(\"com.miui.home.recents.BaseRecentsImpl\""))
         assertTrue(fsg.indexOf("GestureStubView") > fsg.indexOf("findClassIfExists"))
-
-        val scale = extractFun("LauncherAnimationHooks.kt", "DisableLauncherWallpaperScale")
-        assertTrue(scale.contains("wallpaperZoomManagerKtClass != null"))
-        assertTrue(scale.contains("RuntimeFatality.throwIfFatal"))
-        assertTrue(scale.indexOf("DimLayer") > scale.indexOf("wallpaperZoomManagerKtClass != null"))
     }
 
     private fun extractFun(fileName: String, name: String): String {

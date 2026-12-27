@@ -137,7 +137,7 @@ class LauncherB3AR2CompatibilityTest {
         private const val JOB_SERVICE = "com.miui.home.launcher.AnalyticalDataCollectorJobService"
         private const val BASE_RECENTS = "com.miui.home.recents.BaseRecentsImpl"
         private const val GESTURE_STUB = "com.miui.home.recents.GestureStubView"
-        private const val WALLPAPER_ZOOM = "com.miui.home.launcher.wallpaper.WallpaperZoomManagerKt"
+        private const val WALLPAPER_ZOOM = "com.miui.home.launcher.wallpaper.WallpaperZoomManager"
         private const val DIM_LAYER = "com.miui.home.recents.DimLayer"
     }
 }

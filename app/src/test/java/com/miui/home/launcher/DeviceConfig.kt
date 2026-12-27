@@ -4,6 +4,10 @@ import android.content.Context
 
 class DeviceConfig {
     companion object {
+        var supportsSplit = true
+        var selecting = false
+        @JvmStatic fun supportsMultiWindowAndNotInSecuritySpace() = supportsSplit
+        @JvmStatic fun isInSplitSelectState() = selecting
         @JvmField
         var sCellCountY: Int = 4
 

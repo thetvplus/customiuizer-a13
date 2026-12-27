@@ -19,6 +19,20 @@
 
 六套 SystemUI 均声明 `SystemUIApplication.onCreate()V`、`KeyguardPINView.onFinishInflate()V` 和 `View[][]` 类型的 `mViews`。实际主题布局仍须在运行时核对。
 
+### 桌面、模糊与截图
+
+[界面调用链查询](../../tools/dexsql/ui_rendering_contract.sql) 逐包核对上述六套 ROM 的 SystemUI、miui-services、桌面和截图，另查 veux 的 POCO 桌面。七个桌面包和六个截图包均通过 Android SDK 的 APK v3 校验。DEX 头摘要不符的结果仍标为 `CLUE_ONLY`，另用 `decode` 核对原包的调用顺序和分支。
+
+| 路径 | 样本中的行为 |
+| --- | --- |
+| 通知栏与控制中心 | fuxi 的帧回调调用 `BlurUtils.applyBlur(ViewRootImpl, int, boolean)`。两套 xaga 和 zeus 调用 `BlurUtilsExt.applyBlurByRadius(View, int)`，两套 HyperOS 1 多一个布尔参数。控制中心分别落到 `applyBlurRatio` 或 `applyBlur`，面板切换和监听器仍使用原始进度。 |
+| 返回手势 | 七个桌面包都在创建和配置变更时调用无参 `initScreenSizeAndDensity`。旋转时 `setSize` 复用默认宽度。竖屏分屏可能已占满整条边，底部窗口不参与侧边高度计算。 |
+| 桌面动画与最近任务 | `getSpringForce(FFF)` 的第三参是刚度，`RectFSpringAnim.initAllAnimations` 另读六个字段。最近任务进入与手势复位有提前返回路径，完整模糊会异步提交进度。壁纸动画由 `animateWallpaperZoom` 更新状态并按需调用 `animateZoomOutTo`。 |
+| 多窗口 | 六份 miui-services 均声明 `inResizeBlackList(String)`。桌面菜单先检查任务组合、跨设备流转和投屏，再调用包级浮窗判断。按住任务时需复测菜单状态与无障碍提示。 |
+| 截图预览 | MIUI 14 读取静态 `h0.G0`，HyperOS 1 读取实例 `i.R`。显示、触摸和拖放共用超时，长截图引导独立计时。实机复查连续截图、超时重置及无障碍延时。 |
+
+以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
+
 ## 历史取证范围
 
 下文中的“四套”与未标地区的 xaga 指早期复核，xaga 为国行 `TLOCNXM`，veux 为印尼 `V816.0.9.0.TKCIDXM`。旧的分卷缺口只描述当时输入，不能套用到新解包。旧样本未覆盖 zeus、印度 xaga 或新版 veux 的运行时行为。

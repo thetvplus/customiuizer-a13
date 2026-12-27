@@ -38,6 +38,17 @@ sys.modules["runtime_invariants"] = runtime_invariants
 _spec.loader.exec_module(runtime_invariants)
 
 
+class ArgumentCopyInvariant(unittest.TestCase):
+    def test_expression_body_does_not_consume_another_method_or_require_braces(self):
+        check = runtime_invariants.check_no_redundant_arg_marshalling
+        path = Path("customiuizer/mods/Blur.kt")
+        head = "override fun intercept(chain: Chain): Any? =\n    "
+        self.assertFalse(check(path, head + "chain.proceed()"))
+        copy = "chain.proceed(chain.args.toTypedArray())"
+        self.assertEqual(1, len(check(path, head + copy + "\nfun next() { args[1] = 42 }")))
+        self.assertFalse(check(path, head + "chain.proceed(chain.args.toTypedArray().also { it[1] = 42 })"))
+
+
 class DeferredCallbackInvariant(unittest.TestCase):
     def test_literal_touch_result_does_not_exempt_work_in_the_callback(self):
         check = runtime_invariants.check_guard_deferred_callbacks

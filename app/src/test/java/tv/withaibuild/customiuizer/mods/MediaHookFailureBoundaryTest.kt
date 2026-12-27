@@ -1,5 +1,8 @@
 package tv.withaibuild.customiuizer.mods
 
+import android.content.Context
+import android.os.Handler
+import android.view.MotionEvent
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -13,16 +16,48 @@ import tv.withaibuild.customiuizer.utils.PrefMap
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import java.lang.reflect.Proxy
 
-/**
- * Narrow B1-D1 behavioral coverage for [SystemAudioAndVisualAndMoreHooks.GalleryScreenshotPathHook].
- *
- * D2 callback injection is not attempted here. Fatal semantics of
- * [tv.withaibuild.customiuizer.mods.utils.RuntimeFatality] are covered by
- * [tv.withaibuild.customiuizer.mods.utils.RuntimeFatalityTest]; the
- * ScreenshotFloatTimeHook catch block is pinned by
- * [MediaHookFailureBoundarySourceTest].
- */
 class MediaHookFailureBoundaryTest {
+    class MiuiPreview(context: Context?, handler: Handler?) {
+        companion object { @JvmField var G0 = 3600 }
+        fun a(callback: Runnable) {}
+        fun a(event: MotionEvent) = false
+    }
+
+    class HyperPreview(context: Context?, handler: Handler?) {
+        @JvmField var R = 3600
+        fun N0(callback: Runnable) {}
+        fun r0(event: MotionEvent) = false
+    }
+
+    @Test fun screenshotUsesOnlyMatchingNativeTimeoutFieldsAfterSuccessfulConstruction() {
+        val miui = MiuiPreview(null, null)
+        val hyper = HyperPreview(null, null)
+        val previous = MiuiPreview.G0
+        try {
+            assertEquals(false, ScreenshotConfig.installTimeout(miui.javaClass, false))
+            assertEquals(true, ScreenshotConfig.installTimeout(miui.javaClass, true))
+            assertEquals(true, ScreenshotConfig.installTimeout(hyper.javaClass, false))
+            MainModule.mPrefs["system_screenshot_floattime"] = 5
+            val (first, second) = FakeXposedInterface.recordedHooks
+            first.intercept(miui, null, null)
+            assertEquals(5000, MiuiPreview.G0)
+            hyper.R = 12_000
+            second.intercept(hyper, null, null)
+            assertEquals(12_000, hyper.R)
+            MainModule.mPrefs["system_screenshot_floattime"] = 30
+            second.intercept(hyper, null, null)
+            assertEquals(30_000, hyper.R)
+            assertEquals(5000, MiuiPreview.G0)
+            val failed = IllegalArgumentException()
+            val chain = FakeChain(first.executable, miui, listOf(null, null), null, failed)
+            assertSame(failed, org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                first.hook.intercept(chain)
+            })
+            assertEquals(5000, MiuiPreview.G0)
+        } finally {
+            MiuiPreview.G0 = previous
+        }
+    }
 
     private val parentClassLoader: ClassLoader
         get() = javaClass.classLoader!!

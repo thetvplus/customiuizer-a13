@@ -6,79 +6,96 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.Window
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
+import java.lang.reflect.Modifier
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.utils.HookScope
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
-import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 
-@Suppress("UNUSED_PARAMETER")
 object LauncherAnimationHooks {
 
-    private const val MIN_NON_ZERO_SCALE = 0.01f
-
-    private fun scaleStiffness(`val`: Float, scale: Float): Float {
-        return (if (scale < 1.0f) 2f / scale else 1.0f / scale) * `val`
-    }
-
-    internal fun effectiveAnimatorScale(rawScale: Float): Float {
-        return if (rawScale == 0f) MIN_NON_ZERO_SCALE else rawScale
-    }
-
-    private fun currentAnimatorScale(): Float {
-        return effectiveAnimatorScale(ValueAnimator.getDurationScale())
+    internal fun scaleStiffness(stiffness: Float, scale: Float): Float {
+        if (scale == 1f || !scale.isFinite() || scale < 0f || !stiffness.isFinite() || stiffness <= 0f) return stiffness
+        // Spring duration varies with the inverse square root of stiffness.
+        val duration = if (scale == 0f) 0.01 else scale.toDouble()
+        val adjusted = (stiffness / (duration * duration)).toFloat()
+        return if (adjusted.isFinite() && adjusted > 0f) adjusted else stiffness
     }
 
     @JvmStatic
     fun FixAnimHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.miui.home.launcher.animate.SpringAnimator", lpparam.classLoader, "getSpringForce", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val scale = currentAnimatorScale()
-                if (scale == 1.0f) return
-                param.args[2] = scaleStiffness(param.getArg(2) as? Float ?: 0f, scale)
-            }
-        })
-
-        val hook = object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val scale = currentAnimatorScale()
-                if (scale == 1.0f) return
-                XposedHelpers.setFloatField(param.thisObject, "mCenterXStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mCenterXStiffness"), scale))
-                XposedHelpers.setFloatField(param.thisObject, "mCenterYStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mCenterYStiffness"), scale))
-                XposedHelpers.setFloatField(param.thisObject, "mWidthStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mWidthStiffness"), scale))
-                XposedHelpers.setFloatField(param.thisObject, "mRadiusStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mRadiusStiffness"), scale))
-                XposedHelpers.setFloatField(param.thisObject, "mAlphaStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mAlphaStiffness"), scale))
-                try {
-                    XposedHelpers.setFloatField(param.thisObject, "mRatioStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mRatioStiffness"), scale))
-                } catch (t: Throwable) {
-                    RuntimeFatality.throwIfFatal(t)
-                    XposedHelpers.setFloatField(param.thisObject, "mRadioStiffness", scaleStiffness(XposedHelpers.getFloatField(param.thisObject, "mRadioStiffness"), scale))
+        val loader = lpparam.classLoader
+        val force = XposedHelpers.findMethodExactIfExists("com.miui.home.launcher.animate.SpringAnimator",
+            loader, "getSpringForce", Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+        if (force != null && Modifier.isStatic(force.modifiers) &&
+            force.returnType.name == "androidx.dynamicanimation.animation.SpringForce") {
+            ModuleHelper.hookMethod(force, object : MethodHook() {
+                override fun intercept(chain: XposedInterface.Chain): Any? {
+                    val scale = ValueAnimator.getDurationScale()
+                    if (scale == 1f) return chain.proceed()
+                    val original = chain.getArg(2) as Float
+                    val adjusted = scaleStiffness(original, scale)
+                    if (adjusted == original) return chain.proceed()
+                    return chain.proceed(chain.args.toTypedArray().also { it[2] = adjusted })
                 }
-            }
+            })
         }
 
-        if (!ModuleHelper.hookAllMethodsSilently("com.miui.home.recents.util.RectFSpringAnim", lpparam.classLoader, "start", hook))
-            ModuleHelper.hookAllMethods("com.miui.home.recents.util.RectFSpringAnim", lpparam.classLoader, "initAllAnimations", hook)
+        // A13 initializes six SpringForce objects directly, outside SpringAnimator.
+        val rect = XposedHelpers.findClassIfExists("com.miui.home.recents.util.RectFSpringAnim", loader) ?: return
+        val init = XposedHelpers.findMethodExactIfExists(rect, "initAllAnimations")
+            ?: XposedHelpers.findMethodExactIfExists(rect, "start") ?: return
+        if (Modifier.isStatic(init.modifiers) || init.returnType != Void.TYPE) return
+        val fields = arrayOf("mCenterXStiffness", "mCenterYStiffness", "mWidthStiffness",
+            "mRadiusStiffness", "mAlphaStiffness", "mRatioStiffness").map { name ->
+            val field = XposedHelpers.findFieldIfExists(rect, name)
+                ?: if (name == "mRatioStiffness") XposedHelpers.findFieldIfExists(rect, "mRadioStiffness") else null
+            if (field == null || field.type != Float::class.javaPrimitiveType ||
+                Modifier.isStatic(field.modifiers) || Modifier.isFinal(field.modifiers)) return
+            field
+        }.toTypedArray()
+        ModuleHelper.hookMethod(init, object : MethodHook() {
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                val scale = ValueAnimator.getDurationScale()
+                if (scale == 1f || scale < 0f || !scale.isFinite()) return chain.proceed()
+                val host = chain.thisObject
+                val original = FloatArray(fields.size) { fields[it].getFloat(host) }
+                try {
+                    for (i in fields.indices) fields[i].setFloat(host, scaleStiffness(original[i], scale))
+                    return chain.proceed()
+                } finally {
+                    for (i in fields.indices) fields[i].setFloat(host, original[i])
+                }
+            }
+        })
     }
 
     @JvmStatic
     fun NoUnlockAnimationHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.miui.launcher.utils.MiuiSettingsUtils", lpparam.classLoader, "isSystemAnimationOpen", HookerClassHelper.returnConstant(false))
+        ModuleHelper.findAndHookMethod("com.miui.launcher.utils.MiuiSettingsUtils", lpparam.classLoader,
+            "isSystemAnimationOpen", Context::class.java, Boolean::class.javaPrimitiveType, HookerClassHelper.returnConstant(false))
     }
 
     @JvmStatic
     fun NoZoomAnimationHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.miui.home.recents.util.SpringAnimationUtils", lpparam.classLoader, "startShortcutMenuLayerFadeOutAnim", HookerClassHelper.DO_NOTHING)
-        ModuleHelper.hookAllMethods("com.miui.home.recents.util.SpringAnimationUtils", lpparam.classLoader, "startShortcutMenuLayerFadeInAnim", HookerClassHelper.DO_NOTHING)
+        val utils = XposedHelpers.findClassIfExists("com.miui.home.recents.util.SpringAnimationUtils", lpparam.classLoader) ?: return
+        for (method in arrayOf("startShortcutMenuLayerFadeOutAnim", "startShortcutMenuLayerFadeInAnim")) {
+            ModuleHelper.findAndHookMethod(utils, method, "com.miui.home.launcher.ShortcutMenuLayer",
+                "com.miui.home.recents.util.MultiAnimationEndDetector", HookerClassHelper.DO_NOTHING)
+        }
     }
 
     @JvmStatic
     fun UseOldLaunchAnimationHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.miui.home.recents.QuickstepAppTransitionManagerImpl", lpparam.classLoader, "hasControlRemoteAppTransitionPermission", HookerClassHelper.returnConstant(false))
+        ModuleHelper.findAndHookMethod("com.miui.home.recents.QuickstepAppTransitionManagerImpl", lpparam.classLoader,
+            "hasControlRemoteAppTransitionPermission", HookerClassHelper.returnConstant(false))
     }
 
     @JvmStatic
@@ -86,6 +103,7 @@ object LauncherAnimationHooks {
         ModuleHelper.findAndHookMethod("com.miui.home.launcher.Launcher", lpparam.classLoader, "onCreate", Bundle::class.java, object : MethodHook() {
             @SuppressLint("SourceLockedOrientationActivity")
             override fun after(param: AfterHookCallback) {
+                if (param.isSkipped || param.throwable != null) return
                 val act = param.thisObject as? Activity ?: return
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             }
@@ -94,41 +112,47 @@ object LauncherAnimationHooks {
 
     @JvmStatic
     fun RecentsBlurRatioHook(lpparam: PackageReadyParam) {
-        val utilsClass = XposedHelpers.findClassIfExists("com.miui.home.launcher.common.BlurUtils", lpparam.classLoader)
-        if (utilsClass == null) {
-            XposedHelpers.log("RecentsBlurRatioHook", "Cannot find blur utility class")
-            return
+        val loader = lpparam.classLoader
+        val utils = XposedHelpers.findClassIfExists("com.miui.home.launcher.common.BlurUtils", loader) ?: return
+        val launcher = XposedHelpers.findClassIfExists("com.miui.home.launcher.Launcher", loader) ?: return
+        val scope = HookScope()
+        val enter = object : MethodHook() {
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                // The launcher decides whether this gesture and blur mode need a blur at all.
+                return scope.proceed(chain, (chain.getArg(0) as? Activity)?.window)
+            }
+        }
+        if (ModuleHelper.findAndHookMethod(utils, "fastBlur", Float::class.javaPrimitiveType, Window::class.java,
+                Boolean::class.javaPrimitiveType, object : MethodHook() {
+                    override fun intercept(chain: XposedInterface.Chain): Any? {
+                        if (chain.getArg(0) != 1f || !scope.owns(chain.getArg(1))) return chain.proceed()
+                        val ratio = recentsBlurRatio()
+                        if (ratio == 1f) return chain.proceed()
+                        return chain.proceed(chain.args.toTypedArray().also { it[0] = ratio })
+                    }
+                }) != null) {
+            ModuleHelper.findAndHookMethodSilently(utils, "fastBlurWhenEnterRecents", launcher,
+                "com.miui.home.launcher.LauncherState", Boolean::class.javaPrimitiveType, enter)
+            ModuleHelper.findAndHookMethodSilently(utils, "fastBlurWhenGestureResetTaskView", launcher,
+                Boolean::class.javaPrimitiveType, enter)
         }
 
-        ModuleHelper.hookAllMethods(utilsClass, "fastBlurWhenEnterRecents", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val mIsFromFsGesture = XposedHelpers.getBooleanField(param.getArg(1), "mIsFromFsGesture")
-                if (!mIsFromFsGesture) {
-                    val launcher = param.getArg(0) as? Activity ?: return
-                    val blurRatio = MainModule.mPrefs.getInt("system_recents_blur", 100) / 100f
-                    XposedHelpers.callStaticMethod(utilsClass, "fastBlur", blurRatio, launcher.window, param.getArg(2))
-                    param.returnAndSkip(null)
+        // This path posts a Runnable. Scale its captured progress before dispatch.
+        val folder = XposedHelpers.findMethodExactIfExists(launcher, "isFolderShowing") ?: return
+        ModuleHelper.findAndHookMethodSilently(utils, "fastBlurWhenUseCompleteRecentsBlur", launcher,
+            Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
+                override fun before(param: BeforeHookCallback) {
+                    val progress = param.getArg(1) as Float
+                    if (progress <= 0f || progress > 1f || !progress.isFinite()) return
+                    val ratio = recentsBlurRatio()
+                    if (ratio == 1f || folder.invoke(param.getArg(0) ?: return) != false) return
+                    param.args[1] = progress * ratio
                 }
-            }
-        })
-        ModuleHelper.hookAllMethods(utilsClass, "fastBlurWhenGestureResetTaskView", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                XposedHelpers.setAdditionalStaticField(utilsClass, "customBlurRatio", true)
-            }
-        })
-
-        ModuleHelper.hookAllMethods(utilsClass, "fastBlur", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                if (param.getArgsCount() == 3) {
-                    if (XposedHelpers.getAdditionalStaticField(utilsClass, "customBlurRatio") != null) {
-                        val blurRatio = MainModule.mPrefs.getInt("system_recents_blur", 100) / 100f
-                        param.args[0] = blurRatio
-                        XposedHelpers.removeAdditionalStaticField(utilsClass, "customBlurRatio")
-                    }
-                }
-            }
-        })
+            })
     }
+
+    private fun recentsBlurRatio() =
+        MainModule.mPrefs.getInt("pref_key_system_recents_blur", 100).coerceIn(0, 100) / 100f
 
     @JvmStatic
     fun DisableUnlockWallpaperScale(lpparam: PackageReadyParam) {
@@ -137,36 +161,25 @@ object LauncherAnimationHooks {
 
     @JvmStatic
     fun DisableLauncherWallpaperScale(lpparam: PackageReadyParam) {
-        val wallpaperZoomManagerKtClass = XposedHelpers.findClassIfExists("com.miui.home.launcher.wallpaper.WallpaperZoomManagerKt", lpparam.classLoader)
+        val loader = lpparam.classLoader
         if (MainModule.mPrefs.getBoolean("launcher_disable_wallpaperscale")) {
-            if (wallpaperZoomManagerKtClass != null) {
-                try {
-                    XposedHelpers.setStaticBooleanField(wallpaperZoomManagerKtClass, "ZOOM_ENABLED", false)
-                } catch (t: Throwable) {
-                    RuntimeFatality.throwIfFatal(t)
-                    XposedHelpers.log("DisableLauncherWallpaperScale", t.message)
-                }
-            }
-            ModuleHelper.findAndHookMethod("com.miui.home.recents.DimLayer", lpparam.classLoader, "isSupportDim", HookerClassHelper.returnConstant(false))
+            // Keep animateWallpaperZoom's mZoomedIn bookkeeping and the ROM's ZOOM_ENABLED flag.
+            ModuleHelper.findAndHookMethodSilently("com.miui.home.launcher.wallpaper.WallpaperZoomManager", loader,
+                "animateZoomOutTo", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, HookerClassHelper.DO_NOTHING)
+            ModuleHelper.findAndHookMethod("com.miui.home.recents.DimLayer", loader, "isSupportDim", HookerClassHelper.returnConstant(false))
             return
         }
-        ModuleHelper.hookAllMethods("com.miui.home.recents.OverviewState", lpparam.classLoader, "onStateEnabled", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                if (wallpaperZoomManagerKtClass == null) return
-                try {
-                    XposedHelpers.setStaticBooleanField(wallpaperZoomManagerKtClass, "ZOOM_ENABLED", false)
-                } catch (t: Throwable) {
-                    RuntimeFatality.throwIfFatal(t)
-                }
-            }
-            override fun after(param: AfterHookCallback) {
-                if (wallpaperZoomManagerKtClass == null) return
-                try {
-                    XposedHelpers.setStaticBooleanField(wallpaperZoomManagerKtClass, "ZOOM_ENABLED", true)
-                } catch (t: Throwable) {
-                    RuntimeFatality.throwIfFatal(t)
-                }
-            }
-        })
+        val launcher = XposedHelpers.findClassIfExists("com.miui.home.launcher.Launcher", loader) ?: return
+        val scope = HookScope()
+        val zoom = ModuleHelper.findAndHookMethod(launcher, "animateWallpaperZoom", Boolean::class.javaPrimitiveType,
+            object : MethodHook() {
+                override fun intercept(chain: XposedInterface.Chain): Any? =
+                    if (chain.getArg(0) == true && scope.owns(chain.thisObject)) null else chain.proceed()
+            }) ?: return
+        val enter = ModuleHelper.findAndHookMethod("com.miui.home.recents.OverviewState", loader, "onStateEnabled",
+            launcher, object : MethodHook() {
+                override fun intercept(chain: XposedInterface.Chain) = scope.proceed(chain, chain.getArg(0))
+            })
+        if (enter == null) zoom.unhook()
     }
 }

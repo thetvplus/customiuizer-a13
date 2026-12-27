@@ -318,11 +318,16 @@ def check_no_redundant_arg_marshalling(path: Path, text: str) -> list[Finding]:
     read arguments must use Chain.getArg(i) / Chain.getArgs() and Chain.proceed().
     """
     findings = []
-    for match in re.finditer(r"(?:override fun|public)\s+intercept\s*\(", text):
-        body, start = block_at(text, match.end() - 1)
-        if "getArgsArray" not in body:
+    signature = r"(?:override fun|public(?:\s+\w+)?)\s+intercept\s*\([^)]*\)\s*(?::\s*[\w.<>?]+\s*)?([={])"
+    for match in re.finditer(signature, text):
+        if match[1] == "{":
+            body, _ = block_at(text, match.end() - 1)
+        else:
+            # Kotlin expression bodies need no opening brace. Never take the next method's block.
+            body = re.split(r"\n\s*(?:}|(?:\w+\s+)*fun\b)", text[match.end():], maxsplit=1)[0]
+        if "getArgsArray" not in body and ".args.toTypedArray(" not in body:
             continue
-        if re.search(r"\bargs\w*\[\s*[^\]]+\]\s*=[^=]", body):
+        if re.search(r"\b(?:args\w*|it)\[\s*[^\]]+\]\s*=(?!=)", body):
             continue
         findings.append(
             Finding(
