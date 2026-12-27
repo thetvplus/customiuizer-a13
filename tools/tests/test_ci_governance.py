@@ -57,7 +57,7 @@ jobs:
 """,
                 encoding="utf-8",
             )
-            errors = ci_contract_scan.scan_workflow(path, "devin/audit", "main")
+            errors = ci_contract_scan.scan_workflow(path, "codex/audit", "main")
             text = "\n".join(errors)
             self.assertIn("CI_FULL_HISTORY", text)
             self.assertIn("CI_SIGNING", text)

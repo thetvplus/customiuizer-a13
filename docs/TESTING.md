@@ -30,7 +30,7 @@ git diff --check
 - Hook 回归通过 `FakeChain` 执行实际拦截器，核对目标签名、原方法执行次数、转交参数、返回值和异常。安装失败后检查重试是否只补缺项。Python 合同测试先用原实现通过同一用例，再注入错误确认断言能捕获它。
 - 优先断言真实行为、资源输入、回退、取消和所有者释放。静态门禁用于宿主不可直接执行的 ABI、打包输入或热路径约束。删除重复检查前保留其独立断言。测试数量、源码匹配和 Host JVM 耗时各自有适用范围。
 - #19 的 Python 检查核对两行信号的等级、样式、颜色资源及 shrinker keep 规则。原生信号还原和最终资源表需补验证。#14 的 `PowerMenuResourceTest` 覆盖短读、资源损坏、安装失败与失效，`AudioVisualizerLifecycleTest` 覆盖显示条件和迟到结果，`SecurityCenterB2BCorrectiveTest` 覆盖目标缺失隔离与普通/致命失败。各自的 ROM 缺口见 [样本记录](rom-intelligence/A13_SAMPLES.md#双排信号与-issue-14)。
-- 外部 ROM 的两个集成测试默认跳过。提供对应的 veux `super.img`、解包依赖和足够临时空间时，用 `A13_VEUX_SUPER_IMG` 指向样本后定向运行 `test_rom_intelligence.py`。缺少仓库内必需的源码、工具或测试输入应直接失败。
+- 外部 ROM 的两个集成测试默认跳过。提供已登记的 veux `super.img`、Python 依赖 `liblp` 和 `ext4` 及足够临时空间时，用 `A13_VEUX_SUPER_IMG` 指向样本后定向运行 `test_rom_intelligence.py`。提取测试核对文件字节和临时目录清理。DEX 完整性单独按[分卷范围](../tools/dexsql/README.md#单个-dex)验证。缺少仓库内必需的源码、工具或测试输入应直接失败。
 
 ## 关于页面的验收场景
 
@@ -52,7 +52,7 @@ git diff --check
 
 复用已核实的同输入、环境和范围结果。通过记录至少能定位输入、命令和结果。提交本身不改变输入。新增差异、失败修复、相关环境变化和已知缺口才补验；正式 CI 仍按精确 main SHA。完整审阅 diff、检查受影响合同和 `git diff --check` 后收口，记录各证据的范围及待验。
 
-- [A13 CI](../.github/workflows/a13-ci.yml) 使用 `fast` 作为主线必需检查。PR 测试实际合并树，按 base SHA 判断影响。纯文档 PR 仅运行 Python 与静态检查。代码 PR、main 推送及手动运行同时验证正式任务图、JVM、Lint、无签名 develop 构建和优化映射。发行标签另核对版本。
+- [A13 CI](../.github/workflows/a13-ci.yml) 使用 `fast` 作为主线必需检查。只对目标为 main 的 PR 测试实际合并树，按 base SHA 判断影响。删除分支或标签时跳过构建。纯文档 PR 仅运行 Python 与静态检查。代码 PR、main 推送及手动运行同时验证正式任务图、JVM、Lint、无签名 develop 构建和优化映射。发行标签 `rYYMM.N` 另核对版本。
 - 首页备份与重置检查取消、覆盖提示、旧键与现有键并存、文件关闭失败、错误值类型和写盘失败回滚。恢复或重置后核对系统应用语言、两个桌面入口与自动旋转磁贴。操作期间旋转设备，确认只执行一次，关闭结果后页面与已保存值一致。
 - 在应用选择器进入分身应用的活动列表后重建页面，选定后应返回原编辑页，点确认才写入组件和用户。返回取消后忽略旧页面迟到的结果。快捷方式提供方返回无效数据时保留原草稿。
 - `HostAppearanceHookTest` 和 `SystemUIPluginHookTest` 覆盖图标创建、改名、音量窗口与通知列。实机更换壁纸后核对字号和阴影，分别给主应用与分身改名，更新应用后撤销改名并重启桌面。只调展开或收起的模糊，连续按音量键，切换面板后复位，核对遮罩、返回键和触摸。启用独立通知音量后确认只出现一列，铃声和通知可以分别调节。

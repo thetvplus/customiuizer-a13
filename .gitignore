@@ -14,9 +14,6 @@
 /.idea/.name
 /.vscode/
 
-# Local tooling
-/.devin/
-
 # Gradle, Kotlin and Android build output
 /.gradle/
 /.kotlin/

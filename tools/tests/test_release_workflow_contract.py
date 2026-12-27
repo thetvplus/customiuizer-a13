@@ -69,7 +69,9 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertEqual({"fast"}, set(data["jobs"]))
         job = data["jobs"]["fast"]
         self.assertNotIn("environment", job)
-        self.assertNotIn("if", job)
+        self.assertEqual("github.event.deleted != true", job["if"])
+        self.assertEqual(["main"], data["on"]["pull_request"]["branches"])
+        self.assertEqual(["r[0-9][0-9][0-9][0-9].*"], data["on"]["push"]["tags"])
         steps = {step["name"]: step for step in job["steps"]}
         self.assertIn(":app:assembleDevelop", steps["Develop build and fatal lint"]["run"])
         self.assertIn(":app:lintVitalDevelop", steps["Develop build and fatal lint"]["run"])
