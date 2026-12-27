@@ -59,12 +59,6 @@ open class SubFragment : PreferenceFragmentBase() {
     }
 
     @JvmField
-    val openControlsActions: Preference.OnPreferenceClickListener = Preference.OnPreferenceClickListener { preference ->
-        openMultiAction(preference, MultiAction.Actions.CONTROLS)
-        true
-    }
-
-    @JvmField
     val openNavbarActions: Preference.OnPreferenceClickListener = Preference.OnPreferenceClickListener { preference ->
         openMultiAction(preference, MultiAction.Actions.NAVBAR)
         true
@@ -164,7 +158,7 @@ open class SubFragment : PreferenceFragmentBase() {
     protected fun openMultiAction(pref: Preference, actions: MultiAction.Actions) {
         val args = Bundle().apply {
             putString("key", pref.key)
-            putInt("actions", actions.ordinal)
+            putInt("actions", actions.id)
         }
         openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, pref.title?.toString() ?: "")
     }

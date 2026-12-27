@@ -111,7 +111,6 @@ class MultiActionArrayContractTest {
         val arrays = listOf(
             "global_actions_launcher" to "global_actions_launcher_val",
             "global_actions_navbar" to "global_actions_navbar_val",
-            "global_actions_controls" to "global_actions_controls_val",
             "global_actions_statusbar" to "global_actions_statusbar_val",
             "global_lockscreen_actions" to "global_lockscreen_actions_val",
             "global_launch_actions" to "global_launch_actions_val"

@@ -1,9 +1,7 @@
 package tv.withaibuild.customiuizer.subs
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.preference.Preference
-import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.utils.AppHelper
 
@@ -36,10 +34,6 @@ class Controls : SubFragment() {
                 findPreference<Preference>("pref_key_controls_navbarrightlong")?.onPreferenceClickListener = openNavbarActions
             }
             "pref_key_controls_cat_fingerprint" -> {
-                findPreference<Preference>("pref_key_controls_fingerprint1")?.onPreferenceClickListener = openControlsActions
-                findPreference<Preference>("pref_key_controls_fingerprint2")?.onPreferenceClickListener = openControlsActions
-                findPreference<Preference>("pref_key_controls_fingerprintlong")?.onPreferenceClickListener = openControlsActions
-
                 findPreference<Preference>("pref_key_controls_fingerprintsuccess_ignore")?.isEnabled =
                     AppHelper.getStringOfAppPrefs("pref_key_controls_fingerprintsuccess", "1") != "1"
 
@@ -47,36 +41,6 @@ class Controls : SubFragment() {
                     Preference.OnPreferenceChangeListener { _, newValue ->
                         findPreference<Preference>("pref_key_controls_fingerprintsuccess_ignore")?.isEnabled =
                             newValue != "1"
-                        true
-                    }
-
-                findPreference<Preference>("pref_key_controls_fingerprint_accept")?.onPreferenceChangeListener =
-                    Preference.OnPreferenceChangeListener { _, newValue ->
-                        val other = AppHelper.getStringOfAppPrefs("pref_key_controls_fingerprint_reject", "1")
-                        if (newValue == other) {
-                            AppHelper.appPrefs?.edit()
-                                ?.putString("pref_key_controls_fingerprint_reject", "1")
-                                ?.apply()
-                            val msg = getString(R.string.controls_fingerprint_conflict) + " " +
-                                getString(R.string.controls_fingerprint_conflict_reset_reject)
-                            Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
-                            activity?.recreate()
-                        }
-                        true
-                    }
-
-                findPreference<Preference>("pref_key_controls_fingerprint_reject")?.onPreferenceChangeListener =
-                    Preference.OnPreferenceChangeListener { _, newValue ->
-                        val other = AppHelper.getStringOfAppPrefs("pref_key_controls_fingerprint_accept", "1")
-                        if (newValue == other) {
-                            AppHelper.appPrefs?.edit()
-                                ?.putString("pref_key_controls_fingerprint_accept", "1")
-                                ?.apply()
-                            val msg = getString(R.string.controls_fingerprint_conflict) + " " +
-                                getString(R.string.controls_fingerprint_conflict_reset_accept)
-                            Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
-                            activity?.recreate()
-                        }
                         true
                     }
             }

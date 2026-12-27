@@ -105,55 +105,6 @@
 		<item>23</item>
 	</integer-array>
 
-	<string-array name="global_actions_controls">
-		<item>@string/array_global_actions_none</item>
-		<item>@string/array_global_actions_notif</item>
-		<item>@string/array_global_actions_eqs</item>
-		<item>@string/array_global_actions_lock</item>
-		<item>@string/array_global_actions_sleep</item>
-		<item>@string/array_global_actions_screenshot</item>
-		<item>@string/array_global_actions_recents</item>
-		<item>@string/array_global_actions_volume</item>
-		<item>@string/array_global_actions_menu</item>
-		<item>@string/array_global_actions_goback</item>
-		<item>@string/array_global_actions_back</item>
-		<item>@string/array_global_actions_forceclose</item>
-		<item>@string/array_global_actions_powermenu</item>
-		<item>@string/array_global_actions_clearmemory</item>
-		<item>@string/array_global_actions_invertcolors</item>
-		<item>@string/array_global_actions_switchkeyboard</item>
-		<item>@string/array_global_actions_launch</item>
-		<item>@string/array_global_actions_shortcut</item>
-		<item>@string/array_global_actions_activity</item>
-		<item>@string/array_global_actions_toggle</item>
-		<item>@string/array_global_actions_onehanded_left</item>
-		<item>@string/array_global_actions_clear_notifs</item>
-	</string-array>
-	<integer-array name="global_actions_controls_val">
-		<item>1</item>
-		<item>2</item>
-		<item>3</item>
-		<item>4</item>
-		<item>5</item>
-		<item>6</item>
-		<item>7</item>
-		<item>17</item>
-		<item>16</item>
-		<item>15</item>
-		<item>11</item>
-		<item>24</item>
-		<item>12</item>
-		<item>13</item>
-		<item>14</item>
-		<item>21</item>
-		<item>8</item>
-		<item>9</item>
-		<item>20</item>
-		<item>10</item>
-		<item>22</item>
-		<item>23</item>
-	</integer-array>
-
 	<string-array name="global_actions_statusbar">
 		<item>@string/array_global_actions_none</item>
 		<item>@string/array_global_actions_lock</item>
@@ -655,19 +606,6 @@
 		<item>1</item>
 		<item>2</item>
 		<item>3</item>
-	</string-array>
-
-	<string-array name="callactions">
-		<item>@string/array_default</item>
-		<item>@string/array_singletap</item>
-		<item>@string/array_doubletap</item>
-		<item>@string/array_longpress</item>
-	</string-array>
-	<string-array name="callactions_val">
-		<item>1</item>
-		<item>2</item>
-		<item>3</item>
-		<item>4</item>
 	</string-array>
 
 	<string-array name="screenshotformat">

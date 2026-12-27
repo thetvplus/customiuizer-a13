@@ -50,7 +50,7 @@ class B2_5_6_MigrationInteropTest {
 
         val listenerFields = arrayOf(
             "openAppsEdit", "openAppsBWEdit", "openShareEdit", "openOpenWithEdit",
-            "openLauncherActions", "openControlsActions", "openNavbarActions",
+            "openLauncherActions", "openNavbarActions",
             "openStatusbarActions", "openLockScreenActions", "openLaunchActions",
             "openActivitiesList", "openColorSelector"
         )

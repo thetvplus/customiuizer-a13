@@ -26,7 +26,8 @@ import tv.withaibuild.customiuizer.utils.AppIconLoader
 
 /** An explicit draft: selecting a target never persists until the toolbar Done action. */
 class MultiAction : SubFragment() {
-    enum class Actions { NAVBAR, LAUNCHER, CONTROLS, LOCKSCREEN, LAUNCH, STATUSBAR }
+    // Keep saved page arguments stable across upgrades. ID 2 was retired.
+    enum class Actions(val id: Int) { NAVBAR(0), LAUNCHER(1), LOCKSCREEN(3), LAUNCH(4), STATUSBAR(5) }
     private var key = ""
     private var action by mutableIntStateOf(1)
     private var toggle by mutableIntStateOf(1)
@@ -44,11 +45,11 @@ class MultiAction : SubFragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         key = arguments?.getString("key").orEmpty()
-        val actions = Actions.entries.getOrElse(arguments?.getInt("actions") ?: 0) { Actions.NAVBAR }
+        val id = arguments?.getInt("actions")
+        val actions = Actions.entries.firstOrNull { it.id == id } ?: Actions.NAVBAR
         val (entriesResId, entryValuesResId) = when (actions) {
             Actions.NAVBAR -> R.array.global_actions_navbar to R.array.global_actions_navbar_val
             Actions.LAUNCHER -> R.array.global_actions_launcher to R.array.global_actions_launcher_val
-            Actions.CONTROLS -> R.array.global_actions_controls to R.array.global_actions_controls_val
             Actions.STATUSBAR -> R.array.global_actions_statusbar to R.array.global_actions_statusbar_val
             Actions.LOCKSCREEN -> R.array.global_lockscreen_actions to R.array.global_lockscreen_actions_val
             Actions.LAUNCH -> R.array.global_launch_actions to R.array.global_launch_actions_val

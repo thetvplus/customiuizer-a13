@@ -144,7 +144,7 @@ class SortableList : SubFragment() {
                         }
                         .combinedClickable(onClick = {
                             if (!activities) {
-                                val args = Bundle().apply { putString("key", "${key}_${item.id}"); putInt("actions", MultiAction.Actions.LOCKSCREEN.ordinal) }
+                                val args = Bundle().apply { putString("key", "${key}_${item.id}"); putInt("actions", MultiAction.Actions.LOCKSCREEN.id) }
                                 openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit, Helpers.ActionBarType.Edit, settingTitle)
                             }
                         }, onLongClick = { delete(item.id) }), tonalElevation = if (selected) 4.dp else 0.dp) {
