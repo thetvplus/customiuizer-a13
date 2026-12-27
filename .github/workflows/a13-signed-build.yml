@@ -1,0 +1,124 @@
+name: A13 Signed Build
+run-name: A13 Signed Build / ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full current main SHA with successful A13 CI
+        type: string
+        required: true
+  workflow_run:
+    workflows: [A13 CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a13-release-publish
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-ci.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout exact main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check exact main and CI
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/signed_release.py preflight
+
+  sign:
+    needs: validate
+    if: github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-ci.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'push')) && needs.validate.outputs.ready == 'true'
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout exact main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Set up JDK 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '27.0.1.1+4'
+          force-download: true
+          verify-signature: true
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: false
+      - name: Install pinned SDK
+        run: bash tools/ci_install_android_sdk.sh
+      - name: Build official APK once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          A13_KEYSTORE_BASE64: ${{ secrets.A13_KEYSTORE_BASE64 }}
+          A13_STORE_PASSWORD: ${{ secrets.A13_STORE_PASSWORD }}
+          A13_KEY_ALIAS: ${{ secrets.A13_KEY_ALIAS }}
+          A13_KEY_PASSWORD: ${{ secrets.A13_KEY_PASSWORD }}
+        run: python tools/signed_release.py build
+      - name: Remove signing material
+        if: always()
+        run: python tools/signed_release.py cleanup
+      - name: Verify signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/signed_release.py candidate --directory "$RUNNER_TEMP/candidate"
+      - name: Attest APK and metadata
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            ${{ runner.temp }}/candidate/*.apk
+            ${{ runner.temp }}/candidate/build-metadata.json
+          create-storage-record: false
+      - name: Verify attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          cp "$ATTESTATION_BUNDLE" "$RUNNER_TEMP/candidate/attestation.sigstore.json"
+          python tools/signed_release.py attest --directory "$RUNNER_TEMP/candidate"
+      - name: Upload signed candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a13-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/candidate/*.apk
+            ${{ runner.temp }}/candidate/SHA256SUMS
+            ${{ runner.temp }}/candidate/build-metadata.json
+            ${{ runner.temp }}/candidate/release-notes.md
+            ${{ runner.temp }}/candidate/attestation.sigstore.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

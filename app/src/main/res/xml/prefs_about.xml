@@ -1,0 +1,43 @@
+<PreferenceScreen
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent">
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/about_project">
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="about_repository"
+			android:persistent="false"
+			android:title="@string/about_repository" />
+	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/about_support_category">
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="about_donate"
+			android:persistent="false"
+			android:title="@string/about_donate_title"
+			android:summary="@string/about_donate_summary" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="about_support"
+			android:persistent="false"
+			android:title="@string/about_paypal_title"
+			android:summary="@string/about_paypal_summary" />
+	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/about_notes">
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:selectable="false"
+			android:title="@string/about_compatibility"
+			android:summary="@string/about_platform" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:selectable="false"
+			android:title="@string/about_restart"
+			android:summary="@string/about_dynamic" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:selectable="false"
+			android:title="@string/about_unsupported_title"
+			android:summary="@string/about_unsupported" />
+	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
+</PreferenceScreen>

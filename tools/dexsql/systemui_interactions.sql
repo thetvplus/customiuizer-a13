@@ -1,0 +1,119 @@
+-- SystemUI: A13 native tile creation includes initialization and stale scheduling.
+SELECT d.entry_name, m.method_descriptor, m.access_flags
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/systemui/qs/tileimpl/MiuiQSFactory;'
+       AND m.method_name IN ('createTile','createTileInternal'))
+   OR (m.class_descriptor='Lcom/android/systemui/qs/tileimpl/QSTileImpl;'
+       AND m.method_name IN ('click','refreshState','handleDestroy','handleLongClick'))
+   OR (m.class_descriptor='Lcom/android/systemui/qs/tiles/MiuiNfcTile;'
+       AND m.method_name IN ('isAvailable','getTileLabel','handleSetListening','handleShowStateMessage',
+                             'getLongClickIntent','handleClick','handleSecondaryClick','handleUpdateState'))
+   OR m.method_descriptor='Lcom/android/systemui/qs/tileimpl/QSTileImpl$ResourceIcon;->get(I)Lcom/android/systemui/plugins/qs/QSTile$Icon;'
+ORDER BY m.method_descriptor;
+
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor='Lcom/android/systemui/qs/tileimpl/MiuiQSFactory;' AND field_name='nfcTileProvider')
+   OR (class_descriptor='Lcom/android/systemui/qs/tileimpl/QSTileImpl;' AND field_name IN ('mContext','mState'))
+   OR (class_descriptor='Lcom/android/systemui/plugins/qs/QSTile$State;'
+       AND field_name IN ('state','label','contentDescription','expandedAccessibilityClassName','icon'))
+   OR (class_descriptor='Lcom/android/systemui/plugins/qs/QSTile$BooleanState;' AND field_name='value')
+ORDER BY field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class='Lcom/android/systemui/qs/tileimpl/MiuiQSFactory;' AND method_name='createTile')
+   OR (method_class='Lcom/android/systemui/qs/tiles/MiuiNfcTile_Factory;' AND callee_name='newInstance')
+   OR (method_class='Lcom/android/systemui/qs/tiles/MiuiNfcTile;'
+       AND method_name IN ('handleSecondaryClick','handleUpdateState','handleClick','handleShowStateMessage')
+       AND callee_name IN ('handleClick','handleUpdateState','disable','enable','showStateMessage'))
+   OR (method_class='Lcom/android/systemui/qs/tileimpl/QSTileImpl;' AND method_name='handleLongClick'
+       AND callee_name IN ('getLongClickIntent','postStartActivityDismissingKeyguard'))
+   OR (method_class='Lcom/android/systemui/qs/tileimpl/QSTileImpl;' AND method_name='handleDestroy'
+       AND callee_name='handleSetListening')
+ORDER BY method, callee;
+
+-- Location can be referenced from the first DEX even when policy classes live in another.
+SELECT method_descriptor FROM class_methods
+WHERE method_descriptor IN (
+    'Lcom/android/systemui/Dependency;->get(Ljava/lang/Class;)Ljava/lang/Object;',
+    'Lcom/android/systemui/statusbar/phone/CentralSurfacesImpl;->start()V',
+    'Lcom/android/systemui/statusbar/policy/LocationController;->isLocationEnabled()Z',
+    'Lcom/android/systemui/statusbar/policy/LocationController;->setLocationEnabled(Z)Z')
+ORDER BY method_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class IN ('Lcom/android/systemui/qs/tiles/LocationTile;', 'Lcom/android/systemui/qs/tiles/MiuiLocationTile;')
+  AND callee IN ('Lcom/android/systemui/statusbar/policy/LocationController;->isLocationEnabled()Z',
+                 'Lcom/android/systemui/statusbar/policy/LocationController;->setLocationEnabled(Z)Z')
+ORDER BY method, callee;
+
+-- Check each owner separately. A single DEX need not include the entire view chain.
+SELECT d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/keyguard/injector/KeyguardPanelViewInjector;'
+       AND m.method_name IN ('onInterceptTouchEvent','onTouchEvent'))
+   OR m.method_descriptor='Lcom/android/systemui/statusbar/phone/StatusBarKeyguardViewManager;->showGenericBouncer(Z)V'
+ORDER BY m.method_descriptor;
+
+SELECT d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE (f.class_descriptor='Lcom/android/keyguard/injector/KeyguardPanelViewInjector;'
+       AND f.field_name IN ('mBottomAreaView','mPanelViewController'))
+   OR (f.class_descriptor='Lcom/android/systemui/statusbar/phone/KeyguardBottomAreaView;'
+       AND f.field_name='mIndicationArea')
+   OR (f.class_descriptor='Lcom/android/systemui/statusbar/phone/MiuiNotificationPanelViewController;'
+       AND f.field_name='statusBarKeyguardViewManager')
+ORDER BY f.field_descriptor;
+
+-- Decode setImeWindowStatus to inspect the domestic gesture and display guards.
+SELECT method_descriptor FROM class_methods
+WHERE (class_descriptor='Lcom/android/systemui/navigationbar/NavigationBar;'
+       AND method_name IN ('setImeWindowStatus','setNavigationIconHints','checkBarModes','updateSystemUiStateFlags'))
+   OR (class_descriptor='Lcom/android/systemui/navigationbar/NavigationBarView;'
+       AND method_name IN ('setNavigationIconHints','orientBackButton','updateNavButtonIcons'))
+   OR method_descriptor IN (
+      'Lcom/android/systemui/navigationbar/NavBarHelper;->isImeShown(I)Z',
+      'Lcom/android/systemui/navigationbar/gestural/EdgeBackGestureHandler;->miuiEnableGesture()Z',
+      'Lcom/android/systemui/shared/recents/utilities/Utilities;->calculateBackDispositionHints(IIZZ)I')
+ORDER BY method_descriptor;
+
+SELECT field_descriptor FROM class_fields
+WHERE class_descriptor='Lcom/android/systemui/navigationbar/NavigationBar;'
+  AND field_name IN ('mDisplayId','mNavigationIconHints','mEdgeBackGestureHandler','mNavBarHelper')
+ORDER BY field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class='Lcom/android/systemui/navigationbar/NavigationBar;'
+       AND method_name IN ('setImeWindowStatus','setNavigationIconHints'))
+   OR (method_class='Lcom/android/systemui/navigationbar/NavigationBarView;'
+       AND callee_name IN ('updateNavButtonIcons','orientBackButton'))
+ORDER BY method, callee;
+
+-- Notification colors: retain native summary and tint reset paths on row reuse.
+SELECT method_descriptor FROM class_methods
+WHERE (class_descriptor='Lcom/android/systemui/statusbar/notification/row/NotificationContentInflaterInjector;'
+       AND method_name IN ('handle3thThemeColor','createMiuiContentView','createMiuiExpandedView','createMiuiPublicView'))
+   OR (class_descriptor='Lcom/android/systemui/statusbar/notification/row/ExpandableNotificationRow;'
+       AND method_name IN ('onNotificationUpdated','updateNotificationColor'))
+   OR (class_descriptor='Lcom/miui/systemui/graphics/AppIconsManager;' AND method_name='getAppIconBitmap')
+   OR (class_descriptor='Lcom/android/systemui/monet/ColorScheme;' AND method_name IN ('<init>','getAccent1'))
+   OR method_descriptor IN (
+      'Lcom/android/systemui/statusbar/notification/row/HybridGroupManager;->bindFromNotificationWithStyle(Lcom/android/systemui/statusbar/notification/row/HybridNotificationView;Landroid/view/View;Landroid/service/notification/StatusBarNotification;ILandroid/view/ViewGroup;)Lcom/android/systemui/statusbar/notification/row/HybridNotificationView;',
+      'Lcom/android/systemui/statusbar/notification/row/wrapper/NotificationViewWrapper;->getCustomBackgroundColor()I')
+ORDER BY method_descriptor;
+
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor='Lcom/android/systemui/monet/ColorScheme;' AND field_name IN ('neutral1','neutral2'))
+   OR (class_descriptor='Lcom/android/systemui/monet/Style;' AND field_name='CONTENT')
+   OR (class_descriptor='Lcom/android/systemui/statusbar/notification/row/ExpandableNotificationRow;'
+       AND field_name IN ('mEntry','mNotificationColor'))
+   OR field_descriptor='Lcom/android/systemui/statusbar/notification/row/ActivatableNotificationView;->mCurrentBackgroundTint:I'
+ORDER BY field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method='Lcom/miui/systemui/graphics/AppIconsManager;->getAppIconBitmap(Ljava/lang/String;)Landroid/graphics/Bitmap;'
+       AND callee_name IN ('myUserId','getAppIconBitmap'))
+   OR (method='Lcom/android/systemui/statusbar/notification/row/ActivatableNotificationView;->setBackgroundTintColor(I)V'
+       AND callee_name='setTint')
+   OR (method='Lcom/android/systemui/statusbar/notification/row/NotificationBackgroundView;->setTint(I)V'
+       AND callee_name='clearColorFilter')
+ORDER BY method, callee;

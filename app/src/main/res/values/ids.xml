@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<item name="a13_dual_signal_overlay" type="id"/>
+    <item name="container" type="id"/>
+    <item name="fragment_container" type="id"/>
+</resources>
