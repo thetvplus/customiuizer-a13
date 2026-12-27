@@ -289,6 +289,11 @@ dependencies {
         testImplementation(libs.host.guava)
         testImplementation(libs.host.bcprov)
         // AGP resolves lint's host dependencies separately from the buildscript.
+        listOf("asm", "asm-tree", "asm-commons", "asm-analysis", "asm-util").forEach { module ->
+            add("androidLintTool", "org.ow2.asm:$module:${libs.versions.lint.asm.get()}") {
+                because("Lint silently skips JVM 27 classes with ASM 9.9")
+            }
+        }
         listOf(libs.host.guava, libs.commons.lang3, libs.host.bcprov, libs.host.bcpkix,
             libs.host.bcutil, libs.host.httpclient).forEach {
             add("androidLintTool", it) {

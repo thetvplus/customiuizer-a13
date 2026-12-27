@@ -1,3 +1,4 @@
+import io
 import subprocess
 import tempfile
 import unittest
@@ -103,6 +104,23 @@ class VerifyExecutionTest(unittest.TestCase):
             self.assertEqual(0, verify.verify("full", None, True))
         self.assertIn("check-text-encoding", [call.args[1] for call in run.call_args_list])
         gradle.assert_not_called()
+
+    def test_lint_skipped_bytecode_fails_before_reading_reports(self):
+        def gradle(cmd, *, stdout, **kwargs):
+            print("Error processing Tile.class: broken class file? (Unsupported class file major version 71)", file=stdout)
+            print("BUILD SUCCESSFUL", file=stdout)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(verify, "BUILD_LOG_DIR", Path(tmp)),
+            patch.object(verify.subprocess, "run", side_effect=gradle),
+            patch.object(verify, "report_full_results") as report,
+            patch("sys.stderr", new_callable=io.StringIO) as errors,
+        ):
+            self.assertEqual(1, verify.check_android("full", None))
+            self.assertIn("Unsupported class file major version 71", errors.getvalue())
+            report.assert_not_called()
 
     def test_full_uses_one_gradle_invocation(self):
         with patch.object(verify, "run", return_value=0) as run, \

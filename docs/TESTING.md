@@ -21,7 +21,7 @@ git diff --check
 
 本地 `--changed` 显式基线用于依赖 PR 或任务固定起点，省略时用 `origin/main`。选择器比较基线与 HEAD 的共同祖先，合并已提交、暂存、未暂存和未忽略的新文件。仅全为根目录、`docs/`、`.agents/skills/` 或 `tools/dexsql/` 中的 Markdown 时跳过 Android。无法比较、空差异或其他文件类型保留 Android 检查。显式 `fast --tests` 始终运行选定测试。只改 Python 工具时可直接运行对应 unittest 和消费者。
 
-`fast` 默认执行静态门禁及 Kotlin / Java 编译，指定测试时由 Gradle 测试依赖触发编译。`full` 在一次 Gradle 调用中执行 debug JVM 和 lint，校验 JUnit XML 的套件、用例和计数并汇总 lint 等级。报告缺失或不一致、没有实际执行用例、测试失败或 lint 出现 Error / Fatal 均会失败。新增或修改 Python 工具时检查对应测试与语法。两个模式都执行编码、架构、兼容、Hook 合同和设置覆盖检查；默认不构建 APK、不签名、不连接设备。
+`fast` 默认执行静态门禁及 Kotlin / Java 编译，指定测试时由 Gradle 测试依赖触发编译。`full` 在一次 Gradle 调用中执行 debug JVM 和 lint，校验 JUnit XML 的套件、用例和计数并汇总 lint 等级。报告缺失或不一致、没有实际执行用例、测试失败或 Lint 出现 Error / Fatal 均会失败。即使 Gradle 返回成功，只要 Lint 日志提示无法读取类文件，验证也会失败。升级 JVM 目标后禁用构建缓存复核 Lint，检查 `androidLintTool` 实际解析的 ASM 及其读取 Java、Kotlin 编译产物的结果。新增或修改 Python 工具时检查对应测试与语法。两个模式都执行编码、架构、兼容、Hook 合同和设置覆盖检查；默认不构建 APK、不签名、不连接设备。
 
 ## 测试边界
 

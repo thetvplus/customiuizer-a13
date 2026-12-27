@@ -75,6 +75,13 @@ def run(cmd: list[str], task: str) -> int:
     with open(log, "w", encoding="utf-8") as f:
         result = subprocess.run(cmd, cwd=REPO_ROOT, stdout=f, stderr=subprocess.STDOUT)
     if result.returncode == 0:
+        # Lint can skip every class and still produce a successful XML report.
+        if any(arg.rsplit(":", 1)[-1].startswith("lint") for arg in cmd):
+            with log.open(encoding="utf-8", errors="replace") as output:
+                for line in output:
+                    if "broken class file?" in line or "Unsupported class file major version" in line:
+                        print(f"[verify] incomplete Lint analysis ({log}): {line.strip()}", file=sys.stderr)
+                        return 1
         print(f"[verify] {task} OK")
     else:
         print(f"[verify] {task} FAILED (exit {result.returncode}); log: {log}")
