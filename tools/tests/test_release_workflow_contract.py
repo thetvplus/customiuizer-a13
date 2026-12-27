@@ -43,6 +43,14 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             with self.subTest(before=before):
                 self.check_mutation("a13-promote-release.yml", before, after)
 
+    def test_history_is_manual_main_only_and_serialized_with_publication(self):
+        for before, after in (("workflow_dispatch:", "push:"), ("refs/heads/main", "refs/heads/testing"),
+                              ("release-history", "release-publishing"), ("fetch-depth: 0", "fetch-depth: 1"),
+                              ("group: a13-release-publish", "group: history"), ("required: true", "required: false"),
+                              ("python tools/monthly_release.py", "git push"), ("contents: read", "contents: write")):
+            with self.subTest(before=before):
+                self.check_mutation("a13-monthly.yml", before, after)
+
     def test_workflow_name_alone_never_exempts_unsafe_ci(self):
         with tempfile.TemporaryDirectory() as td:
             for name in ("ordinary-ci.yml", "a13-signed-build.yml"):
@@ -71,8 +79,12 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertNotIn("environment", job)
         self.assertEqual("github.event.deleted != true", job["if"])
         self.assertEqual(["main"], data["on"]["pull_request"]["branches"])
-        self.assertEqual(["r[0-9][0-9][0-9][0-9].*"], data["on"]["push"]["tags"])
+        self.assertIn("ready_for_review", data["on"]["pull_request"]["types"])
+        self.assertNotIn("paths-ignore", data["on"]["push"])
+        self.assertEqual(["r[0-9][0-9][0-9][0-9]", "r[0-9][0-9][0-9][0-9].*"], data["on"]["push"]["tags"])
         steps = {step["name"]: step for step in job["steps"]}
+        self.assertEqual("python tools/signed_release.py check-pr", steps["Release PR history"]["run"])
+        self.assertEqual("github.event_name == 'pull_request'", steps["Release PR history"]["if"])
         self.assertIn(":app:assembleDevelop", steps["Develop build and fatal lint"]["run"])
         self.assertIn(":app:lintVitalDevelop", steps["Develop build and fatal lint"]["run"])
         self.assertIn("mapping/develop/usage.txt", steps["Upload CI artifacts"]["with"]["path"])

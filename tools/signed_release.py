@@ -23,10 +23,12 @@ from pathlib import Path
 from urllib.parse import quote
 
 try:
-    from .check_release_metadata import VERSION, next_release, source_version, version_order
+    from .check_release_metadata import MONTHLY, VERSION, monthly_release, next_release, source_version, version_order
+    from . import release_history
     from .verify_apk_provenance import verify_apk_provenance
 except ImportError:
-    from check_release_metadata import VERSION, next_release, source_version, version_order
+    from check_release_metadata import MONTHLY, VERSION, monthly_release, next_release, source_version, version_order
+    import release_history
     from verify_apk_provenance import verify_apk_provenance
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -135,10 +137,10 @@ def current_main(sha: str) -> None:
             "main moved; run complete CI and confirm its new exact SHA")
 
 
-def check_environment(record: dict, branches: dict) -> None:
-    require(not any(rule.get("type") == "required_reviewers" and rule.get("reviewers")
-                    for rule in record.get("protection_rules", [])),
-            "Remove required reviewers from the A13 release Environment for automatic publication")
+def check_environment(record: dict, branches: dict, *, history: bool = False) -> None:
+    reviewed = any(rule.get("type") == "required_reviewers" and rule.get("reviewers")
+                   for rule in record.get("protection_rules", []))
+    require(reviewed == history, "Only release-history requires reviewers")
     require(record.get("can_admins_bypass") is False, "Environment must disable admin bypass")
     require(record.get("deployment_branch_policy") == {"protected_branches": False, "custom_branch_policies": True},
             "Environment requires an explicit main-only branch policy")
@@ -150,7 +152,8 @@ def check_environment(record: dict, branches: dict) -> None:
 
 def environment_policy(name: str) -> None:
     check_environment(api(f"repos/{REPO}/environments/{name}"),
-                      api(f"repos/{REPO}/environments/{name}/deployment-branch-policies?per_page=100"))
+                      api(f"repos/{REPO}/environments/{name}/deployment-branch-policies?per_page=100"),
+                      history=name == "release-history")
 
 
 def check_run(record: dict, workflow: dict, sha: str, events: set[str]) -> None:
@@ -196,13 +199,32 @@ def main_ci(sha: str) -> dict:
     raise ValueError(f"No fully successful {filename} on the exact main SHA")
 
 
-def check_version_advance(name: str, code: int) -> None:
+def check_version_advance(name: str, code: int) -> str:
     latest = api(f"repos/{REPO}/releases/latest")
-    previous, previous_code = source_version(source_file("app/build.gradle.kts", latest["target_commitish"]))
+    sha = latest["target_commitish"]
+    require(SHA.fullmatch(sha) is not None, "Latest source must use an exact SHA")
+    previous, previous_code = source_version(source_file("app/build.gradle.kts", sha))
     require(latest["tag_name"] == previous, "Latest stable tag differs from its source")
     require(code > previous_code, "versionCode must increase from the latest release")
-    expected = next_release(previous, datetime.now(timezone.utc).date())
-    require(name == expected, f"Expected {expected} for the current UTC release month")
+    expected = monthly_release(previous) if MONTHLY.fullmatch(name) else next_release(previous, datetime.now(timezone.utc).date())
+    require(name == expected, f"Expected {expected} after {previous}")
+    return sha
+
+
+def check_pr(pr: dict) -> None:
+    if pr["draft"]:
+        return
+    previous, code, source = release_history.check_pr(pr["base"]["sha"], pr["title"])
+    latest = api(f"repos/{REPO}/releases/latest")
+    require(latest["tag_name"] == previous and latest["target_commitish"] == source,
+            "Wait for the base commit to be published before merging another release")
+    if MONTHLY.fullmatch(previous):
+        for repo, tag in ((REPO, previous), (DOWNLOAD, f"{code}-{previous}")):
+            records = api(f"repos/{repo}/releases?per_page=2")
+            require(len(records) == 1 and records[0]["tag_name"] == tag and records[0]["target_commitish"] == source
+                    and not records[0]["draft"] and not records[0]["prerelease"],
+                    "Complete monthly publication and retention in both repositories first")
+            check_tag(repo, tag, source, dict(os.environ), must_exist=True)
 
 
 def preflight() -> str | None:
@@ -225,6 +247,7 @@ def preflight() -> str | None:
         require(existing.get("prerelease") is False and SHA.fullmatch(published_sha) is not None,
                 "Existing release is not a stable release with a full source SHA")
         check_tag(REPO, name, published_sha, dict(os.environ), must_exist=True)
+        require(release_history.published(sha, name) == published_sha, "An existing version cannot cover another main commit")
         output(ready="false")
         summary(f"Already released: {name} ({code}), source `{published_sha}`. Use the original candidate to recover Xposed publication if needed.")
         return None
@@ -233,7 +256,10 @@ def preflight() -> str | None:
         output(ready="false")
         summary(f"A signed candidate already exists for `{sha}`. Use original build {run_id} to recover publication.")
         return None
-    check_version_advance(name, code)
+    if not release_history.check_transition(sha, name, check_version_advance(name, code)):
+        output(ready="false")
+        summary(f"Prepared {name} at `{sha}`. Awaiting manual A13 Monthly Release. No signing.")
+        return None
     current_main(sha)
     output(source_sha=sha, ready="true")
     summary(f"Signing request: {name} ({code}), exact main `{sha}`. Native Fast/Full CI, certificate and main-only Environment policy will be enforced.")
@@ -528,6 +554,8 @@ def authorize(metadata: dict, destination: str, authorization: str) -> None:
     require(destination in {"actions-only", "source", "both"}, "Unknown release destination")
     if destination == "actions-only":
         return
+    require(destination == "both" or not MONTHLY.fullmatch(metadata["version_name"]),
+            "Monthly release requires both repositories")
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
         event_path = os.environ.get("GITHUB_EVENT_PATH")
         require(os.environ.get("GITHUB_WORKFLOW") == "A13 Stable Release" and bool(event_path),
@@ -564,25 +592,30 @@ def check_tag(repository: str, tag: str, sha: str, env: dict, *, must_exist: boo
     return True
 
 
-def find_release(repository: str, tag: str, metadata: dict, env: dict):
-    found = None
+def releases(repository: str, env: dict):
     for page in range(1, 101):
         records = api(f"repos/{repository}/releases?per_page=100&page={page}", env=env)
-        for record in records:
-            if record["tag_name"] == tag:
-                require(found is None, "Duplicate release for tag")
-                found = record
-            elif not record["draft"]:
-                existing = record["tag_name"]
-                if repository == DOWNLOAD:
-                    match = re.fullmatch(r"([0-9]+)-.+", existing)
-                    require(match is None or int(match[1]) < metadata["version_code"], "Xposed has a newer/equal versionCode")
-                elif VERSION.fullmatch(existing):
-                    require(version_order(existing) < version_order(metadata["version_name"]),
-                            "Source has a newer/equal version")
+        yield from records
         if len(records) < 100:
-            return found
+            return
     raise ValueError("Release history exceeds bounded scan")
+
+
+def find_release(repository: str, tag: str, metadata: dict, env: dict):
+    found = None
+    for record in releases(repository, env):
+        if record["tag_name"] == tag:
+            require(found is None, "Duplicate release for tag")
+            found = record
+        elif not record["draft"]:
+            existing = record["tag_name"]
+            if repository == DOWNLOAD:
+                match = re.fullmatch(r"([0-9]+)-.+", existing)
+                require(match is None or int(match[1]) < metadata["version_code"], "Xposed has a newer/equal versionCode")
+            elif VERSION.fullmatch(existing):
+                require(version_order(existing) < version_order(metadata["version_name"]),
+                        "Source has a newer/equal version")
+    return found
 
 
 def check_release(record: dict, repository: str, tag: str, metadata: dict, folder: Path, env: dict, *, partial: bool = False) -> None:
@@ -629,7 +662,7 @@ def publish_one(repository: str, tag: str, metadata: dict, folder: Path, env: di
     ready = api(f"repos/{repository}/releases/{record['id']}", env=env)
     require(ready.get("draft") is True, "Draft state changed during upload")
     check_release(ready, repository, tag, metadata, folder, env)
-    if repository == REPO:
+    if repository == REPO or MONTHLY.fullmatch(metadata["version_name"]):
         current_main(sha)
     check_tag(repository, tag, sha, env, must_exist=True)
     api(f"repos/{repository}/releases/{record['id']}", env=env, method="PATCH", body={"draft": False, "prerelease": False, "make_latest": "true"})
@@ -639,6 +672,69 @@ def publish_one(repository: str, tag: str, metadata: dict, folder: Path, env: di
     check_tag(repository, tag, sha, env, must_exist=True)
     require(api(f"repos/{repository}/releases/latest", env=env)["id"] == record["id"], "Stable release is not Latest")
     summary(f"Published and downloaded assets verified: {published['html_url']}; APK SHA-256 `{metadata['apk_sha256']}`")
+
+
+def release_state(record: dict) -> dict:
+    # Download counters and reactions may change while we verify the actual bytes.
+    state = {key: record.get(key) for key in ("id", "tag_name", "target_commitish", "name", "body", "draft",
+                                             "prerelease", "immutable", "published_at", "updated_at")}
+    state["assets"] = sorted((asset["id"], asset["name"], asset["size"], asset.get("digest"))
+                             for asset in record.get("assets", []))
+    return state
+
+
+def historical_releases(repository: str, tag: str, metadata: dict, env: dict) -> dict[int, dict]:
+    history = {}
+    for record in releases(repository, env):
+        old = record["tag_name"]
+        if old == tag:
+            continue
+        require(not record["draft"] and not record.get("immutable") and record.get("published_at"),
+                f"Resolve draft, immutable or unpublished release {old} before finalization")
+        if repository == DOWNLOAD:
+            code, _, old = old.partition("-")
+            require(code.isdecimal() and int(code) < metadata["version_code"], "Unexpected Xposed release code")
+        require(VERSION.fullmatch(old) and version_order(old) < version_order(metadata["version_name"]),
+                "Unknown or concurrent release. Stopping retention.")
+        require(record["id"] not in history, "Release listing changed during pagination")
+        history[record["id"]] = release_state(record)
+    return history
+
+
+def retain_month(repositories: list, metadata: dict, folder: Path, history: dict) -> None:
+    sha = metadata["source_sha"]
+    require(MONTHLY.fullmatch(metadata["version_name"]) and
+            [repo for repo, _, _ in repositories] == [REPO, DOWNLOAD], "Retention needs a verified pair")
+    keep = {}
+
+    def check_pair() -> None:
+        current_main(sha)
+        for repo, tag, env in repositories:
+            check_tag(repo, tag, sha, env, must_exist=True)
+            latest = api(f"repos/{repo}/releases/latest", env=env)
+            require(release_state(latest) == keep[repo], "Latest release changed during retention")
+
+    # A public release in one repository alone never authorizes deletion.
+    for repo, tag, env in repositories:
+        current = api(f"repos/{repo}/releases/latest", env=env)
+        require(current["draft"] is False and current.get("published_at"), "Monthly release is not public")
+        check_release(current, repo, tag, metadata, folder, env)
+        keep[repo] = release_state(current)
+        require(historical_releases(repo, tag, metadata, env) == history[repo], "Release inventory changed")
+        for old in history[repo].values():
+            require(old["id"] < current["id"] and old["published_at"] <= current["published_at"],
+                    "Refusing to remove a newer release")
+    for repo, tag, env in repositories:
+        for identifier, old in history[repo].items():
+            check_pair()
+            endpoint = f"repos/{repo}/releases/{identifier}"
+            require(release_state(api(endpoint, env=env)) == old, "Old release changed during retention")
+            command("gh", "api", endpoint, "--method", "DELETE", "--silent", env=env)
+            summary(f"Removed prior Release {repo} #{identifier} ({old['tag_name']}). Tag retained.")
+    check_pair()
+    for repo, _, env in repositories:
+        require([record["id"] for record in releases(repo, env)] == [keep[repo]["id"]],
+                "Release retention incomplete. Retry the original signed candidate.")
 
 
 def publish(metadata: dict, folder: Path, destination: str) -> None:
@@ -653,8 +749,15 @@ def publish(metadata: dict, folder: Path, destination: str) -> None:
         cross_env = dict(os.environ, GH_TOKEN=token)
         require(api(f"repos/{DOWNLOAD}", env=cross_env).get("permissions", {}).get("push") is True, "Xposed Contents/Workflows write permission is required")
         repositories.append((DOWNLOAD, f"{metadata['version_code']}-{metadata['version_name']}", cross_env))
+    monthly = MONTHLY.fullmatch(metadata["version_name"])
+    if monthly:
+        current_main(metadata["source_sha"])
+        release_history.finalized(metadata["source_sha"], metadata["version_name"])
     existing = {}
+    history = {}
     for repository, tag, env in repositories:
+        if monthly:
+            history[repository] = historical_releases(repository, tag, metadata, env)
         check_tag(repository, tag, metadata["source_sha"], env)
         record = find_release(repository, tag, metadata, env)
         if record is not None:
@@ -663,26 +766,34 @@ def publish(metadata: dict, folder: Path, destination: str) -> None:
     source = existing[REPO]
     if source is None or source["draft"]:
         current_main(metadata["source_sha"])
-        check_version_advance(metadata["version_name"], metadata["version_code"])
+        latest = check_version_advance(metadata["version_name"], metadata["version_code"])
+        require(release_history.check_transition(metadata["source_sha"], metadata["version_name"], latest),
+                "Cannot publish a preparation commit")
     # Old main is accepted only for recovery after its unchanged source Release
     # has been fully verified. Exact successful CI is always required.
     main_ci(metadata["source_sha"])
     for repository, tag, env in repositories:
         try:
+            if monthly:
+                current_main(metadata["source_sha"])
             publish_one(repository, tag, metadata, folder, env, existing[repository])
         except Exception:
             if repository == DOWNLOAD:
                 summary(f"PARTIAL SUCCESS: source Release retained. Xposed sync failed; retry promotion of original build {metadata['run_id']}. Do not rebuild, re-sign, move tags, or delete the source Release.")
             raise
+    if monthly:
+        retain_month(repositories, metadata, folder, history)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["preflight", "build", "cleanup", "candidate", "attest", "fetch", "publish"])
+    parser.add_argument("command", choices=["check-pr", "preflight", "build", "cleanup", "candidate", "attest", "fetch", "publish"])
     parser.add_argument("--directory", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "preflight":
+        if args.command == "check-pr":
+            check_pr(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["pull_request"])
+        elif args.command == "preflight":
             preflight()
         elif args.command == "build":
             build()

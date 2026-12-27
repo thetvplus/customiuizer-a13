@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from tools.check_release_metadata import next_release, source_version, validate_metadata, version_order
+from tools.check_release_metadata import monthly_release, next_release, source_version, validate_metadata, version_order
 
 
 class ReleaseMetadataTest(unittest.TestCase):
@@ -34,10 +34,19 @@ class ReleaseMetadataTest(unittest.TestCase):
         self.assertEqual("r2701.1", next_release("r2612.1", date(2027, 1, 1)))
         self.assertEqual("r2701.2", next_release("r2701.1", date(2027, 1, 2)))
         self.assertEqual("r2701.10", next_release("r2701.9", date(2027, 1, 31)))
-        versions = ["r13.14.3", "r2612.9", "r2612.10", "r2701.1"]
+        versions = ["r13.14.3", "r2612.9", "r2612.10", "r2612", "r2701.1"]
         self.assertEqual(versions, sorted(reversed(versions), key=version_order))
         with self.assertRaises(ValueError):
             next_release("r2701.1", date(2026, 12, 31))
+
+    def test_monthly_follows_all_daily_versions_and_closes_the_series(self):
+        self.assertEqual("r2612", monthly_release("r2612.128"))
+        self.assertEqual("r2701.1", next_release("r2612", date(2027, 1, 1)))
+        with self.assertRaises(ValueError):
+            next_release("r2612", date(2026, 12, 31))
+        for name in ("r2612", "r2600", "r2613", "r13.14.3"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                monthly_release(name)
 
     def test_calendar_headings_and_invalid_months(self):
         gradle = self.gradle.replace("r13.14.1", "r2612.1")

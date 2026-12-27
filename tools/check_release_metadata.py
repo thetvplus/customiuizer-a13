@@ -4,14 +4,14 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
 
-CALVER = re.compile(r"r([0-9]{2}(?:0[1-9]|1[0-2]))\.([1-9][0-9]*)")
+MONTHLY = re.compile(r"r([0-9]{2}(?:0[1-9]|1[0-2]))")
+CALVER = re.compile(rf"{MONTHLY.pattern}(?:\.([1-9][0-9]*))?")
 VERSION = re.compile(rf"(?:{CALVER.pattern}|r13\.[0-9]+\.[0-9]+)")
 
 
@@ -26,7 +26,17 @@ def source_version(text: str) -> tuple[str, int]:
 def version_order(name: str) -> tuple[int, ...]:
     if not VERSION.fullmatch(name):
         raise ValueError(f"Invalid release name {name}")
-    return (int(bool(CALVER.fullmatch(name))), *map(int, name[1:].split(".")))
+    stable = CALVER.fullmatch(name)
+    if stable:
+        return 1, int(stable[1]), int(stable[2] is None), int(stable[2] or 0)
+    return (0, *map(int, name[1:].split(".")))
+
+
+def monthly_release(previous: str) -> str:
+    stable = CALVER.fullmatch(previous)
+    if not stable or not stable[2]:
+        raise ValueError("Monthly finalization requires an open daily series")
+    return f"r{stable[1]}"
 
 
 def next_release(previous: str, day: date) -> str:
@@ -36,6 +46,8 @@ def next_release(previous: str, day: date) -> str:
     stable = CALVER.fullmatch(previous)
     if stable and stable[1] > month:
         raise ValueError("Release month precedes the latest stable release")
+    if stable and stable[1] == month and not stable[2]:
+        raise ValueError("This month is already final")
     sequence = int(stable[2]) + 1 if stable and stable[1] == month else 1
     return f"r{month}.{sequence}"
 
@@ -58,7 +70,9 @@ def validate_metadata(gradle: str, changelogs: dict[str, str], tag: str | None =
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--require-tag", action="store_true")
-    p.add_argument("--next", action="store_true", help="preview the next UTC version from the checked-out release")
+    preview = p.add_mutually_exclusive_group()
+    preview.add_argument("--monthly", action="store_true", help="preview closing the latest daily series")
+    preview.add_argument("--next", action="store_true", help="preview the next UTC version from the checked-out release")
     args = p.parse_args()
 
     gradle = (REPO / "app" / "build.gradle.kts").read_text(encoding="utf-8")
@@ -66,13 +80,14 @@ def main() -> int:
     try:
         version_name, version_code = validate_metadata(gradle, changelogs,
             os.environ.get("GITHUB_REF_NAME", "") if args.require_tag else None)
+        if args.next or args.monthly:
+            upcoming = monthly_release(version_name) if args.monthly else next_release(version_name, datetime.now(timezone.utc).date())
+            print("Next from this version:", upcoming)
     except ValueError as error:
         print(error)
         return 1
 
     print(f"release metadata OK: {version_name} ({version_code})")
-    if args.next:
-        print("Next from this version:", next_release(version_name, datetime.now(timezone.utc).date()))
     return 0
 
 

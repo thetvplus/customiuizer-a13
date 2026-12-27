@@ -3,13 +3,13 @@ run-name: A13 CI / ${{ github.ref_name }}
 
 on:
   push:
-    paths-ignore:
-      - '**/*.md'
     branches:
       - main
     tags:
+      - 'r[0-9][0-9][0-9][0-9]'
       - 'r[0-9][0-9][0-9][0-9].*'
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
     branches:
       - main
   workflow_dispatch:
@@ -87,6 +87,12 @@ jobs:
           python tools/catalog_contract_probe.py --catalog app/src/main/java/tv/withaibuild/customiuizer/mods/catalog/FeatureCatalog.kt --feature-id app/src/main/java/tv/withaibuild/customiuizer/mods/catalog/FeatureId.kt --diagnostic-ids app/src/main/java/tv/withaibuild/customiuizer/mods/diagnostics/DiagnosticIds.kt --matrix docs/rom-intelligence/A13_PROCESS_MATRIX.md
           python tools/audit_hook_ownership.py --check
           python tools/check_release_metadata.py
+
+      - name: Release PR history
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/signed_release.py check-pr
 
       - name: Tag release metadata
         if: github.ref_type == 'tag'

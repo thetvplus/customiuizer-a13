@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural, fail-closed exceptions for the two protected release workflows.
+"""Structural, fail-closed exceptions for protected release workflows.
 
 A filename alone never exempts a workflow from ordinary CI signing restrictions.
 PyYAML is a pinned development/CI dependency, not an Android dependency.
@@ -12,7 +12,7 @@ SIGN_GUARD = "github.repository == 'thetvplus/customiuizer-a13' && github.ref ==
 SIGN_JOB_GUARD = SIGN_GUARD + " && needs.validate.outputs.ready == 'true'"
 PROMOTE_GUARD = "github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/a13-signed-build.yml' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha && github.event.workflow_run.event == 'workflow_run'))"
 PUBLISH_GUARD = PROMOTE_GUARD + " && needs.verify.outputs.artifact_id != '' && (github.event_name == 'workflow_run' || (inputs.destination != 'actions-only' && inputs.authorization != ''))"
-FILES = {"a13-signed-build.yml", "a13-promote-release.yml"}
+FILES = {"a13-monthly.yml", "a13-signed-build.yml", "a13-promote-release.yml"}
 TOKEN = {"GH_TOKEN": "${{ github.token }}"}
 SECRETS = {name: "${{ secrets." + name + " }}" for name in (
     "A13_KEYSTORE_BASE64", "A13_STORE_PASSWORD", "A13_KEY_ALIAS", "A13_KEY_PASSWORD")}
@@ -66,6 +66,27 @@ def protected_workflow_errors(path: Path, text: str) -> list[str]:
 
     try:
         data = parse_workflow(text)
+        check(data["concurrency"] == {"group": "a13-release-publish", "cancel-in-progress": "false"},
+              "all release operations must serialize without cancellation")
+        if path.name == "a13-monthly.yml":
+            check(set(data) == {"name", "on", "permissions", "concurrency", "jobs"}
+                  and data["name"] == "A13 Monthly Release" and data["permissions"] == {"contents": "read"},
+                  "unexpected history workflow scope")
+            trigger = data["on"]["workflow_dispatch"]
+            auth = trigger["inputs"]["authorization"]
+            check(set(data["on"]) == {"workflow_dispatch"} and set(trigger) == {"inputs"}
+                  and set(trigger["inputs"]) == {"authorization"} and set(auth) == {"description", "type", "required"}
+                  and auth["type"] == "string" and auth["required"] == "true", "history requires explicit dispatch")
+            check(data["jobs"] == {"history": {
+                "if": "github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'",
+                "runs-on": "ubuntu-24.04", "timeout-minutes": "10", "environment": "release-history",
+                "permissions": {"contents": "read", "actions": "read"},
+                "steps": [{"name": "Checkout exact main", "with": CHECKOUT,
+                           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"},
+                          {"name": "Verify and update monthly history", "run": "python tools/monthly_release.py",
+                           "env": {**TOKEN, "A13_HISTORY_TOKEN": "${{ secrets.A13_HISTORY_TOKEN }}"}}]}},
+                  "history job, authorization or credential scope changed")
+            return errors
         signing = path.name == "a13-signed-build.yml"
         check(set(data) <= {"name", "run-name", "on", "permissions", "concurrency", "jobs"}, "unexpected workflow scope")
         check(set(data["on"]) == {"workflow_dispatch", "workflow_run"}, "expected manual and automatic triggers")
@@ -83,8 +104,6 @@ def protected_workflow_errors(path: Path, text: str) -> list[str]:
                   and inputs["destination"]["default"] == "actions-only"
                   and inputs["destination"]["options"] == ["actions-only", "source", "both"], "promotion input/default policy changed")
         check(data["permissions"] == {"contents": "read"}, "default permissions must be read-only")
-        check(data["concurrency"] == {"group": "a13-signed-build" if signing else "a13-release-publish",
-                                      "cancel-in-progress": "false"}, "release operations must serialize without cancellation")
         jobs = data["jobs"]
         check(set(jobs) == ({"validate", "sign"} if signing else {"verify", "publish"}), "unexpected release jobs")
         for name, job in jobs.items():

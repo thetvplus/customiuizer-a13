@@ -1,0 +1,38 @@
+name: A13 Monthly Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Type finalize rYYMM from <full main SHA> or rollback rYYMM from <full main SHA>'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a13-release-publish
+  cancel-in-progress: false
+
+jobs:
+  history:
+    if: github.repository == 'thetvplus/customiuizer-a13' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-history
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout exact main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify and update monthly history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          A13_HISTORY_TOKEN: ${{ secrets.A13_HISTORY_TOKEN }}
+        run: python tools/monthly_release.py

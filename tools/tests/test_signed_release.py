@@ -129,6 +129,19 @@ class SourceAndCITest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Expected r2701.1"):
                 release.check_version_advance("r2612.1", 145)
 
+    def test_release_pr_waits_for_both_repositories_to_finish_monthly_retention(self):
+        pr = {"draft": False, "title": "Release r2701.1", "base": {"sha": SOURCE}}
+        stable = {"tag_name": "r2612", "target_commitish": SOURCE, "draft": False, "prerelease": False}
+        download = stable | {"tag_name": "147-r2612"}
+        with patch.object(release.release_history, "check_pr", return_value=("r2612", 147, SOURCE)), \
+                patch.object(release, "check_tag") as tag:
+            with patch.object(release, "api", side_effect=[stable, [stable], [download, {}]]), \
+                    self.assertRaisesRegex(ValueError, "retention"):
+                release.check_pr(pr)
+            with patch.object(release, "api", side_effect=[stable, [stable], [download]]):
+                release.check_pr(pr)
+            tag.assert_called_with(release.DOWNLOAD, "147-r2612", SOURCE, dict(os.environ), must_exist=True)
+
     def test_missing_and_failed_ci_cannot_pass(self):
         workflow = {"id": 9, "path": ".github/workflows/a13-ci.yml", "state": "active"}
         with patch.object(release, "api", side_effect=[workflow, {"workflow_runs": []}]), self.assertRaisesRegex(ValueError, "No fully successful"):
@@ -139,7 +152,7 @@ class SourceAndCITest(unittest.TestCase):
             event = Path(td) / "event.json"
             event.write_text(json.dumps({"inputs": {"source_sha": SOURCE}}))
             for existing, previous in ((None, None), (None, 123), ({"id": 10}, None)):
-                with self.subTest(existing=existing, previous=previous), environment({"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": str(event)}), patch.object(release, "native_source", return_value=SOURCE), patch.object(release, "current_main"), patch.object(release, "environment_policy"), patch.object(release, "main_ci"), patch.object(release, "find_release", return_value=existing), patch.object(release, "optional_api", return_value=None), patch.object(release, "previous_candidate", return_value=previous), patch.object(release, "check_version_advance") as advance, patch.object(release, "summary"), patch.object(release, "output") as output:
+                with self.subTest(existing=existing, previous=previous), environment({"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_EVENT_PATH": str(event)}), patch.object(release, "native_source", return_value=SOURCE), patch.object(release, "current_main"), patch.object(release, "environment_policy"), patch.object(release, "main_ci"), patch.object(release, "find_release", return_value=existing), patch.object(release, "optional_api", return_value=None), patch.object(release, "previous_candidate", return_value=previous), patch.object(release, "check_version_advance") as advance, patch.object(release.release_history, "check_transition", return_value=True), patch.object(release, "summary"), patch.object(release, "output") as output:
                     if existing is None:
                         self.assertEqual(None if previous else SOURCE, release.preflight())
                         if previous:
@@ -159,6 +172,10 @@ class EnvironmentAndSigningTest(unittest.TestCase):
                   "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
         rules = {"total_count": 1, "branch_policies": [{"name": "main", "type": "branch"}]}
         release.check_environment(record, rules)
+        with self.assertRaises(ValueError):
+            release.check_environment(record, rules, history=True)
+        release.check_environment(record | {"protection_rules": [{"type": "required_reviewers", "reviewers": [{"id": 1}]}]},
+                                  rules, history=True)
         for bad in (record | {"can_admins_bypass": True},
                     record | {"protection_rules": [{"type": "required_reviewers", "reviewers": [{"id": 1}]}]},
                     record | {"deployment_branch_policy": None}):
@@ -510,6 +527,64 @@ class PublishingTest(unittest.TestCase):
         for records in ([self.record, self.record], [self.record | {"tag_name": "r13.15.0"}]):
             with patch.object(release, "api", return_value=records), self.assertRaises(ValueError):
                 release.find_release(release.REPO, "r13.14.1", self.meta, {})
+
+    def test_monthly_retention_verifies_both_latest_assets_before_deleting_only_prior_ids(self):
+        meta = self.meta | {"version_name": "r2701", "version_code": 150}
+        with self.assertRaisesRegex(ValueError, "both"):
+            release.authorize(meta, "source", "publish r2701 from 123")
+        targets = [(release.REPO, "r2701", {}), (release.DOWNLOAD, "150-r2701", {})]
+        data = {}
+        for repo, tag, _ in targets:
+            latest = self.record | {"tag_name": tag, "name": "r2701", "published_at": "2027-01-31"}
+            prior = {"id": 9, "tag_name": "r2612" if repo == release.REPO else "148-r2612",
+                     "draft": False, "published_at": "2026-12-31"}
+            data[repo] = [latest, prior]
+
+        def api(endpoint, **kwargs):
+            repo, path = endpoint.removeprefix("repos/").split("/releases")
+            if path == "/latest":
+                return data[repo][0]
+            if path == "/9":
+                return data[repo][1]
+            self.assertTrue(path.startswith("?per_page="))
+            return data[repo].copy()
+
+        deleted = []
+
+        def command(*args, **kwargs):
+            if "DELETE" not in args:
+                return self.asset_download(*args)
+            repo = args[2].removeprefix("repos/").removesuffix("/releases/9")
+            self.assertIn(repo, data)
+            deleted.append(data[repo].pop()["tag_name"])
+
+        with patch.object(release, "api", side_effect=api), patch.object(release, "command", side_effect=command), \
+                patch.object(release, "current_main"), patch.object(release, "check_tag"), patch.object(release, "summary"):
+            old = {repo: release.historical_releases(repo, tag, meta, env) for repo, tag, env in targets}
+            download = data[release.DOWNLOAD]
+            original = download[0]
+            for changed in ({"draft": True}, {"body": "changed"}, {"assets": []}, {"target_commitish": "b" * 40}):
+                download[0] = original | changed
+                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                    release.retain_month(targets, meta, self.folder, old)
+                self.assertFalse(deleted)
+            download[0] = original
+            download[1]["updated_at"] = "modified"
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                release.retain_month(targets, meta, self.folder, old)
+            self.assertFalse(deleted)
+            download[1].pop("updated_at")
+            release.retain_month(targets, meta, self.folder, old)
+            self.assertEqual(["r2612", "148-r2612"], deleted)
+            release.retain_month(targets, meta, self.folder, {repo: {} for repo in data})
+            self.assertEqual(2, len(deleted))
+
+    def test_retention_refuses_drafts_unknown_or_newer_releases(self):
+        meta = self.meta | {"version_name": "r2701", "version_code": 150}
+        for change in ({"tag_name": "r2702.1"}, {"tag_name": "custom"}, {"immutable": True}, {"draft": True}):
+            record = self.record | {"published_at": "2026-01-01"} | change
+            with self.subTest(change=change), patch.object(release, "api", return_value=[record]), self.assertRaises(ValueError):
+                release.historical_releases(release.REPO, "r2701", meta, {})
 
     def test_missing_cross_token_blocks_before_source_mutation(self):
         with environment({"RELEASE_AUTHORIZATION": "publish r13.14.1 from 123"}, clear=True), patch.object(release, "check_receipt"), patch.object(release, "environment_policy"), patch.object(release, "publish_one") as publish, self.assertRaisesRegex(ValueError, "A13_XPOSED_RELEASE_TOKEN"):

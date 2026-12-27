@@ -2,16 +2,13 @@
 
 ## 范围与基线
 
-最新 `main` 非纯 Markdown 推送通过 A13 CI 后进入自动签名预检。预检核对同一 SHA 的必需检查步骤、无签名 develop 包与 R8 映射上传和发行状态。已有正式版或候选时复用原件，新候选的 versionCode 必须高于最近正式版。发布前再次检查递增关系，签名产物经证明验证后同步源码与 Xposed 两仓。
-每个正式版通过一次 Squash PR 合入 main，合并前复审核心变更和 Actions 记录。
-人工 `workflow_dispatch` 保留为恢复入口，要求精确 SHA/原始 Run ID。两个 Environment 继续隔离签名与跨仓发布 Secrets，但不配置 required reviewers；仅允许 `main`。
-候选验证检查工作流、来源、证书、Artifact 与原始 attempt。
+日常发行按版本保留主干提交和两仓 Release。月度定版由获当次授权的维护者显式触发，收敛范围止于当月首个日常版的父提交。每次签名和发布都核对最终 `main`、完整 CI、版本递增和原始产物。月度历史操作、签名、发布共用 `a13-release-publish` 并发组，不取消运行中的操作。
 用户安装与签名迁移见 [兼容说明](../COMPATIBILITY.md#签名与升级)。
 
-当前正式版通过 [源码 Releases](https://github.com/thetvplus/customiuizer-a13/releases/latest) 与 [Xposed Releases](https://github.com/Xposed-Modules-Repo/tv.withaibuild.customiuizer.r13/releases/latest) 发布。发布页与 `build-metadata.json` 记录实际构建来源；`main` 的后续文档或 CI 提交不改变现有 APK 的源码身份。
+当前正式版通过 [源码 Releases](https://github.com/thetvplus/customiuizer-a13/releases/latest) 与 [Xposed Releases](https://github.com/Xposed-Modules-Repo/tv.withaibuild.customiuizer.r13/releases/latest) 发布。发布页与 `build-metadata.json` 记录实际构建来源。定版保留早期标签指向的源码，已有 APK 的来源身份保持不变。
 
 r13.14.1 的封版与单次授权属于 [历史交接](https://github.com/thetvplus/customiuizer-a13/blob/78fe48b3ea1f7fa8637215a26025ff464ad25708/docs/A13_RC.md)。
-现行发行规则以两个受保护工作流、`tools/release-policy.json` 和实际回执为准。
+现行发行规则以三个受保护工作流、`tools/release-policy.json` 和实际回执为准。
 
 2026-10-24 已分别下载两仓的正式 r13.13.0 APK：文件均为 2,726,322 字节，SHA-256 均为
 `b064712965098b9013a27dc448478afdf208c150aea00654960834b87a5dc47c`；Android apksigner
@@ -24,20 +21,35 @@ r13.14.1 的封版与单次授权属于 [历史交接](https://github.com/thetvp
 
 ## 版本号
 
-新正式版使用 `rYYMM.N`。以源码仓库首次公开发布时的 UTC 年月为准，当月从 1 开始，同月依次加一，跨月重置。例如 `r2612.1`、`r2701.1`、`r2701.2`。Android 的 `versionCode` 独立递增，不随月份重置。两个项目即使版本名相同，也各自保留应用 ID、签名、版本序列和发布仓库。
+| 场景 | 版本与提交 | 处理范围 |
+| --- | --- | --- |
+| 日常发行 | `rYYMM.N`，如 `r2612.1`、`r2612.2` | 按源码首次公开的 UTC 月份从 1 递增。一版一次 Squash PR，主干增加一条提交，两仓追加 Release。 |
+| 月度定版 | `rYYMM`，如 `r2612` | 只关闭最新日常版本所属月。当月所有日常提交和定版准备提交由一条 `Release r2612` 替换。 |
+| 下月 | `r2701.1`、`r2701.2` → `r2701` | 以原 `r2612` 为父提交，保留其 SHA 和全部祖先。 |
 
-从上一正式版运行 `python tools/check_release_metadata.py --next` 预览。发行授权后同步 Gradle 与双语更新日志，再运行 `python tools/check_release_metadata.py`。签名前和首次公开前都按源码仓库最新正式版核验。跨月尚未公开的候选需按新月份重新准备。已公开源码版补发 Xposed 时只使用原始候选。旧 `r13.x.y` 仍可核验与恢复。
+`versionCode` 每次发行都严格增加，定版也要增加。已定版的月份不得再发日常版。没有定时任务，跨月不会自动定版。新月份日常版发布前可以关闭上一开放月，发布后不追溯改写更早的日常系列。旧 `r13.x.y` 仍可核验。
+
+运行 `python tools/check_release_metadata.py --next` 预览日常版，`--monthly` 预览可关闭的月份。开发阶段用草稿 PR 收集变更。获得发行授权后同步 Gradle 和双语 CHANGELOG，运行 `python tools/check_release_metadata.py`。日常版仅在两份日志顶部各增加同版本的一节。将 PR 标题改为 `Release <versionName>` 再转为待审，合入时保留该标题。上版尚未发布或上次定版双仓清理未完成时，下一发行 PR 无法通过检查。跨月尚未公开的日常候选须重新核对月份。
+
+## 月度定版
+
+1. 确认上一日常版在两仓均发布成功，复审本月 PR、实际差异和 Actions。定版准备分支同时纳入最后修正，在「未发布」和「Unreleased」记录新增内容。运行 `python tools/monthly_notes.py rYYMM` 预览，明确授权后加 `--write` 更新版本与双语草稿。工具按新到旧合并同名分类和重复条目，保留此前月份的原文。逐项核对已撤回、被替代和仍有效的变化，归并相近分类，精简中英文并校准两边事实、适用条件和升级提示。Release Notes 取自最终两节并附精确源码和构建链接。
+2. 定版 PR 走同样的 `fast` 和 Squash 审查。准备提交仍直接接在最后一个日常版后面，CI 通过也只会提示等待，禁止在此 SHA 上签名。暂停其他合入，核对部署前提和准确的准备 SHA。
+3. 从原仓库 `main` 手动运行 [A13 Monthly Release](../.github/workflows/a13-monthly.yml)，填写 `finalize rYYMM from <准备提交的 40 位 SHA>`，经独立环境审批。核对上版两仓 Latest、Tag、当月连续序号、单父提交、版本号、双语历史和边界。陌生提交、合并、缺号、重复月份、错误 Tag、浅克隆均停止。
+4. [历史校验](../tools/release_history.py)复用准备提交的完整树、作者及提交时间，只连接当月之前的原提交。首月唯一例外是既有根 `3e457309af0233c009fdeb23b288d710f912f595` 与旧 `r2612.2` 标签源码 `f26f97f57c08fb6e6296aed98b8abd0ee2ac8651`。首月从双语日志汇总 `r2612.1` 起的记录，允许本次月度提交无父节点。绝不移动旧标签。
+5. 工作流用精确旧 SHA 租约，原子建立 `recovery/rYYMM/<最终 SHA>` 指向准备提交并更新 `main`。任何引用冲突都停止。读回两端后等待最终 SHA 重新通过完整 CI。签名与发布重新从恢复分支推导同一提交，核验文件树和父节点。仅签发最终 SHA，月度发布限定 `both`。
+6. 双仓公开后重读两边 Latest、Tag、源码、双语说明、APK 和元数据并重新下载核对字节。逐页检查此前的 Release 清单，按原 ID 删除两仓全部较早 Release，最终各保留本次定版。逐项核对主干、两仓 Latest 和旧记录。未知版本、草稿、不可变记录或并发变化均停止。保留所有 Git 标签、恢复分支、历月提交、构建证据和两仓各自的默认分支职责。
 
 ## Environment 与权限
 
-两个 Environment 均要求：**无 required reviewers**、禁止管理员绕过、仅允许类型为 branch 的精确 `main`，
-不允许 tag 或通配分支。脚本在签名前及发布前读回规则，配置不符合上述约束时失败。
+三个 Environment 均禁止管理员绕过，仅允许类型为 branch 的精确 `main`，不允许 tag 或通配分支。签名和发布环境不配置 required reviewers，历史操作环境必须配置审批人。脚本在操作前读回规则。
 Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
 
 | Environment | Secrets | 使用范围 |
 | --- | --- | --- |
 | `release-signing` | `A13_KEYSTORE_BASE64`、`A13_STORE_PASSWORD`、`A13_KEY_ALIAS`、`A13_KEY_PASSWORD` | Signed Build 的单个 build 步骤 |
-| `release-publishing` | `A13_XPOSED_RELEASE_TOKEN` | Promote Release 的单个 publish 步骤 |
+| `release-publishing` | `A13_XPOSED_RELEASE_TOKEN` | Stable Release 的单个 publish 步骤 |
+| `release-history` | `A13_HISTORY_TOKEN` | Monthly Release 的单个 history 步骤 |
 
 跨仓 token 需要 Xposed A13 仓库 Contents write；向其推送包含工作流的源码提交时还需要 Workflows write，
 以及组织要求的授权。源码仓库使用该 job 的 GitHub token；跨仓 token 不进入签名 job。
@@ -46,7 +58,7 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
 ## 操作顺序
 
 1. PR 通过 `fast` 后，在获得当前合并授权并完成检查的前提下 Squash merge。普通 CI 始终无签名。
-2. 等待最终 main 的 A13 CI 成功。A13 CI 跳过仅改 Markdown 的 main 推送。
+2. 等待最终 main 的 A13 CI 成功。主干推送不按文件路径过滤，定版前后即使文件树相同也重新运行。
    签名脚本独立核对仓库 ID、workflow ID/path、原生 main、完整 SHA、当前 attempt、job 及必要步骤，
    不接受 PR Merge SHA、历史 SHA、Fork、取消、失败或 skipped job。
 3. 默认由 **A13 CI** 在 main 成功后通过 `workflow_run` 自动触发 **A13 Signed Build**。无密钥 validate 校验事件源、原生 main/CI、版本及环境；只有新版本才进入签名。可选从 main 手动运行 Signed Build，提供最终 main 的完整 SHA。
@@ -87,22 +99,30 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
   两个附件，最后发布为 `draft=false`、`prerelease=false`、Latest。完整 SHA256SUMS、双语说明文件及
   attestation 保留于原始 Actions Artifact；发布前仍必须验证全部五个文件和来源证明。
   双仓使用相同标题、双语正文和完全相同的 APK/元数据；恢复时也只接受这个精确附件集合。
-- 已存在的 tag 指向不同 SHA，或同名资源内容不同，立即终止；绝不 force push、覆盖资源或删除正式 Release。
+- 已存在的 tag 指向不同 SHA，或同名资源内容不同，立即终止。禁止移动标签或覆盖资源。只有双仓完成月度复验才进入历史 Release 清理。
 - 已有完整正式源码 Release 时跳过签名与晋升。只有 tag 或存在 draft 时，停止签名并使用原始候选产物恢复。
 - 相同 SHA 已有成功签名的候选产物时，重复触发跳过签名与晋升。恢复时使用原成功 Signed Build 的 Run ID，不重跑该构建。
 - 已有完全一致的正式 Release 只读验证；已有一致的 draft 仅补上传缺失文件，下载全部核验后发布。
 - 源码成功、Xposed 失败会明确报告部分成功，保留已成功的 Release。重新运行 Promote Release，
-  仍选择**原始成功 Signed Build**；不重新构建、不重新签名。源码已发布且完全一致时允许 main 前进后恢复同步。
+  仍选择**原始成功 Signed Build**；不重新构建、不重新签名。日常源码版已发布且完全一致时允许 main 前进后恢复同步。月度恢复要求 main 仍在定版 SHA。
 - 旧 Artifact 已过期、缺失，或重跑 Signed Build 导致 attempt 改变时，自动恢复失败，不能以重建冒充原始产物。
   应在原始 Artifact 到期前恢复，并保存原始公开产物。现有流程不从未知本地 APK 恢复。
 - 新发布不能回退到已有更高版本；versionCode 必须高于现行正式版本。只支持正式发行状态，
   不自动改变现有 draft/prerelease 以绕过冲突。
 
+### 月度故障处理
+
+- 原子推送报错时先读回 `main` 和恢复分支。若仍是准备 SHA，修复前置条件后重新确认。若已变成预期最终 SHA，核对恢复分支并沿该 SHA 接续。若出现其他 SHA，停止处理，禁止重试覆盖。
+- 准备和最终 CI 或签名前置失败可在同一 SHA 重跑验证。需撤回且两仓都没有本次 Tag 和 Release 时，在同一审批入口填写 `rollback rYYMM from <当前 main 的 40 位 SHA>`。准备阶段取消时先在同一次原子更新中保存准备提交。租约只允许从已核实的准备或最终 SHA 回到最后的日常版，准备树仍可从恢复分支取回。撤回后旧候选失效。
+- 任何一仓出现本版 Tag、草稿或公开记录，禁止历史回滚。使用原始 Signed Build 和 `both` 恢复。双仓复验前不删除旧 Release。删除操作跨仓无法原子回滚，若中断则保留成功项，排除故障后从原始候选重验两仓并清理剩余项，完成前不要合入下一版。旧标签可以追溯源码，不能恢复已删除的二进制附件，需留存的产物应在定版前归档。
+
 ## English operations
+
+Daily releases (`rYYMM.N`) accumulate one main commit and one Release per repository. A reviewed monthly preparation (`rYYMM`) waits for explicit A13 Monthly Release dispatch. The final commit retains the reviewed tree and the previous boundary SHA. Only this new SHA enters signing. Both public copies must pass verification before earlier Releases are removed. Git tags stay in place. Recovery before tagging uses the exact final SHA. After tagging, retry only the original signed candidate.
 
 By default, a successful native A13 CI on the latest main triggers A13 Signed Build via workflow_run; a successful signed build triggers A13 Stable Release, which promotes the original verified artifact to both source and Xposed repositories. No per-release human Environment reviewers or authorization phrase are required for this trusted chain. Manual dispatch remains for recovery and still requires explicit source SHA or original signed build ID, and manual publication authorization.
 
-Both Environment secrets remain isolated. Before enabling unattended releases, remove Required reviewers in GitHub Settings → Environments for release-signing and release-publishing, while retaining exact main-only deployment branch policies, disabled admin bypass, scoped secrets, and all provenance and certificate verification. An Environment with reviewers still configured fails release preflight rather than silently bypassing policy.
+The history credential is confined to the separately reviewed release-history Environment. Before enabling unattended releases, remove Required reviewers in GitHub Settings → Environments for release-signing and release-publishing, while retaining exact main-only deployment branch policies, disabled admin bypass, scoped secrets, and all provenance and certificate verification. Reviewers are mandatory for history operations and disabled for the two automatic environments.
 
 A13 CI produces an unsigned inspection APK. The signed artifact uses one exact source SHA, native CI proof, a fixed Android signing certificate, GitHub provenance, strict five-file allowlist, and immutable attempt/artifact checks. Both repositories receive exactly the same verified bytes. A partial Xposed failure must be recovered from the original artifact, without rebuild or re-sign.
 
@@ -110,6 +130,8 @@ A13 CI produces an unsigned inspection APK. The signed artifact uses one exact s
 ## main Ruleset
 
 [主线规则](a13-main-ruleset.json)对应 `A13 main safety`（ID `25766547`）。禁止删除和强推，保持线性历史，须经 PR 并使用 Squash。无绕过者。要求 GitHub Actions（15368）的 `fast` 成功，分支跟上最新 main，审阅意见完成处理。
+这是默认保护基线。首次启用月度工作流前，须另行授权为专用发行身份配置仅限源码仓库的 Contents 与 Workflows 写权限、允许精确主线更新的规则集例外和受审批的 `release-history`。使用可触发 push CI 的专用令牌，不使用内置 `GITHUB_TOKEN` 更新主干。保护 `recovery/**` 与发行标签，限制创建者，禁止改写和删除。未配置时保持关闭，不能临时关闭主线保护或授予普通维护者通用绕过权限。工作流不修改保护设置。
+
 规则只匹配 `refs/heads/main`。发行 tag 和签名／发布 Environment 分别由发行流程管理。Actions 历史整理须保留正式发行与恢复依赖的原始 run，见 [Git 与 Actions 维护](DEVELOPMENT.md#git-与-actions-维护)。
 
 ## 正式构建图回归

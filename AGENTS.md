@@ -19,7 +19,7 @@
 
 ## 协作和发行
 
-- 新任务先核对 Git 根目录、工作树、远端及完整基线，按[分支约定](docs/DEVELOPMENT.md#git-与-actions-维护)协作。保护未知修改和已有工作树，禁止 force push、破坏性 reset、改写公开历史和无差别 clean。完整审阅 diff 并验证后，按授权提交、推送、核对远端和跟进 PR 检查。只读或本地停止点优先。合并 `main` 须用户要求。交付注明基线、最终 SHA、提交及待验范围。
-- 仅在当前发行授权下变更正式版本、签名、打 tag 或发布，遵循 [A13_RELEASE](docs/A13_RELEASE.md)。正式版本名 `rYYMM.N` 按首次公开时的 UTC 月份编号，单调递增的 versionCode 和双语 CHANGELOG 同步。APK、签名材料、ROM、DEX、日志、trace 和 mapping 留在仓库外。公开内容只写必要结论，隐去本机路径、账号、凭据和设备标识。
+- 新任务先核对 Git 根目录、工作树、远端及完整基线，按[分支约定](docs/DEVELOPMENT.md#git-与-actions-维护)协作。保护未知修改和已有工作树，禁止破坏性 reset、无差别 clean 和常规强推。仅[月度定版](docs/A13_RELEASE.md#月度定版)或其发布前回滚经当次明确授权及审批，才允许专用工作流按精确 SHA 租约改写当月主线，永久保留此前月度提交和原始标签。完整审阅 diff 并验证后，按授权提交、推送、核对远端和跟进 PR 检查。只读或本地停止点优先。合并 `main` 须用户要求。交付注明基线、最终 SHA、提交及待验范围。
+- 仅在当前发行授权下变更正式版本、签名、打 tag 或发布，遵循 [A13_RELEASE](docs/A13_RELEASE.md)。日常版 `rYYMM.N` 按 UTC 月份逐版累计，每版只合入一条主干提交。定版 `rYYMM` 先汇总双语日志，再收敛当月，双仓验证成功后才删除旧 Release。两类版本的 versionCode 都严格递增。APK、签名材料、ROM、DEX、日志、trace 和 mapping 留在仓库外。公开内容只写必要结论，隐去本机路径、账号、凭据和设备标识。
 
 仓库清理按 [Git 与 Actions 维护](docs/DEVELOPMENT.md#git-与-actions-维护) 执行。编写或更新文档从 [文档规范](docs/DOCS_STYLE.md) 进入；实施与只读审查按 [项目 Skills](.agents/skills/README.md) 分流。
