@@ -2,36 +2,28 @@
 
 原始 ROM 留在仓库外。以下结果限对应输入与成员，证据等级见 [COMPATIBILITY](../../COMPATIBILITY.md#证据等级)。
 
-| 样本 | 真实版本 | 可用证据 |
-| --- | --- | --- |
-| viva，目录 `viva-id-A13-HyperOS1` | 印尼 HyperOS 1，`OS1.0.2.0.TGDIDXM`，API 33 | miui-services、截图及安全中心的 DEX 通过目录校验。后两个 APK 资源损坏。 |
-| fuxi，目录 `fuxi-cn-A13_MIUI14` | 国行 MIUI 14，`V14.0.31.0.TMCCNXM`，API 33 | SystemUI、Settings、services、miui-services 共 14 个 DEX 通过目录检查。其余证据见下文。 |
-| xaga，目录 `xaga-in-A13_MIUI14` | 国行 MIUI 14，`V14.0.7.0.TLOCNXM`，API 33 | 已检查的 SystemUI、Settings、framework、services、miui-services、Home、SystemUIPlugin ZIP CRC 均通过 |
-| veux，目录 `veux-id-A13_HyperOS1` | 印尼 HyperOS 1，`OS1.0.9.0.TKCIDXM`，API 33 | 从 super.img 重提的十个宿主与目录逐一相同。services、miui-services、截图和安全中心的 DEX 通过校验。后两个 APK 资源损坏。 |
+## 当前六套样本
 
-## 四机型复核
+均为 SDK 33，system、system_ext 和 product 构建号一致。每套检查十个核心宿主。SystemUI、Settings、services、miui-services 的主 DEX 与分卷全部通过。[索引工具](../../tools/dexsql/README.md#多-rom-索引) 的 `--strict` 可复查完整通过的范围。
 
-系统和 product 标识确认本次 veux 为 `V816.0.9.0.TKCIDXM`。此前的 `OS1.0.10.0` 记录仅供历史对照。重提与目录一致只能证明提取结果可复现。SystemUI 的 APK 摘要以 `bb0c60c06dbb` 开头，独立校验通过的 `classes.dex` 以 `53b2f95955db` 开头，均为 SHA-256。
+| 样本 | 构建号 | 另外通过的宿主 | 通过的 DEX / 总数 |
+| --- | --- | --- | --- |
+| fuxi 国行 MIUI 14 | `V14.0.31.0.TMCCNXM` | 无 | 14 / 29 |
+| xaga 国行 MIUI 14 | `V14.0.7.0.TLOCNXM` | 安全中心 | 17 / 29 |
+| xaga 印度 MIUI 14 | `V14.0.10.0.TLOINXM` | 安全中心 | 18 / 30 |
+| zeus 国行 MIUI 14 | `V14.0.18.0.TLBCNXM` | 安全中心 | 17 / 29 |
+| veux 印尼 HyperOS 1 | `V816.0.10.0.TKCIDXM` | 截图、安全中心 | 20 / 31 |
+| viva 印尼 HyperOS 1 | `V816.0.2.0.TGDIDXM` | 截图、安全中心 | 20 / 30 |
 
-以下每格只表示 [DexSQL 目录工具](../../tools/dexsql/README.md) 核验后实际查询的 DEX 范围。整组通过不代表资源或签名有效。
+60 个原包的 ZIP CRC 全部通过。剩余 72 个 DEX 的文件长度和 Adler-32 一致，SHA-1 头摘要不匹配。涉及 framework、miui-framework、桌面、插件、四套 MIUI 14 的截图和 fuxi 的安全中心。该现象本身无法判定解包损坏或签名有效。
 
-| 样本 | 全部主 DEX 与分卷通过 | 仅独立分卷通过 |
-| --- | --- | --- |
-| xaga | SystemUI、Settings、services、miui-services、安全中心 | 无 |
-| fuxi | SystemUI、Settings、services、miui-services | 无 |
-| veux | services、miui-services、截图、安全中心 | SystemUI 的 `classes.dex` |
-| viva | miui-services、截图、安全中心 | SystemUI 的 `classes.dex`、services 的 `classes2.dex` |
+六套 SystemUI 均声明 `SystemUIApplication.onCreate()V`、`KeyguardPINView.onFinishInflate()V` 和 `View[][]` 类型的 `mViews`。实际主题布局仍须在运行时核对。
 
-xaga、fuxi 的 SystemUI 和 viva 单独通过校验的 SystemUI 第一份 DEX 均定义了 KeyguardPINView.onFinishInflate() 和 View[][] 类型的 mViews。主题里的实际行数、按键位置仍须在运行时核对。
+## 历史取证范围
 
-四套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。四套 miui-framework 的 DEX 头摘要均不匹配，其中的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
+下文中的“四套”与未标地区的 xaga 指早期复核，xaga 为国行 `TLOCNXM`，veux 为印尼 `V816.0.9.0.TKCIDXM`。旧的分卷缺口只描述当时输入，不能套用到新解包。旧样本未覆盖 zeus、印度 xaga 或新版 veux 的运行时行为。
 
-veux 的 SystemUI `classes2.dex` / `classes3.dex`、Settings DEX、framework 部分 DEX 校验失败，
-已排除受影响条目。DexSQL 仍可能返回这些条目的定义，命中只作线索，零行结果保持未知。
-Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作完整原厂包或资源证据。
-
-xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。不能据此判断 Application.attach。xaga、fuxi、veux 的 services 均能执行电话注册表的定义与调用查询。
-机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
+四套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。miui-framework 的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
 
 ## 全局动作
 
@@ -61,7 +53,7 @@ xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通
 
 ## fuxi 国行 MIUI 14
 
-`V14.0.31.0.TMCCNXM` 的十个输入均通过 ZIP CRC。framework 的四个 DEX、miui-framework、桌面、插件、截图与安全中心的所有 DEX 均为 SHA-1 头摘要不匹配，Adler-32 通过。目录工具继续拒绝这些输入。以下四个受影响的 APK 单独核对了 [v3 签名与证书](../A13_PARITY.md#a14-功能的-a13-合同) 后按原文件查询。两个 framework 的声明保持未知。
+`V14.0.31.0.TMCCNXM` 的十个输入均通过 ZIP CRC。framework 的四个 DEX、miui-framework、桌面、插件、截图与安全中心的所有 DEX 均为 SHA-1 头摘要不匹配，Adler-32 通过。单 ROM 默认校验会拒绝这些输入。以下四个受影响的 APK 单独核对了 [v3 签名与证书](../A13_PARITY.md#a14-功能的-a13-合同) 后按原文件查询。两个 framework 的声明保持未知。
 
 | 宿主 | DexSQL 静态核对 |
 | --- | --- |

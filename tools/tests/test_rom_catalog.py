@@ -1,6 +1,9 @@
 import hashlib
 import io
+import json
+import shutil
 import sqlite3
+import struct
 import tempfile
 import unittest
 import zipfile
@@ -9,14 +12,14 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from tools import rom_catalog as catalog
+from tools import rom_catalog as catalog, rom_index
 
 
 class RomCatalogTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name) / 'fuxi'
         self.path = self.root / catalog.SCOPES["services"][0]
         self.path.parent.mkdir(parents=True)
         (self.root / "system/system/build.prop").write_text(
@@ -26,8 +29,9 @@ class RomCatalogTest(unittest.TestCase):
         (product / "build.prop").write_text("ro.miui.ui.version.name=V140\n")
 
     @staticmethod
-    def dex(payload):
-        body = hashlib.sha1(payload, usedforsecurity=False).digest() + payload
+    def dex(payload, *, stale=False):
+        payload = struct.pack("<III", 112 + len(payload), 112, 0x12345678) + bytes(68) + payload
+        body = (bytes(20) if stale else hashlib.sha1(payload, usedforsecurity=False).digest()) + payload
         return b"dex\n039\0" + zlib.adler32(body).to_bytes(4, "little") + body
 
     def test_one_session_keeps_descriptor_delimiters_and_all_queries(self):
@@ -147,6 +151,75 @@ class RomCatalogTest(unittest.TestCase):
             path.touch()
         with self.assertRaisesRegex(ValueError, "expected one"):
             catalog.locate(self.root, "security")
+
+    def test_clues_allow_only_a_stale_sha1(self):
+        stale = self.dex(b"body", stale=True)
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", stale)
+        with self.assertRaisesRegex(ValueError, "SHA-1"):
+            catalog.dex_entries(self.path)
+        clues = []
+        self.assertEqual(catalog.dex_entries(self.path, clues=clues), ["classes.dex"])
+        self.assertEqual(clues, ["classes.dex"])
+        for damaged in (stale[:-1], stale[:-1] + b"x"):
+            with zipfile.ZipFile(self.path, "w") as archive:
+                archive.writestr("classes.dex", damaged)
+            with self.assertRaises(ValueError):
+                catalog.dex_entries(self.path, clues=[])
+
+    def test_mixed_partitions_are_not_one_rom(self):
+        (self.root / "product/etc/build.prop").write_text(
+            "ro.miui.ui.version.name=V140\nro.product.build.version.incremental=another\n")
+        with self.assertRaisesRegex(ValueError, "product and system"):
+            catalog.identity(self.root)
+
+    def index(self, *args, error=None):
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            code = rom_index.main(["--root", str(self.root.parent), *args])
+        if error:
+            self.assertEqual(code, 2)
+            self.assertIn(error, err.getvalue())
+            return
+        self.assertEqual(code, 0, err.getvalue())
+        return json.loads(out.getvalue())
+
+    @patch.object(rom_index, "engine", return_value=("dexsql", "v1"))
+    @patch.object(rom_index, "run")
+    def test_shared_queries_keep_origins_strict_mode_and_empty_tables(self, run, _engine):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"body", stale=True))
+        shutil.copytree(self.root, self.root.parent / "zeus")
+
+        def reply(exe, command, *args):
+            self.assertNotIn("--trusted-input", args)
+            if command == "prepare-cache":
+                (Path(args[-1]) / "cache.dxc2").write_bytes(b"cache")
+            elif "entry_name FROM dex_files" in args[-1]:
+                return "| entry_name |\n| classes.dex |"
+            else:
+                self.assertEqual(sum(a.startswith("--sql=") for a in args if isinstance(a, str)), 2)
+                return "| dex_row |\n| dex_row |\n| V41:V42 |"
+
+        run.side_effect = reply
+        self.assertEqual(self.index("update")["built"], 1)
+        self.assertEqual(self.index("update")["hashed"], 0)
+        args = ["search", "class", "Absent", "Type", "Type", "--component", "services"]
+        first = self.index(*args)
+        self.assertEqual(first["dexsql_calls"], 1)
+        empty, hit = (q["results"][0] for q in first["queries"])
+        self.assertEqual(empty["rows"], [])
+        self.assertEqual(hit["rows"], [["A", "B"]])
+        self.assertEqual(hit["evidence"], "CLUE_ONLY")
+        self.assertEqual([s["rom"] for s in hit["sources"]], ["fuxi", "zeus"])
+        self.assertEqual(self.index(*args)["answer_hits"], 2)
+        self.assertEqual(len(self.index(*args, "--strict")["skipped"]), 2)
+        self.assertEqual(run.call_count, 3)
+        self.path.write_bytes(b"new archive")
+        self.index(*args, "--rom", "zeus", error="Host changed")
+
+    def test_incomplete_dexsql_batch_is_not_an_empty_result(self):
+        with self.assertRaisesRegex(ValueError, "Expected 2"):
+            rom_index.tables("| dex_row |", 2)
 
     def test_bundled_queries_are_complete(self):
         for name in catalog.QUERIES:

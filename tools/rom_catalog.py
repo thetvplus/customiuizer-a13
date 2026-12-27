@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,16 @@ SCOPES = {
     "screenshot": ("product/app/MIUIScreenshot/MIUIScreenshot.apk",),
     "settings": ("system_ext/priv-app/Settings/Settings.apk",),
     "home": ("product/priv-app/MiuiHomeT/MiuiHomeT.apk",),
+    "poco": ("product/priv-app/MiLauncherGlobal/MiLauncherGlobal.apk",),
+    "powerkeeper": ("system/system/app/PowerKeeper/PowerKeeper.apk",),
+    "incallui": ("product/priv-app/InCallUI/InCallUI.apk",),
+    "permissions": ("system_ext/priv-app/AuthManager/AuthManager.apk",),
+    "wallpaper": ("product/app/WallpaperT/WallpaperT.apk",),
+    "installer": ("product/priv-app/MIUIPackageInstaller/MIUIPackageInstaller.apk",),
+    "google-installer": ("system/system/priv-app/GooglePackageInstaller/GooglePackageInstaller.apk",),
+    "gallery": ("product/data-app/Gallery_M_Series/Gallery_M_Series.apk",
+                "product/priv-app/Gallery_T_CN/Gallery_T_CN.apk",
+                "product/priv-app/MIUIGalleryGlobal/MIUIGalleryGlobal.apk"),
     "security": ("product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk",
                  "product/priv-app/MIUISecurityCenterGlobal/MIUISecurityCenterGlobal.apk"),
 }
@@ -46,10 +57,13 @@ FIELD = rf"{MEMBER}:{TYPE}"
 
 def identity(root: Path) -> str:
     props = {}
-    for name in ("system/system/build.prop", "product/etc/build.prop"):
+    for name in ("system/system/build.prop", "product/etc/build.prop", "system_ext/etc/build.prop"):
+        if name.startswith("system_ext/") and not (root / name).exists():
+            continue
         for line in (root / name).read_text(encoding="utf-8").splitlines():
             key, _, value = line.partition("=")
-            if key in ("ro.build.version.sdk", "ro.build.version.incremental", "ro.miui.ui.version.name"):
+            if key in ("ro.build.version.sdk", "ro.build.version.incremental", "ro.miui.ui.version.name",
+                       "ro.product.build.version.incremental", "ro.system_ext.build.version.incremental"):
                 if key in props and props[key] != value:
                     raise ValueError(f"conflicting {key}")
                 props[key] = value
@@ -59,6 +73,9 @@ def identity(root: Path) -> str:
     build = props.get("ro.build.version.incremental")
     if not ui or not build:
         raise ValueError("unrecognized A13 build or missing version")
+    for part in ("product", "system_ext"):
+        if props.get(f"ro.{part}.build.version.incremental", build) != build:
+            raise ValueError(f"{part} and system build versions differ")
     return f"{root.name} / {ui} / SDK 33 / {build}"
 
 
@@ -72,7 +89,7 @@ def locate(root: Path, scope: str) -> Path:
 DEX_NAME = re.compile(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex")
 
 
-def dex_entries(path: Path, *, extract: Path | None = None) -> list[str]:
+def dex_entries(path: Path, *, extract: Path | None = None, clues: list[str] | None = None) -> list[str]:
     """Verify the whole host, or copy just one named DEX for an isolated query."""
     entries = []
     with zipfile.ZipFile(path) as archive:
@@ -83,10 +100,11 @@ def dex_entries(path: Path, *, extract: Path | None = None) -> list[str]:
             if name in entries:
                 raise ValueError(f"{path.name}!{name}: duplicate entry")
             with archive.open(entry) as stream, (extract.open("xb") if extract else nullcontext()) as out:
-                header = stream.read(32)
-                if len(header) != 32 or not re.fullmatch(rb"dex\n0\d\d\0", header[:8]):
+                header = stream.read(44)
+                if (entry.file_size < 112 or len(header) != 44 or not re.fullmatch(rb"dex\n0\d\d\0", header[:8])
+                        or struct.unpack_from("<III", header, 32) != (entry.file_size, 112, 0x12345678)):
                     raise ValueError(f"{path.name}!{name}: invalid DEX header")
-                signature = hashlib.sha1(usedforsecurity=False)
+                signature = hashlib.sha1(header[32:], usedforsecurity=False)
                 checksum = zlib.adler32(header[12:])
                 if out:
                     out.write(header)
@@ -96,8 +114,12 @@ def dex_entries(path: Path, *, extract: Path | None = None) -> list[str]:
                     checksum = zlib.adler32(chunk, checksum)
                     if out:
                         out.write(chunk)
-                if signature.digest() != header[12:] or checksum != int.from_bytes(header[8:12], "little"):
-                    raise ValueError(f"{path.name}!{name}: DEX signature or checksum mismatch")
+                if checksum != int.from_bytes(header[8:12], "little"):
+                    raise ValueError(f"{path.name}!{name}: DEX Adler-32 mismatch")
+                if signature.digest() != header[12:32]:
+                    if clues is None:
+                        raise ValueError(f"{path.name}!{name}: DEX SHA-1 mismatch")
+                    clues.append(name)
             entries.append(name)
     if extract:
         if not entries:
@@ -171,6 +193,7 @@ def main(argv=None) -> int:
     parser.add_argument("--callers", action="append", default=[], metavar="METHOD", help="direct invocations")
     parser.add_argument("--accesses", action="append", default=[], metavar="FIELD", help="field reads and writes")
     parser.add_argument("--dex", metavar="ENTRY", help="verify and query only one classes*.dex in one host")
+    parser.add_argument("--clues", action="store_true", help="Allow a reported DEX SHA-1 mismatch as a clue only")
     parser.add_argument("--limit", type=int, help="optional row limit per statement")
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
@@ -190,13 +213,19 @@ def main(argv=None) -> int:
             for scope in dict.fromkeys(args.scope):
                 path = locate(args.rom, scope)
                 print(f"{scope} {path.name} sha256={sha256(path)}", flush=True)
+                clues = [] if args.clues else None
                 if temp:
                     selected = Path(temp) / args.dex
-                    dex_entries(path, extract=selected)
-                    print(f"verified only {args.dex} sha256={sha256(selected)} (partial host)", flush=True)
+                    dex_entries(path, extract=selected, clues=clues)
+                    label = "SHA-1 mismatch, clue only" if clues else "verified only"
+                    print(f"{label} {args.dex} sha256={sha256(selected)} (partial host)", flush=True)
                     path = selected
                 else:
-                    print("verified", *dex_entries(path), flush=True)
+                    entries = dex_entries(path, clues=clues)
+                    if clues:
+                        print("SHA-1 mismatch, clue only:", *clues, flush=True)
+                    else:
+                        print("verified", *entries, flush=True)
                 command.extend(("--input", str(path)))
             if not queries:
                 return 0
