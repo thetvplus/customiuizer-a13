@@ -49,7 +49,7 @@ Secrets 仅检查名称和所在范围，不读取、打印或导出明文。
 | --- | --- | --- |
 | `release-signing` | `A13_KEYSTORE_BASE64`、`A13_STORE_PASSWORD`、`A13_KEY_ALIAS`、`A13_KEY_PASSWORD` | Signed Build 的单个 build 步骤 |
 | `release-publishing` | `A13_XPOSED_RELEASE_TOKEN` | Stable Release 的单个 publish 步骤 |
-| `release-history` | `A13_HISTORY_TOKEN` | Monthly Release 的单个 history 步骤 |
+| `release-history` | `A13_HISTORY_DEPLOY_KEY` | Monthly Release 的单个 history 步骤 |
 
 跨仓 token 需要 Xposed A13 仓库 Contents write；向其推送包含工作流的源码提交时还需要 Workflows write，
 以及组织要求的授权。源码仓库使用该 job 的 GitHub token；跨仓 token 不进入签名 job。
@@ -130,7 +130,7 @@ A13 CI produces an unsigned inspection APK. The signed artifact uses one exact s
 ## main Ruleset
 
 [主线规则](a13-main-ruleset.json)对应 `A13 main safety`（ID `25766547`）。禁止删除和强推，保持线性历史，须经 PR 并使用 Squash。无绕过者。要求 GitHub Actions（15368）的 `fast` 成功，分支跟上最新 main，审阅意见完成处理。
-这是默认保护基线。首次启用月度工作流前，须另行授权为专用发行身份配置仅限源码仓库的 Contents 与 Workflows 写权限、允许精确主线更新的规则集例外和受审批的 `release-history`。使用可触发 push CI 的专用令牌，不使用内置 `GITHUB_TOKEN` 更新主干。保护 `recovery/**` 与发行标签，限制创建者，禁止改写和删除。未配置时保持关闭，不能临时关闭主线保护或授予普通维护者通用绕过权限。工作流不修改保护设置。
+这是默认保护基线。月度操作单独授权，仅在审批窗口为源码仓配置一次性可写部署密钥，私钥只放在受审批的 `release-history`。GitHub 的 DeployKey 规则例外覆盖本仓全部部署密钥，启用前及审批前必须确认没有其他可写部署密钥。保存原规则并检查差异，除 DeployKey 例外外保持主干规则不变。内置 `GITHUB_TOKEN` 只读。操作后无论成败均立即撤销部署密钥、环境密钥和临时例外，核对恢复的保护规则。保护 `recovery/**` 和发行标签，禁止改写和删除。不得关闭主线保护或授予普通维护者通用绕过权限。工作流不修改保护设置。
 
 规则只匹配 `refs/heads/main`。发行 tag 和签名／发布 Environment 分别由发行流程管理。Actions 历史整理须保留正式发行与恢复依赖的原始 run，见 [Git 与 Actions 维护](DEVELOPMENT.md#git-与-actions-维护)。
 

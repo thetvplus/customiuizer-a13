@@ -32,7 +32,7 @@ class System_BatteryIndicator : SubFragment() {
         findPreference<Preference>("pref_key_system_batteryindicator_colorval4")?.setOnPreferenceClickListener(openColorSelector)
 
         findPreference<Preference>("pref_key_system_batteryindicator_test")?.setOnPreferenceClickListener {
-            activity?.sendBroadcast(Intent("tv.withaibuild.customiuizer.mods.BatteryIndicatorTest"))
+            activity?.sendBroadcast(Intent("tv.withaibuild.customiuizer.mods.BatteryIndicatorTest").setPackage("com.android.systemui"))
             true
         }
     }

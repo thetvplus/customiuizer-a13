@@ -477,7 +477,8 @@ object ModuleHelper {
 
     @JvmStatic
     fun registerOwnedReceiver(
-        context: Context, owner: Any, key: String, receiver: BroadcastReceiver, filter: IntentFilter, flags: Int
+        context: Context, owner: Any, key: String, receiver: BroadcastReceiver, filter: IntentFilter, flags: Int,
+        permission: String? = null
     ): Boolean {
         while (true) {
             val bucket = ownedReceivers.computeIfAbsent(key) { OwnedReceiverBucket() }
@@ -488,7 +489,7 @@ object ModuleHelper {
                     return false
                 }
                 val entry = ReceiverRegistration(context, key, receiver, owner)
-                if (!entry.register(filter, flags)) {
+                if (!entry.register(filter, flags, permission)) {
                     if (bucket.entries.isEmpty()) ownedReceivers.remove(key, bucket)
                     return false
                 }

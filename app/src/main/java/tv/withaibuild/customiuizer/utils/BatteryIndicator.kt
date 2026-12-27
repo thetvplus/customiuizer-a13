@@ -21,6 +21,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageView
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.GlobalActions
+import tv.withaibuild.customiuizer.mods.SystemUIScreenshotHooks
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import java.lang.ref.WeakReference
@@ -135,13 +137,16 @@ class BatteryIndicator @JvmOverloads constructor(
     private val testReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             ModuleHelper.guarded("BatteryIndicator.testReceiver") {
-                if ("miui.intent.TAKE_SCREENSHOT" == intent.action) {
-                    val finished = intent.getBooleanExtra("IsFinished", true)
-                    updateScreenShotState(!finished)
-                } else {
-                    removeCallbacks(step)
-                    startTest()
-                }
+                if (intent.action == "tv.withaibuild.customiuizer.mods.BatteryIndicatorTest") startTest()
+            }
+        }
+    }
+
+    private val screenshotReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            ModuleHelper.guarded("BatteryIndicator.screenshot") {
+                if (intent.action != SystemUIScreenshotHooks.ACTION || !isAttachedToWindow) return@guarded
+                if (intent.hasExtra("IsFinished")) updateScreenShotState(!intent.getBooleanExtra("IsFinished", true))
             }
         }
     }
@@ -172,25 +177,24 @@ class BatteryIndicator @JvmOverloads constructor(
         }
 
         updateParameters()
+        if (callbacksEnabled) return
         callbacksEnabled = true
-        registerCallbacks()
+        if (isAttachedToWindow) registerCallbacks()
     }
 
     private fun registerCallbacks() {
         ModuleHelper.observePreferenceChange("systemui.batteryIndicator", this, preferenceObserver)
-        val intentFilter = IntentFilter()
-        intentFilter.addAction("tv.withaibuild.customiuizer.mods.BatteryIndicatorTest")
-        if (MainModule.mPrefs.getBoolean("system_hidestatusbar_whenscreenshot")) {
-            intentFilter.addAction("miui.intent.TAKE_SCREENSHOT")
-        }
         ModuleHelper.registerOwnedReceiver(
-            context,
-            this,
-            "systemui.batteryIndicatorReceiver",
-            testReceiver,
-            intentFilter,
-            Context.RECEIVER_EXPORTED
+            context, this, "systemui.batteryIndicatorReceiver", testReceiver,
+            IntentFilter("tv.withaibuild.customiuizer.mods.BatteryIndicatorTest"),
+            Context.RECEIVER_EXPORTED, GlobalActions.MODULE_PERMISSION
         )
+        if (MainModule.mPrefs.getBoolean("system_hidestatusbar_whenscreenshot")) {
+            ModuleHelper.registerOwnedReceiver(
+                context, this, "systemui.batteryIndicatorScreenshot", screenshotReceiver,
+                IntentFilter(SystemUIScreenshotHooks.ACTION), Context.RECEIVER_EXPORTED, SystemUIScreenshotHooks.PERMISSION
+            )
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -204,6 +208,8 @@ class BatteryIndicator @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         ModuleHelper.removePreferenceObserver("systemui.batteryIndicator", this)
         ModuleHelper.unregisterOwnedReceiver("systemui.batteryIndicatorReceiver", this)
+        ModuleHelper.unregisterOwnedReceiver("systemui.batteryIndicatorScreenshot", this)
+        mScreenshot = false
         removeCallbacks(preferenceUpdate)
         removeCallbacks(deferredUpdate)
         removeCallbacks(finishTest)
@@ -267,9 +273,6 @@ class BatteryIndicator @JvmOverloads constructor(
     fun updateScreenShotState(screenshot: Boolean) {
         if (mScreenshot == screenshot) return
         mScreenshot = screenshot
-        if (!mScreenshot && !mLimited) {
-            visibility = mVisibility
-        }
         update()
     }
 
@@ -327,13 +330,9 @@ class BatteryIndicator @JvmOverloads constructor(
 
     fun update() {
         if (!isAttachedToWindow) return
-        if (mScreenshot) {
-            visibility = View.GONE
-        } else {
-            if (mLimited) visibility = if (mExpanded || mOnKeyguard) mVisibility else View.GONE
-        }
+        visibility = if (mScreenshot || mLimited && !mExpanded && !mOnKeyguard) View.GONE else mVisibility
         clearAnimation()
-        updateDrawable()
+        if (visibility == View.VISIBLE) updateDrawable()
     }
 
     fun updateDisplaySize() {

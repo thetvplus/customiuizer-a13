@@ -1,11 +1,13 @@
 package tv.withaibuild.customiuizer.mods.catalog
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.CombinedVibration
 import android.os.IBinder
 import android.os.VibrationAttributes
+import android.view.SurfaceControl
 import android.view.View
 import tv.withaibuild.customiuizer.mods.utils.AnyOfRequirement
 import tv.withaibuild.customiuizer.mods.utils.Criticality
@@ -447,9 +449,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "PipTaskOrganizer.onTaskAppeared",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.wm.shell.pip.PipTaskOrganizer",
-                    memberName = "onTaskAppeared"
+                    memberName = "onTaskAppeared",
+                    parameterTypes = listOf(ActivityManager.RunningTaskInfo::class.java, SurfaceControl::class.java)
                 )
             )
         )
@@ -462,9 +465,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "MiuiCollapsedStatusBarFragment.initMiuiViewsOnViewCreated",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment",
-                    memberName = "initMiuiViewsOnViewCreated"
+                    memberName = "initMiuiViewsOnViewCreated",
+                    parameterTypes = listOf(View::class.java)
                 )
             )
         )
@@ -477,7 +481,7 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "NavigationBar.onInit",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.systemui.navigationbar.NavigationBar",
                     memberName = "onInit"
                 )

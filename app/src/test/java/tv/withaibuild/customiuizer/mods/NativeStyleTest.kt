@@ -32,6 +32,55 @@ import tv.withaibuild.customiuizer.mods.recents.IosDeckGeometry
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class NativeStyleTest {
+    @Test
+    fun screenshotOnlyRestoresTheBarItHidAndUnregistersOnDetach() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val root = FrameLayout(activity)
+            activity.setContentView(root)
+            val bar = View(activity)
+            fun receivers() = shadowOf(activity.application).registeredReceivers.filter {
+                it.intentFilter.hasAction(SystemUIScreenshotHooks.ACTION)
+            }
+            SystemUIScreenshotHooks.bindBar(bar)
+            assertTrue(receivers().isEmpty())
+            root.addView(bar)
+            SystemUIScreenshotHooks.bindBar(bar)
+            val receiver = receivers().single()
+            assertEquals("android.permission.READ_FRAME_BUFFER", receiver.broadcastPermission)
+            fun capture(finished: Boolean) = receiver.broadcastReceiver.onReceive(
+                activity, Intent(SystemUIScreenshotHooks.ACTION).putExtra("IsFinished", finished)
+            )
+
+            bar.visibility = View.GONE
+            capture(false)
+            capture(true)
+            assertEquals(View.GONE, bar.visibility)
+            bar.visibility = View.VISIBLE
+            capture(false)
+            capture(false)
+            assertEquals(View.INVISIBLE, bar.visibility)
+            capture(true)
+            assertEquals(View.VISIBLE, bar.visibility)
+            capture(false)
+            bar.visibility = View.GONE
+            capture(true)
+            assertEquals(View.GONE, bar.visibility)
+            bar.visibility = View.VISIBLE
+            capture(false)
+            root.removeView(bar)
+            assertEquals(View.VISIBLE, bar.visibility)
+            assertTrue(receivers().isEmpty())
+            capture(false)
+            assertEquals(View.VISIBLE, bar.visibility)
+            root.addView(bar)
+            assertEquals(1, receivers().size)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun nativeProgressFillsFromTheBottomAndExpansionRestoresTheSlider() {
         val app = RuntimeEnvironment.getApplication()

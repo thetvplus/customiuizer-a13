@@ -124,6 +124,8 @@ class MonthlyGitTest(unittest.TestCase):
 
     def dispatch(self, sha, operation, daily, *, tagged=False):
         def api(endpoint):
+            if endpoint == "meta":
+                return {"ssh_keys": ["ssh-ed25519 test"]}
             if endpoint.endswith("/latest"):
                 return {"tag_name": "150-r2701.2", "target_commitish": daily}
             if "/git/ref/heads/" in endpoint:
@@ -134,6 +136,8 @@ class MonthlyGitTest(unittest.TestCase):
         push = monthly_release.push
 
         def local_push(remote, before, after, backup, stage, env):
+            self.assertIn("StrictHostKeyChecking=yes", env["GIT_SSH_COMMAND"])
+            self.assertEqual("git@github.com:thetvplus/customiuizer-a13.git", remote)
             push(self.remote, before, after, backup, stage, self.env)
 
         with patch.object(release, "api", side_effect=api), patch.object(release, "optional_api", side_effect=api), \

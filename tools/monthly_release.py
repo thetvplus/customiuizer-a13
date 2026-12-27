@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
+import tempfile
 from pathlib import Path
 
 if __package__:
@@ -17,12 +19,11 @@ MAIN = "refs/heads/main"
 
 def push(remote: str, before: str, after: str, backup: str, stage: str, env: dict) -> None:
     ref = f"refs/heads/{backup}"
-    release.command("git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-                    "push", "--atomic", f"--force-with-lease={MAIN}:{before}",
+    release.command("git", "push", "--atomic", f"--force-with-lease={MAIN}:{before}",
                     f"--force-with-lease={ref}:", remote, f"{stage}:{ref}", f"{after}:{MAIN}", env=env)
 
 
-def update(sha: str, authorization: str, token: str) -> None:
+def update(sha: str, authorization: str, key: str) -> None:
     name, code = history.version(sha)
     release.require(bool(release.MONTHLY.fullmatch(name)), "Expected a prepared or finalized month")
     rollback = authorization == f"rollback {name} from {sha}"
@@ -58,8 +59,16 @@ def update(sha: str, authorization: str, token: str) -> None:
         release.require(existing and existing["object"]["sha"] == month.stage, "Recovery ref is absent or changed")
     release.summary(f"{name} · main `{sha}` → `{target}` · base `{month.base or 'root'}` · recovery `{month.backup}` at `{month.stage}`")
     release.current_main(sha)
-    push(f"https://github.com/{release.REPO}.git", sha, target, month.backup, month.stage,
-         dict(os.environ, GH_TOKEN=token))
+    with tempfile.TemporaryDirectory() as folder:
+        identity = Path(folder) / "key"
+        identity.write_text(key.strip() + "\n", encoding="ascii")
+        identity.chmod(0o600)
+        hosts = Path(folder) / "known_hosts"
+        hosts.write_text("".join(f"github.com {host}\n" for host in release.api("meta")["ssh_keys"]), encoding="ascii")
+        ssh = shlex.join(["ssh", "-F", "/dev/null", "-i", str(identity), "-o", "IdentitiesOnly=yes",
+                          "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={hosts}"])
+        push(f"git@github.com:{release.REPO}.git", sha, target, month.backup, month.stage,
+             dict(os.environ, GIT_SSH_COMMAND=ssh))
     release.current_main(target)
     release.require(release.api(backup)["object"]["sha"] == month.stage, "Verify remote recovery ref")
     release.summary("Daily history restored." if rollback else "History verified. Wait for fresh main CI before signing.")
@@ -67,14 +76,14 @@ def update(sha: str, authorization: str, token: str) -> None:
 
 def main() -> int:
     try:
-        token = os.environ.pop("A13_HISTORY_TOKEN", "")
-        release.require(token and token != os.environ.get("GH_TOKEN"), "Dedicated release-history credential required")
+        key = os.environ.pop("A13_HISTORY_DEPLOY_KEY", "")
+        release.require(key.startswith("-----BEGIN OPENSSH PRIVATE KEY-----"), "Monthly deployment key required")
         release.require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
                         and os.environ.get("GITHUB_WORKFLOW") == "A13 Monthly Release",
                         "Monthly history changes require manual dispatch")
         sha = release.native_source()
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-        update(sha, event["inputs"]["authorization"], token)
+        update(sha, event["inputs"]["authorization"], key)
         return 0
     except (ValueError, OSError, KeyError) as error:
         print(f"A13 monthly operation stopped: {error}", file=sys.stderr)

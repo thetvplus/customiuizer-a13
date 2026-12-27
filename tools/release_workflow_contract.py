@@ -84,7 +84,7 @@ def protected_workflow_errors(path: Path, text: str) -> list[str]:
                 "steps": [{"name": "Checkout exact main", "with": CHECKOUT,
                            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"},
                           {"name": "Verify and update monthly history", "run": "python tools/monthly_release.py",
-                           "env": {**TOKEN, "A13_HISTORY_TOKEN": "${{ secrets.A13_HISTORY_TOKEN }}"}}]}},
+                           "env": {**TOKEN, "A13_HISTORY_DEPLOY_KEY": "${{ secrets.A13_HISTORY_DEPLOY_KEY }}"}}]}},
                   "history job, authorization or credential scope changed")
             return errors
         signing = path.name == "a13-signed-build.yml"

@@ -2,59 +2,29 @@
 
 [简体中文](CHANGELOG.md) | English
 
-## Unreleased
+## r2612 — 2026-12-27
 
-- Fixed repeated screen-off key actions, cancelled navigation long presses firing late, and volume shortcuts restored from older backups. The torch shortcut preserves lift-to-wake settings.
-- Limited fingerprint vibration and wake feedback to fingerprint recognition. Preserved native wake prompts when a power-button sensor is locked out. Removed disabled fingerprint gesture and call options.
-
-- Home restart controls now work with all optional features off and recognize Xiaomi’s global launcher. Restart, activity preview and Bluetooth device requests check sender permissions.
-- Fixed unresponsive launcher gestures, double-tap to sleep and fingerprint wake when enabled individually. Restored the location toggle.
-- Fixed force close on HyperOS 1 and stopped reporting success when Bluetooth or Wi-Fi rejects a toggle.
-- Fixed a resource ID collision that could apply the volume panel width to unrelated System UI controls.
-- Preserved the native tile list and order in both System UI and Control Center when enabling the 5G or refresh rate tile.
-
-## r2612.2 — 2026-12-26
-
-`versionCode 146`. Upgrade directly from `r2612.1 / 145`. This release targets MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.
+`versionCode 147`. For MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.
 
 ### Settings and backups
 
-- Fixed headers overlapping the status bar and updated themes, menus and groups across settings. Find Language under Settings on the home page and restart controls in the home menu. Removed the releases link from About.
-- Search ranks exact titles first and recognizes previous launcher names, volume styles and Deck sizing options. Arabic search handles localized digits and optional vowel marks. Combine an app name and package name in the picker and drag the list to dismiss the keyboard.
-- Backup and restore use the system file picker and run in the background. Restore checks file contents and setting types, preferring current keys over older aliases. Restore and reset update the language, launcher icons and auto-rotate tile. Fixed language changes after rotation and invalid shortcuts overwriting drafts.
+- Moved settings to Compose while retaining preferences and backups. Fixed status bar overlap and refined themes and groups. Language is under Settings on the home page. Restart controls are in the home menu.
+- Search ranks exact titles first and recognizes groups and aliases. The app picker groups system, third-party, disabled and cloned apps and can match names and package IDs together.
+- Added Arabic, right-to-left layouts and local digit input. Refined sliders, color editing, sorting and navigation. About now includes a WeChat donation code.
+- Backups use the system file picker, background I/O and validation. Fixed stale data on overwrite, older volume shortcuts and language, launcher icon and tile updates after restore.
 
-### Volume and launcher
+### Launcher, volume and status bar
 
-- Choose the new iOS 12 central HUD under System → Audio → iOS volume HUD and adjust its vertical position. The side bar remains the default. Restart System UI to apply changes.
-- Adjust blur separately for the expanded and collapsed panels. Each keeps system dimming at its default setting. Separate notification volume uses the native slider when available. Fixed stale styling when switching columns or replacing panels.
-- Fixed icon title size, shadows and app aliases. Removing an alias restores the current launcher name. iOS Deck taps follow card scale and rotation and ignore removed tasks. Set Recents to Horizontal before enabling Deck, then restart the launcher.
+- Added Duo battery style, iOS Dock and iOS Deck, all off by default. Set Recents to horizontal before enabling Deck, then restart the launcher. Fixed scaled task hit areas, icons and labels.
+- Added iOS volume styles with a side bar or centered iOS 12 HUD. Adjust expanded and collapsed blur separately. Styles survive Control Center reloads. Notification volume uses the native slider.
+- Fixed navigation bars staying hidden and hidden status bars reappearing after screenshots. Picture-in-picture restores only the surface hidden for capture. The battery indicator recovers after view recreation. Screenshot format, quality, preview duration and gallery path honor their respective settings.
+- Corrected clocks, alarms, network labels and notification colors. Brightness gestures save on release and clear previews on cancellation. The music spectrum follows the actual sample rate and stops drawing when idle.
 
-### System and compatibility
+### Shortcuts and compatibility
 
-- Fixed 5G and refresh rate tiles inadvertently toggling NFC and restored tap vibration. The keyboard back icon setting for gesture navigation on Chinese ROMs is now under Keyboard.
-- Fixed cross-profile alarm queries, weekday rollover and alarm icons on both sides of the status bar. Corrected clock margins, Wi-Fi standard numbers and mobile network labels. Reused notification cards now clear stale colors. Cloned apps use the icon from the correct user profile.
-- Fixed notification taps sometimes failing to open floating windows. System UI keeps reply drafts and handles lock screen, cross-profile and full-screen notifications as usual. Floating window exclusions leave shared system lists intact.
-- Fixed sticky floating windows and the volume-down double press for the flashlight on some HyperOS 1 devices. The power button can run a separate double-press action.
-- A single completed tap on the lock screen prompt requests system authentication once. Double tap to sleep uses touch timestamps. Unfamiliar PIN layouts keep their original keys. Sidebar shortcuts survive handle recreation without affecting unrelated backgrounds.
-- Corrected extra navigation buttons after rotation and reduced redraws. Screenshot quality changes apply only to the matching encoder. Fixed missing or stale icons and text during concurrent resource updates.
-
-## r2612.1 — 2026-12-25
-
-`versionCode 145`. You can upgrade directly from `r13.14.3 / 144`. Monthly releases continue to target MIUI 14 on Android 13. HyperOS 1 support remains experimental.
-
-### Settings and appearance
-
-- Migrated settings to Compose, keeping the four main categories, saved preferences and backups. Search combines titles, sections and aliases and opens the matching setting directly.
-- The app picker distinguishes system, third-party, disabled and cloned apps and supports package name search. Improved slider input, color editing, reordering and page transitions.
-- Added optional Duo, iOS Dock, horizontal iOS Deck and iOS volume styles. Find Duo under System → Status bar → Style the battery icon. Turning it off preserves your previous custom style.
-- Added Arabic, right-to-left layouts, localized number input and a WeChat donation code in About.
-
-### Fixes and compatibility
-
-- Status bar brightness gestures save on release and clear the preview on cancellation. Volume styling now follows Control Center plugin reloads.
-- The trusted Wi-Fi and Bluetooth lists open after permission is granted. Improved battery temperature display and fallback in Security Center.
-- Fixed screenshot overrides remaining active after being turned off and stale data when overwriting backups. The screenshot save location and the folder Gallery reads can be set separately.
-- The spectrum follows the actual sample rate and stops refreshing when stationary. Selecting the same color interval keeps the running timer.
+- Fixed repeated screen-off actions, canceled long presses, double-tap to sleep and standalone launcher gestures. Fingerprint feedback is limited to fingerprint events and retains wake prompts. Removed inactive fingerprint gesture and call options.
+- Fixed unintended tile actions and changes to tile order for 5G and refresh rate. Fixed notification floating windows, lock screen touches and sidebar recreation while preserving native authentication and reply drafts.
+- Improved global launcher support, HyperOS 1 force close and torch shortcuts. Fixed trusted device refresh and battery temperature display. Reduced repeated hook setup and unnecessary updates.
 
 ## r13.14.3 — 2026-11-18
 

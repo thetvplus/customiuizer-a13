@@ -34,5 +34,5 @@ jobs:
       - name: Verify and update monthly history
         env:
           GH_TOKEN: ${{ github.token }}
-          A13_HISTORY_TOKEN: ${{ secrets.A13_HISTORY_TOKEN }}
+          A13_HISTORY_DEPLOY_KEY: ${{ secrets.A13_HISTORY_DEPLOY_KEY }}
         run: python tools/monthly_release.py

@@ -31,6 +31,8 @@
 | 多窗口 | 六份 miui-services 均声明 `inResizeBlackList(String)`。桌面菜单先检查任务组合、跨设备流转和投屏，再调用包级浮窗判断。按住任务时需复测菜单状态与无障碍提示。 |
 | 截图预览 | MIUI 14 读取静态 `h0.G0`，HyperOS 1 读取实例 `i.R`。显示、触摸和拖放共用超时，长截图引导独立计时。实机复查连续截图、超时重置及无障碍延时。 |
 
+六套 SystemUI 均命中 `MiuiCollapsedStatusBarFragment.initMiuiViewsOnViewCreated(View)`、`NavigationBar.onInit()`、`NavigationBar.getView()` 和 `PipTaskOrganizer.onTaskAppeared(RunningTaskInfo, SurfaceControl)`。画中画均存在 `mLeash`、`mPipTransitionState` 以及事务工厂。六份 MIUIScreenshot 清单均声明 `READ_FRAME_BUFFER`。运行时仍需验证实际发送权限、连续截图、旋转重建、隐藏状态和画中画任务切换。
+
 以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
 
 ## 历史取证范围
