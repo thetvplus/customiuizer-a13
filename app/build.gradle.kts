@@ -182,7 +182,8 @@ android {
             isReturnDefaultValues = true
             isIncludeAndroidResources = true
             all {
-                it.jvmArgs("--enable-native-access=ALL-UNNAMED",
+                it.jvmArgs("--illegal-final-field-mutation=deny",
+                    "--enable-native-access=ALL-UNNAMED",
                     "--add-opens=java.base/java.lang=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED")
             }
