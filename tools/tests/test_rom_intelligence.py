@@ -398,6 +398,39 @@ class RomPartExtractorTests(unittest.TestCase):
             self.assertEqual(out.stat().st_size, info["size_bytes"])
             self.assertEqual(bytes(512) + b"b" * 512 + bytes(512), out.read_bytes())
 
+    def test_bad_extents_never_replace_an_existing_image(self):
+        from tools.rom_part_extractor import extract_partition
+
+        part = SimpleNamespace(name=b"system_a", first_extent_index=0, num_extents=2)
+        device = SimpleNamespace(partition_name=b"super", first_logical_sector=1, size=1536)
+        first = SimpleNamespace(target_type=0, target_source=0, target_data=1, num_sectors=1)
+        metadata = SimpleNamespace(partitions=[part], block_devices=[device])
+        liblp = SimpleNamespace(LP_TARGET_TYPE_LINEAR=0, LP_TARGET_TYPE_ZERO=1, ReadMetadata=lambda *_: metadata)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "super.img", Path(tmp) / "system.img"
+            src.write_bytes(bytes(1024))
+            out.write_bytes(b"known good")
+            for change in (None, {"target_type": 2}, {"target_source": 1}, {"target_data": 0}, {"target_data": 2}):
+                with self.subTest(extent=change):
+                    metadata.extents = [first]
+                    if change:
+                        metadata.extents.append(SimpleNamespace(**(vars(first) | change)))
+                    with self.assertRaises(ValueError):
+                        extract_partition(src, "system_a", out, liblp)
+                    self.assertEqual(b"known good", out.read_bytes())
+                    self.assertEqual({src, out}, set(Path(tmp).iterdir()))
+            with self.assertRaisesRegex(ValueError, "overwrite"):
+                extract_partition(src, "system_a", src, liblp)
+            self.assertEqual(bytes(1024), src.read_bytes())
+
+    def test_partition_names_cannot_select_an_output_directory(self):
+        from tools.rom_part_extractor import partition_filename
+
+        self.assertEqual("system_ext_a.img", partition_filename("system_ext_a"))
+        for name in ("../system", r"..\system", "C:system", "/system", "", ".."):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                partition_filename(name)
+
     def test_default_run_cleans_temp_partition(self):
         super_img = veux_super_image()
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TMPDIR": tmp}):

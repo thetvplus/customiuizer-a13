@@ -64,6 +64,7 @@ def extract_file_from_partition(
         return {"ok": False, "error": "ext4 Python package not installed"}
 
     try:
+        rom_part_extractor.check_output(partition_image, out_path)
         digest = hashlib.sha256()
         with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp, partition_image.open("rb") as image:
             inode = ext4.Volume(image).inode_at(internal_path)
@@ -93,8 +94,9 @@ def extract_file_from_super(
         return {"ok": False, "error": "liblp Python package not installed"}
 
     work_dir = Path(tempfile.mkdtemp(prefix="rom_apk_extract_"))
-    partition_path = work_dir / f"{partition_name}.img"
     try:
+        partition_path = work_dir / rom_part_extractor.partition_filename(partition_name)
+        rom_part_extractor.check_output(super_image, out_path)
         estimated = rom_part_extractor.estimate_partition_size(super_image, partition_name, liblp)
         if estimated is not None:
             print(f"estimated partition size: {estimated} bytes", file=sys.stderr)
@@ -103,18 +105,14 @@ def extract_file_from_super(
         part_result = rom_part_extractor.extract_partition(
             super_image, partition_name, partition_path, liblp
         )
-        if part_result["warnings"] or not partition_path.exists():
-            return {
-                "ok": False,
-                "error": f"partition extraction failed: {part_result}",
-            }
-
         file_result = extract_file_from_partition(
             partition_path, internal_path, out_path
         )
         if file_result["ok"]:
             file_result["partition_extraction"] = part_result
         return file_result
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "error": str(error)}
     finally:
         if not keep_workdir:
             rom_part_extractor.cleanup_tree(work_dir)

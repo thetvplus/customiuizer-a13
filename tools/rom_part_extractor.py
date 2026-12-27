@@ -21,6 +21,7 @@ Typical usage:
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import struct
 import sys
@@ -138,6 +139,25 @@ def read_metadata(super_path: Path, liblp: Any) -> Any:
         return liblp.ReadMetadata(str(super_path), 0)
 
 
+def partition_filename(name: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name):
+        raise ValueError(f"invalid partition name: {name!r}")
+    return f"{name}.img"
+
+
+def check_output(source: Path, output: Path) -> None:
+    if output.exists() and output.samefile(source):
+        raise ValueError("output would overwrite the input image")
+
+
+def _extents(metadata: Any, partition: Any) -> range:
+    first = partition.first_extent_index
+    end = first + partition.num_extents
+    if not 0 <= first <= end <= len(metadata.extents):
+        raise ValueError(f"extent range [{first}, {end}) out of bounds")
+    return range(first, end)
+
+
 def estimate_partition_size(super_path: Path, part_name: str, liblp: Any) -> int | None:
     """Return the extracted size in bytes for `part_name`, or None on error."""
     try:
@@ -148,9 +168,7 @@ def estimate_partition_size(super_path: Path, part_name: str, liblp: Any) -> int
         name = p.name.decode("utf-8", "replace").rstrip("\x00")
         if name != part_name:
             continue
-        return sum(metadata.extents[ei].num_sectors * LP_SECTOR_SIZE for ei in range(
-            p.first_extent_index, p.first_extent_index + p.num_extents
-        ) if ei < len(metadata.extents))
+        return sum(metadata.extents[i].num_sectors * LP_SECTOR_SIZE for i in _extents(metadata, p))
     return None
 
 
@@ -175,6 +193,7 @@ def extract_partition(
     verify: bool = True,
 ) -> dict[str, Any]:
     """Extract `part_name` from `super_path` to `out_path`."""
+    check_output(super_path, out_path)
     metadata = read_metadata(super_path, liblp)
 
     if not metadata.partitions:
@@ -191,81 +210,42 @@ def extract_partition(
         if name != part_name:
             continue
 
-        warnings: list[str] = []
-        extent_count = 0
-
+        indices = _extents(metadata, p)
         sparse = is_sparse_image(super_path)
-        with super_path.open("rb") as sf, out_path.open("wb") as out:
-            for ei in range(p.first_extent_index, p.first_extent_index + p.num_extents):
-                if ei >= len(metadata.extents):
-                    warnings.append(f"extent index {ei} out of range")
-                    break
-                ext = metadata.extents[ei]
+        device = metadata.block_devices[super_device_index]
+        with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp:
+            pending = Path(tmp) / "partition.img"
+            with super_path.open("rb") as sf, pending.open("wb") as out:
+                for ei in indices:
+                    ext = metadata.extents[ei]
+                    length = ext.num_sectors * LP_SECTOR_SIZE
+                    if ext.target_type == liblp.LP_TARGET_TYPE_ZERO:
+                        out.seek(length, 1)
+                        continue
+                    if ext.target_type != liblp.LP_TARGET_TYPE_LINEAR:
+                        raise ValueError(f"extent {ei}: unsupported target_type {ext.target_type}")
+                    if ext.target_source != super_device_index:
+                        raise ValueError(f"extent {ei}: unavailable block device {ext.target_source}")
 
-                if ext.target_type == liblp.LP_TARGET_TYPE_ZERO:
-                    # Preserve logical offsets without allocating a zero-filled extent.
-                    out.seek(ext.num_sectors * LP_SECTOR_SIZE, 1)
-                    out.truncate()
-                    extent_count += 1
-                    continue
-
-                if ext.target_type != liblp.LP_TARGET_TYPE_LINEAR:
-                    warnings.append(
-                        f"extent {ei} has unsupported target_type {ext.target_type}; skipped"
-                    )
-                    continue
-
-                if ext.target_source >= len(metadata.block_devices):
-                    warnings.append(
-                        f"extent {ei} target_source {ext.target_source} out of range; skipped"
-                    )
-                    continue
-
-                bd = metadata.block_devices[ext.target_source]
-                bd_name = bd.partition_name.decode("utf-8", "replace").rstrip("\x00")
-
-                if ext.target_source != super_device_index:
-                    warnings.append(
-                        f"extent {ei} maps to block device {bd_name} (index {ext.target_source}), "
-                        f"not the super image; cannot extract from super.img"
-                    )
-                    continue
-
-                start_sector = int(ext.target_data)
-                num_sectors = int(ext.num_sectors)
-                end_sector = start_sector + num_sectors
-
-                if verify:
-                    if start_sector < bd.first_logical_sector:
-                        warnings.append(
-                            f"extent {ei} starts at sector {start_sector}, "
-                            f"before block device {bd_name} first_logical_sector {bd.first_logical_sector}"
-                        )
-                    max_sectors = bd.size // LP_SECTOR_SIZE
-                    if end_sector > max_sectors:
-                        warnings.append(
-                            f"extent {ei} ends at sector {end_sector}, "
-                            f"past block device {bd_name} size {max_sectors} sectors"
-                        )
-
-                start_byte = start_sector * LP_SECTOR_SIZE
-                length = num_sectors * LP_SECTOR_SIZE
-
-                if sparse:
-                    sf.seek(0)
-                    _copy_from_sparse(sf, out, start_byte, length)
-                else:
-                    sf.seek(start_byte)
-                    _copy_bytes(sf, out, length)
-
-                extent_count += 1
+                    sector = ext.target_data
+                    start = sector * LP_SECTOR_SIZE
+                    if verify and (sector < device.first_logical_sector or start + length > device.size):
+                        raise ValueError(f"extent {ei}: outside block device bounds")
+                    if sparse:
+                        sf.seek(0)
+                        _copy_from_sparse(sf, out, start, length)
+                    else:
+                        sf.seek(start)
+                        _copy_bytes(sf, out, length)
+                out.truncate()  # Include a trailing zero extent.
+            pending.replace(out_path)
 
         return {
             "partition_name": name,
-            "extracted_bytes": out_path.stat().st_size if out_path.exists() else 0,
-            "num_extents": p.num_extents,
-            "extracted_extents": extent_count,
-            "warnings": warnings,
+            "extracted_bytes": out_path.stat().st_size,
+            "num_extents": len(indices),
+            "extracted_extents": len(indices),
+            "warnings": [],
         }
 
     raise ValueError(f"partition '{part_name}' not found in {super_path}")
@@ -332,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
             work_dir = Path(tempfile.mkdtemp(prefix="rom_part_extractor_"))
         try:
             for name in list_partitions(args.super, liblp):
-                out = work_dir / f"{name}.img"
+                out = work_dir / partition_filename(name)
                 estimated = estimate_partition_size(args.super, name, liblp)
                 if estimated is not None:
                     check_disk_space(out, estimated)
@@ -353,8 +333,9 @@ def main(argv: list[str] | None = None) -> int:
         out = args.out
         work_dir = None
     else:
+        filename = partition_filename(args.partition)
         work_dir = Path(tempfile.mkdtemp(prefix="rom_part_extractor_"))
-        out = work_dir / f"{args.partition}.img"
+        out = work_dir / filename
 
     try:
         estimated = estimate_partition_size(args.super, args.partition, liblp)
@@ -366,13 +347,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(result)
     finally:
-        if not args.keep_workdir and not args.out:
-            if out.exists():
-                cleanup_tree(out, label="temporary partition")
-            if work_dir is not None and work_dir.exists():
-                cleanup_tree(work_dir, label="temporary workdir")
+        if not args.keep_workdir and work_dir is not None:
+            cleanup_tree(work_dir)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError) as error:
+        sys.exit(f"ERROR: {error}")
