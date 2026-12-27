@@ -72,7 +72,7 @@ object SystemServerInstaller {
         val media = hasVolumeMediaAction(prefs)
         if (flash || media) ScreenOffKeys.install(lpparam.classLoader, flash, media)
         Controls.installFingerprintFeedback(lpparam.classLoader)
-        if (prefs.getBoolean("controls_fingerprintwake")) Controls.NoFingerprintWakeHook(lpparam)
+        if (prefs.getBoolean("controls_fingerprintwake")) Controls.installFingerprintWake(lpparam.classLoader)
         if (prefs.getBoolean("various_disableapp")) FeatureDispatcher.installById("appsDisableService", serverRuntime)
         if (prefs.getBoolean("system_disableanynotif")) FeatureDispatcher.installById("disableAnyNotificationBlock", serverRuntime)
         if (prefs.getStringAsInt("system_allrotations2", 1) > 1) FeatureDispatcher.installById("allRotations", serverRuntime)

@@ -1,6 +1,6 @@
 import org.gradle.buildconfiguration.tasks.UpdateDaemonJvm
 
-// AGP owns Kotlin integration. Pin its compiler so JVM 25 remains supported.
+// Keep AGP's built-in Kotlin compiler aligned with the JVM 27 target.
 buildscript {
     repositories {
         google()

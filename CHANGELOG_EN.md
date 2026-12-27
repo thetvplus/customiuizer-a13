@@ -5,7 +5,7 @@
 ## Unreleased
 
 - Fixed repeated screen-off key actions, cancelled navigation long presses firing late, and volume shortcuts restored from older backups. The torch shortcut preserves lift-to-wake settings.
-- Limited fingerprint vibration and wake feedback to fingerprint recognition. Removed disabled fingerprint gesture and call options.
+- Limited fingerprint vibration and wake feedback to fingerprint recognition. Preserved native wake prompts when a power-button sensor is locked out. Removed disabled fingerprint gesture and call options.
 
 - Home restart controls now work with all optional features off and recognize Xiaomi’s global launcher. Restart, activity preview and Bluetooth device requests check sender permissions.
 - Fixed unresponsive launcher gestures, double-tap to sleep and fingerprint wake when enabled individually. Restored the location toggle.

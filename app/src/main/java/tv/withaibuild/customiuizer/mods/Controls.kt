@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
+import android.hardware.biometrics.BiometricManager
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Bundle
@@ -544,15 +545,21 @@ object Controls {
             reason == "double_click_power_key"
     }
 
-    @JvmStatic
-    fun NoFingerprintWakeHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.android.server.policy.MiuiPhoneWindowManager", lpparam.classLoader, "processBackFingerprintDpcenterEvent", KeyEvent::class.java, Boolean::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                if (param.getArg(1) == false && MainModule.mPrefs.getBoolean("controls_fingerprintwake")) {
-                    param.returnAndSkip(null)
+    internal fun installFingerprintWake(loader: ClassLoader) {
+        val policy = XposedHelpers.findClassIfExists("com.android.server.policy.MiuiPhoneWindowManager", loader) ?: return
+        val powerKey = XposedHelpers.findFieldIfExists(policy, "SUPPORT_POWERFP") ?: return
+        val enrollment = XposedHelpers.findMethodExactIfExists(policy, "hasEnrolledFingerpirntForAuthentication") ?: return
+        ModuleHelper.findAndHookMethod(policy, "processBackFingerprintDpcenterEvent", KeyEvent::class.java,
+            Boolean::class.javaPrimitiveType, object : MethodHook() {
+                override fun before(param: BeforeHookCallback) {
+                    if (param.getArg(1) != false || (param.getArg(0) as? KeyEvent)?.action != KeyEvent.ACTION_DOWN ||
+                        !MainModule.mPrefs.getBoolean("controls_fingerprintwake")) return
+                    // The power sensor already checks enrollment and wakes to show lockout feedback.
+                    if (!powerKey.getBoolean(null) &&
+                        enrollment.invoke(param.thisObject) == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+                    ) param.returnAndSkip(null)
                 }
-            }
-        })
+            })
     }
 
     @JvmStatic

@@ -1,6 +1,7 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.app.Application
+import android.hardware.biometrics.BiometricManager
 import android.media.AudioManager
 import android.os.Handler
 import android.os.HandlerThread
@@ -62,6 +63,7 @@ class WindowKeyPolicyTest {
     }
 
     @After fun tearDown() {
+        MiuiPhoneWindowManager.SUPPORT_POWERFP = false
         ModuleHelper.observePreferenceChange("system.screenOffKeys", null)
         FakeXposedInterface.reset()
         FeatureInstallRegistry.clearStatesForTesting()
@@ -193,6 +195,33 @@ class WindowKeyPolicyTest {
         invokeRecordedRomHook(BaseMiuiPhoneWindowManager(), "startedWakingUp", listOf(1))
         looper.idle()
         assertEquals(listOf(true), flashRequests)
+    }
+
+    @Test fun fingerprintWakePreservesPowerSensorLockoutAndUnknownStates() {
+        prefs["controls_fingerprintwake"] = true
+        Controls.installFingerprintWake(javaClass.classLoader!!)
+        fun press(interactive: Boolean = false) {
+            val event = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)
+            invokeRecordedRomHook(policy, "processBackFingerprintDpcenterEvent", listOf(event, interactive))
+        }
+        policy.enrollment = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        press()
+        assertEquals(0, policy.nativeFingerprintEvents)
+        press(interactive = true)
+        MiuiPhoneWindowManager.SUPPORT_POWERFP = true
+        press()
+        assertEquals(1, policy.enrollmentQueries)
+        assertEquals(2, policy.nativeFingerprintEvents)
+        MiuiPhoneWindowManager.SUPPORT_POWERFP = false
+        policy.enrollment = BiometricManager.BIOMETRIC_SUCCESS
+        press()
+        policy.enrollment = BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
+        press()
+        prefs["controls_fingerprintwake"] = false
+        policy.enrollment = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        press()
+        assertEquals(3, policy.enrollmentQueries)
+        assertEquals(5, policy.nativeFingerprintEvents)
     }
 
     @Test fun failedKeyInstallationRollsBackWakeCallbacks() {

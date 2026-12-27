@@ -45,6 +45,7 @@ xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通
 
 - xaga、fuxi、veux、viva 的 `MiuiPhoneWindowManager.interceptKeyBeforeQueueing(KeyEvent,int)` 从 `0x20000000` 读取可交互状态。基类使用 `startedWakingUp(I)V`、`postKeyLongPress(IZ)V` 和 `removeKeyLongPress(I)V`，菜单键 82 与最近任务键 187 共用长按分支。
 - 手电筒控制器在 MIUI 14 的 `statusbar.policy` 和 HyperOS 1 的 `controlcenter.policy`。两者都读取 `miui.intent.extra.IS_ENABLE`，通过 `Settings.Global.torch_state` 回报灯态。抬起监听器传入 `com.android.systemui:PICK_UP`，系统服务保留来源包名和详情。未从框架分卷确认唤醒原因码，仅对已确认亮灯、来源和详情匹配且原因码为 0 的请求生效。
+- 四套窗口策略的 `processBackFingerprintDpcenterEvent` 在电源键集成指纹时自行处理未录入和暂时锁定，保留原生亮屏提示。其他机型只在熄屏按下且宿主 `hasEnrolledFingerpirntForAuthentication()I` 明确返回未录入时拦截。该方法调用 `BiometricManager.canAuthenticate()`，不能单独区分只录入人脸的情况。
 - xaga、fuxi、veux 的人脸和指纹客户端都调用 `AuthenticationClient.onAuthenticated(Identifier,boolean,ArrayList)`，错误振动共用 `AcquisitionClient.vibrateError()`。仅对指纹 AIDL 和 HIDL 客户端处理反馈。viva 的 `services.jar` 仅核对 `classes2.dex`，未覆盖这组声明。veux、viva 的系统界面仅核对 `classes.dex`。
 
 实机复核短按、连按、组合键和亮屏取消，确认相机占用、手动开灯和抬起唤醒互不干扰。分别验证指纹成功与失败的振动、失败亮屏和人脸识别的原生反馈。

@@ -12,7 +12,8 @@ WHERE (m.class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormGestureControlle
        AND m.method_name IN ('initInternal','closeApp','markShortcutTriggered','injectEvent',
                              'startedWakingUp','postKeyLongPress','removeKeyLongPress'))
    OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiPhoneWindowManager;'
-       AND m.method_name IN ('interceptKeyBeforeQueueing', 'processBackFingerprintDpcenterEvent'))
+       AND m.method_name IN ('interceptKeyBeforeQueueing', 'processBackFingerprintDpcenterEvent',
+                             'hasEnrolledFingerpirntForAuthentication'))
    OR (m.class_descriptor = 'Lcom/android/server/accessibility/AccessibilityManagerService;'
        AND m.method_name = '<init>')
    OR (m.class_descriptor = 'Lcom/android/server/policy/MiuiKeyShortcutManager;'
@@ -38,12 +39,15 @@ SELECT field_descriptor FROM class_fields
 WHERE class_descriptor IN ('Lcom/android/server/policy/PhoneWindowManager;',
                            'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;',
                            'Lcom/android/server/policy/MiuiPhoneWindowManager;')
-  AND field_name IN ('mContext', 'mHandler', 'mPowerManager', 'mBroadcastWakeLock')
+  AND field_name IN ('mContext', 'mHandler', 'mPowerManager', 'mBroadcastWakeLock', 'SUPPORT_POWERFP')
 ORDER BY field_descriptor;
 
 SELECT DISTINCT method, callee FROM method_calls
 WHERE (method = 'Lcom/android/server/policy/MiuiPhoneWindowManager;->interceptKeyBeforeQueueing(Landroid/view/KeyEvent;I)I'
        AND callee_name = 'interceptKeyBeforeQueueingInternal')
+   OR (method_class = 'Lcom/android/server/policy/MiuiPhoneWindowManager;'
+       AND method_name IN ('processBackFingerprintDpcenterEvent', 'hasEnrolledFingerpirntForAuthentication')
+       AND callee_name IN ('getLockoutModeForUser', 'hasEnrolledFingerpirntForAuthentication', 'canAuthenticate', 'wakeUp'))
    OR (method_class = 'Lcom/android/server/policy/BaseMiuiPhoneWindowManager;'
        AND callee_name IN ('postKeyLongPress', 'removeKeyLongPress'))
    OR (method_class = 'Lcom/android/server/power/PowerManagerService$BinderService;'
