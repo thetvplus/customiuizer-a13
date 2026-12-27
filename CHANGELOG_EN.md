@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | English
 
+## Unreleased
+
+- Fixed a resource ID collision that could apply the volume panel width to unrelated System UI controls.
+- Preserved the native tile list and order in both System UI and Control Center when enabling the 5G or refresh rate tile.
+
 ## r2612.2 — 2026-12-26
 
 `versionCode 146`. Upgrade directly from `r2612.1 / 145`. This release targets MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.

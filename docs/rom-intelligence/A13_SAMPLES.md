@@ -7,7 +7,20 @@
 | viva，目录 `viva-id-A13-HyperOS1` | 印尼 HyperOS 1，`OS1.0.2.0.TGDIDXM`，API 33 | miui-services、截图及安全中心的 DEX 通过目录校验。后两个 APK 资源损坏。 |
 | fuxi，目录 `fuxi-cn-A13_MIUI14` | 国行 MIUI 14，`V14.0.31.0.TMCCNXM`，API 33 | SystemUI、Settings、services、miui-services 共 14 个 DEX 通过目录检查。其余证据见下文。 |
 | xaga，目录 `xaga-in-A13_MIUI14` | 国行 MIUI 14，`V14.0.7.0.TLOCNXM`，API 33 | 已检查的 SystemUI、Settings、framework、services、miui-services、Home、SystemUIPlugin ZIP CRC 均通过 |
-| veux，目录 `veux-id-A13_HyperOS1` | 印尼 HyperOS 1，`OS1.0.10.0.TKCIDXM`，API 33 | services、miui-services CRC 通过；Home / plugin 的 DEX CRC 通过，资源 CRC 失败 |
+| veux，目录 `veux-id-A13_HyperOS1` | 印尼 HyperOS 1，`OS1.0.9.0.TKCIDXM`，API 33 | 从 super.img 重提的十个宿主与目录逐一相同。services、miui-services、截图和安全中心的 DEX 通过校验。后两个 APK 资源损坏。 |
+
+## 四机型复核
+
+系统和 product 标识确认本次 veux 为 `V816.0.9.0.TKCIDXM`。此前的 `OS1.0.10.0` 记录仅供历史对照。重提与目录一致只能证明提取结果可复现。SystemUI 的 APK 摘要以 `bb0c60c06dbb` 开头，独立校验通过的 `classes.dex` 以 `53b2f95955db` 开头，均为 SHA-256。
+
+以下每格只表示 [DexSQL 目录工具](../../tools/dexsql/README.md) 核验后实际查询的 DEX 范围。整组通过不代表资源或签名有效。
+
+| 样本 | 全部主 DEX 与分卷通过 | 仅独立分卷通过 |
+| --- | --- | --- |
+| xaga | SystemUI、Settings、services、miui-services、安全中心 | 无 |
+| fuxi | SystemUI、Settings、services、miui-services | 无 |
+| veux | services、miui-services、截图、安全中心 | SystemUI 的 `classes.dex` |
+| viva | miui-services、截图、安全中心 | SystemUI 的 `classes.dex`、services 的 `classes2.dex` |
 
 xaga、fuxi 的 SystemUI 和 viva 单独通过校验的 SystemUI 第一份 DEX 均定义了 KeyguardPINView.onFinishInflate() 和 View[][] 类型的 mViews。主题里的实际行数、按键位置仍须在运行时核对。
 
@@ -17,7 +30,7 @@ veux 的 SystemUI `classes2.dex` / `classes3.dex`、Settings DEX、framework 部
 已排除受影响条目。DexSQL 仍可能返回这些条目的定义，命中只作线索，零行结果保持未知。
 Home / plugin 的 DEX 也存在 SHA-1 头摘要不一致，因此不将其当作完整原厂包或资源证据。
 
-按[目录工具](../../tools/dexsql/README.md)复核后，xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。上述输入的 DEX 头不能单独证明完整性。xaga 的 SystemUI、Settings、SecurityCenter、services、miui-services 和 veux 的 services 通过 DEX 校验。两个 services 样本均能执行电话注册表的定义与调用查询，xaga SystemUI 在 classes.dex 命中 `SystemUIApplication.onCreate()V`。此处未据损坏的 framework 判断 Application.attach。
+xaga 的 framework、Home、SystemUIPlugin 和 MIUIScreenshot 虽然 ZIP CRC 通过，首个 DEX 的头摘要或校验和仍不匹配。framework 的四个 DEX 均为 SHA-1 头摘要不一致。不能据此判断 Application.attach。xaga、fuxi、veux 的 services 均能执行电话注册表的定义与调用查询。
 机型和地区均不同，不能把所有差异归因于 MIUI / HyperOS。
 
 ## viva 印尼 HyperOS 1
@@ -214,7 +227,10 @@ xaga 与 fuxi 的 [SystemUI 查询](../../tools/dexsql/systemui_interactions.sql
 
 [交互查询](../../tools/dexsql/systemui_interactions.sql)与方法解码覆盖 xaga、fuxi 的 SystemUI 和 veux、viva 独立通过 ZIP CRC、DEX 头摘要与校验和的 `classes.dex`。两份 HyperOS 的 `classes2.dex` 均未通过 CRC，不据此判定其他入口缺失。
 
-- `MiuiQSFactory.createTile(String, boolean)` 经单参重载调用 `createTileInternal(String)`。保留宿主的 `initialize` 和 `postStale`。仅为已开启的两个标识取用 `nfcTileProvider` 提供的新实例。原生 `handleSecondaryClick(View)` 转入 `handleClick(View)`，可改变 NFC 开关。自定义实例须先截断原动作。HyperOS 的 `handleShowStateMessage` 也需隔离。
+- xaga、fuxi 的 SystemUI 与插件分别通过 APK v3 校验。资源表显示两边的磁贴顺序不同，xaga 的系统列表还多出 `pcmode`、`circulateworld`、`powermode`、`screenbutton`、`drivemode` 和 `extremebatterysaver`。基于各自的原字符串追加已开启且缺少的磁贴。veux、viva 的 APK 签名校验未通过，不据此推断其资源列表。
+- xaga 插件的 `miui_volume_content_width_expanded` 与系统界面的 `conversation_single_line_face_pile_avatar_size` 共用数值 `0x7f0701e5`。fuxi 的插件宽度与系统的 `controls_task_view_width_percentage` 共用 `0x7f0701dd`。复用替换前须确认资源实例一致。
+- 四套样本的 `KeyguardPanelViewInjector` 均有触摸与拦截方法、底部视图和面板控制器引用。xaga、fuxi 的 `classes2.dex` 还能确认 `mIndicationArea`、`statusBarKeyguardViewManager` 和 `showGenericBouncer(Z)V`。两份 HyperOS 的后半段调用链待验。
+- `MiuiQSFactory.createTile(String, boolean)` 经单参重载调用 `createTileInternal(String)`。保留宿主的 `initialize` 和 `postStale`。仅为已开启的两个标识取用 `nfcTileProvider` 提供的新实例。原生 `handleSecondaryClick(View)` 转入 `handleClick(View)`，可改变 NFC 开关。自定义实例须先截断原动作。HyperOS 的 `handleShowStateMessage` 也需隔离。veux 的 `handleLongClick` 在 Intent 为空时返回。其 TeleService 清单声明了可导出的 `MiuiFiveGNetworkSetting`。
 - `QSTileImpl.handleDestroy()` 对监听中的磁贴调用 `handleSetListening(false)`。5G 观察者和刷新频率服务随实例释放。振动使用公共 `QSTileImpl.click(View)` 和 `mState.state`。
 - `NavigationBar.setImeWindowStatus(int, IBinder, int, int, boolean)` 的第二参是令牌。国行手势导航会提前返回。只在本显示屏复用 `isImeShown` 与 `calculateBackDispositionHints` 更新返回图标位，保留输入法切换等其他标志。实机仍须确认手势模式下的图标可见性、磁贴点击、振动和实际开关状态。
 

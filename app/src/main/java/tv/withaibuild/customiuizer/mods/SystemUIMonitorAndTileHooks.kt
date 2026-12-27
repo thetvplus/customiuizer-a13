@@ -15,11 +15,11 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import miui.telephony.TelephonyManager
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
-import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.CustomMethodUnhooker
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
+import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import java.lang.ref.WeakReference
 
@@ -63,7 +63,7 @@ object SystemUIMonitorAndTileHooks {
             "com.android.systemui.qs.tileimpl.QSTileImpl\$ResourceIcon", loader, "get", Integer.TYPE
         )
         val message = XposedHelpers.findMethodExactIfExists(nfc, "handleShowStateMessage")
-        val installed = ArrayList<CustomMethodUnhooker>(9)
+        val installed = ArrayList<CustomMethodUnhooker>(8)
         var ready = false
         try {
             installed += ModuleHelper.findAndHookMethod(nfc, "isAvailable", object : MethodHook() {
@@ -149,27 +149,6 @@ object SystemUIMonitorAndTileHooks {
             val tiles = LinkedHashMap<String, Tile>(3)
             if (fiveG) tiles[FIVE_G] = Tile(FIVE_G, R.string.qs_toggle_5g, "ic_qs_m5g", R.drawable.ic_qs_5g)
             if (fps) tiles[FPS] = Tile(FPS, R.string.qs_toggle_fps, "ic_qs_mfps", R.drawable.ic_qs_fps)
-            installed += ModuleHelper.findAndHookMethod("com.android.systemui.SystemUIApplication", loader, "onCreate", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    if (param.throwable != null) return
-                    val app = param.thisObject as? Context ?: return
-                    val id = app.resources.getIdentifier(STOCK, "string", "com.android.systemui")
-                    if (id == 0) return
-                    val stock = app.getString(id)
-                    val names = stock.split(',')
-                    val updated = buildString {
-                        append(stock)
-                        for (name in tiles.keys) if (name !in names) {
-                            if (isNotEmpty()) append(',')
-                            append(name)
-                        }
-                    }
-                    val hooks = MainModule.getResHooks()
-                    if (updated != stock) hooks.setObjectReplacement("com.android.systemui", "string", STOCK, updated)
-                    hooks.setObjectReplacement("miui.systemui.plugin", "string", STOCK, updated)
-                    hooks.setObjectReplacement("miui.systemui.plugin", "string", "quick_settings_tiles_stock", updated)
-                }
-            }) ?: return
             // Both A13 factory overloads initialize the returned tile and post stale themselves.
             installed += ModuleHelper.findAndHookMethod(factory, "createTileInternal", String::class.java, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
@@ -180,6 +159,20 @@ object SystemUIMonitorAndTileHooks {
                     param.returnAndSkip(tile)
                 }
             }) ?: return
+            // The editor and the host have different stock tiles and ordering.
+            val appendTiles = ResourceHooks.StringTransform { stock ->
+                var result = stock
+                for (name in tiles.keys) {
+                    if (name !in stock || stock.split(',').none { it.trim() == name }) {
+                        result += if (result.isEmpty() || result.endsWith(',')) name else ",$name"
+                    }
+                }
+                result
+            }
+            val hooks = MainModule.getResHooks()
+            hooks.transformString("com.android.systemui", STOCK, appendTiles)
+            hooks.transformString("miui.systemui.plugin", STOCK, appendTiles)
+            hooks.transformString("miui.systemui.plugin", "quick_settings_tiles_stock", appendTiles)
             ready = true
         } finally {
             if (!ready) for (handle in installed.asReversed()) ModuleHelper.guarded { handle.unhook() }

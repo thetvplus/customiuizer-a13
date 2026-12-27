@@ -4,6 +4,8 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.pm.ApplicationInfo
+import android.content.res.FakeResources
+import android.content.res.Resources
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.core.net.toUri
@@ -86,6 +88,29 @@ class SystemUiInteractionTest {
         val tile = MiuiNfcTile()
         assertSame(tile, create("custom_FPS", tile))
         assertNull(create("custom_FPS", tile))
+    }
+
+    @Test fun tileListsKeepTheirOwnOrderAndOnlyAppendMissingEnabledSpecs() {
+        install("system_cc_fpstile", "system_fivegtile")
+        val getter = FakeXposedInterface.findHook(Resources::class.java.name, "getString")!!
+        fun stock(pkg: String, name: String, original: String): Any? {
+            val table = object : FakeResources() {
+                override fun getResourcePackageName(id: Int) = pkg
+                override fun getResourceTypeName(id: Int) = "string"
+                override fun getResourceEntryName(id: Int) = name
+            }
+            val chain = FakeChain(getter.executable, table, listOf(0x7f11020b), original, null)
+            return getter.hook.intercept(chain).also { assertEquals(1, chain.proceedCount) }
+        }
+        val host = "com.android.systemui"
+        val plugin = "miui.systemui.plugin"
+        val miui = "miui_quick_settings_tiles_stock"
+        val standard = "quick_settings_tiles_stock"
+        assertEquals("wifi,pcmode,custom_5G,custom_FPS", stock(host, miui, "wifi,pcmode"))
+        assertEquals("bt,wifi,custom_FPS,custom_5G", stock(plugin, standard, "bt,wifi,custom_FPS"))
+        assertEquals("custom_5G,custom_FPS", stock(plugin, miui, ""))
+        assertEquals("custom_5G,wifi,custom_FPS", stock(plugin, standard, "custom_5G,wifi,custom_FPS"))
+        assertEquals("internet,bt", stock(host, standard, "internet,bt"))
     }
 
     @Test fun missingFrameRateServiceNeverFallsThroughToNfc() {

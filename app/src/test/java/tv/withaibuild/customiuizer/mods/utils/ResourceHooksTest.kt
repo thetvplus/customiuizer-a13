@@ -1,6 +1,7 @@
 package tv.withaibuild.customiuizer.mods.utils
 
 import android.app.Application
+import android.content.res.FakeResources
 import android.content.res.Resources
 import android.util.SparseArray
 import org.junit.After
@@ -11,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import tv.withaibuild.customiuizer.mods.FakeChain
 import tv.withaibuild.customiuizer.mods.invokeRecordedRomHook
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.runConcurrently
@@ -133,6 +135,27 @@ class ResourceHooksTest {
         })
         invokeRecordedRomHook(resources, "getString", listOf(id))
         assertEquals("new", invokeRecordedRomHook(resources, "getString", listOf(id)))
+    }
+
+    @Test fun pluginWidthNeverReplacesAnUnrelatedSystemUiDimensionWithTheSameId() {
+        val id = 0x7f0701e5
+        fun table(pkg: String, name: String) = object : FakeResources() {
+            override fun getResourcePackageName(id: Int) = pkg
+            override fun getResourceTypeName(id: Int) = "dimen"
+            override fun getResourceEntryName(id: Int) = name
+        }
+        val plugin = table("miui.systemui.plugin", "miui_volume_content_width_expanded")
+        val system = table("com.android.systemui", "conversation_single_line_face_pile_avatar_size")
+        hooks.setDensityReplacement("miui.systemui.plugin", "dimen", "miui_volume_content_width_expanded", 260f)
+        val getter = FakeXposedInterface.findHook(Resources::class.java.name, "getDimension")!!
+        fun dimension(res: Resources) = getter.hook.intercept(FakeChain(getter.executable, res, listOf(id), 32f, null))
+        assertEquals(260f * plugin.displayMetrics.density, dimension(plugin))
+        assertEquals(32f, dimension(system))
+        hooks.setObjectReplacement("com.android.systemui", "dimen", "conversation_single_line_face_pile_avatar_size", 44f)
+        repeat(2) {
+            assertEquals(44f, dimension(system))
+            assertEquals(260f * plugin.displayMetrics.density, dimension(plugin))
+        }
     }
 
     @Test fun replacingACachedDimensionKeepsTheNativeReturnTypes() {

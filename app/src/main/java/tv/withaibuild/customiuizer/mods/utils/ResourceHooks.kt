@@ -6,14 +6,22 @@ import android.util.SparseIntArray
 import androidx.core.util.isEmpty
 import androidx.core.util.size
 import io.github.libxposed.api.XposedInterface.Chain
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 
 class ResourceHooks {
     private enum class InstallState { UNINSTALLED, INSTALLING, INSTALLED, PARTIAL_FAILED }
-    private enum class ReplacementType { ID, DENSITY, OBJECT }
+    private enum class ReplacementType { ID, DENSITY, OBJECT, STRING }
     private class Replacement(val type: ReplacementType, val value: Any?)
+
+    // SystemUI and its plugin can assign the same numeric ID to unrelated resources.
+    private class Resolved(res: Resources, val entry: Replacement) : WeakReference<Resources>(res)
+
+    internal fun interface StringTransform {
+        fun apply(original: String): String
+    }
 
     private enum class Getter(val method: String) {
         INTEGER("getInteger"), LAYOUT("getLayout"), FRACTION("getFraction"), BOOLEAN("getBoolean"),
@@ -27,7 +35,7 @@ class ResourceHooks {
     private var installedMask = 0
     @Volatile private var fakes = SparseIntArray()
     private val unresolved = ConcurrentHashMap<String, Replacement>()
-    private val active = AtomicReference(SparseArray<Replacement>())
+    private val active = AtomicReference(SparseArray<Resolved>())
 
     private fun interceptResource(getter: Getter, chain: Chain): Any? {
         val ids = fakes
@@ -38,9 +46,20 @@ class ResourceHooks {
         if (unresolved.isEmpty()) return chain.proceed()
         val res = chain.thisObject as? Resources ?: return chain.proceed()
         val current = active.get()
-        val entry = current[id] ?: resolve(res, id, current) ?: return chain.proceed()
+        val cached = current[id]
+        val entry = if (cached?.get() === res) cached.entry else resolve(res, id, current) ?: return chain.proceed()
         val value = when (entry.type) {
             ReplacementType.OBJECT -> entry.value
+            ReplacementType.STRING -> {
+                val original = chain.proceed()
+                if (original !is String) return original
+                return try {
+                    (entry.value as StringTransform).apply(original)
+                } catch (t: Throwable) {
+                    logNonFatal(t)
+                    original
+                }
+            }
             ReplacementType.DENSITY -> try {
                 (entry.value as Float) * res.displayMetrics.density
             } catch (t: Throwable) {
@@ -52,7 +71,7 @@ class ResourceHooks {
         return if (value is Float && (getter == Getter.OFFSET || getter == Getter.SIZE)) value.toInt() else value
     }
 
-    private fun resolve(res: Resources, id: Int, current: SparseArray<Replacement>): Replacement? {
+    private fun resolve(res: Resources, id: Int, current: SparseArray<Resolved>): Replacement? {
         val entry = try {
             val pkg = res.getResourcePackageName(id)
             val type = res.getResourceTypeName(id)
@@ -63,8 +82,8 @@ class ResourceHooks {
             return null
         }
         val copy = current.clone()
-        if (copy.size >= MAX_ACTIVE) copy.removeAt(0)
-        copy.put(id, entry)
+        if (copy.size >= MAX_ACTIVE && copy[id] == null) copy.removeAt(0)
+        copy.put(id, Resolved(res, entry))
         // A replacement registered during lookup invalidates this cache generation.
         active.compareAndSet(current, copy)
         return entry
@@ -152,6 +171,9 @@ class ResourceHooks {
 
     fun setObjectReplacement(pkg: String, type: String, name: String, replacementResValue: Any?) =
         replace(pkg, type, name, ReplacementType.OBJECT, replacementResValue)
+
+    internal fun transformString(pkg: String, name: String, transform: StringTransform) =
+        replace(pkg, "string", name, ReplacementType.STRING, transform)
 
     private fun replace(pkg: String, type: String, name: String, kind: ReplacementType, value: Any?) {
         try {
