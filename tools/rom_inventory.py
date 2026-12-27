@@ -2,7 +2,7 @@
 """ROM sample inventory generator.
 
 Scans a local directory for APK/JAR/unknown ROM sample files, computes
-SHA-256, optionally queries installed Android SDK / Java tooling for
+SHA-256, optionally queries installed Android SDK tools for
 metadata, and produces a JSON or CSV inventory without uploading files.
 """
 from __future__ import annotations
@@ -11,7 +11,6 @@ import argparse
 import csv
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -23,11 +22,8 @@ from typing import Any
 
 
 def sha256(path: Path) -> str:
-    h = hashlib.sha256()
     with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(8192), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def sample_type(path: Path) -> str:
@@ -52,18 +48,15 @@ def tool_available(name: str) -> bool:
 
 
 def try_apkanalyzer(path: Path) -> dict[str, str]:
-    if not tool_available("apkanalyzer"):
-        return {}
     meta: dict[str, str] = {}
     try:
         # apkanalyzer manifest print <apk>
         out = subprocess.check_output(
             ["apkanalyzer", "manifest", "print", str(path)],
-            text=True,
+            encoding="utf-8", errors="replace",
             stderr=subprocess.STDOUT,
             timeout=60,
         )
-        # Very rough XML tag extraction
         pkg = re.search(r'package="([^"]+)"', out)
         if pkg:
             meta["package"] = pkg.group(1)
@@ -85,7 +78,7 @@ def try_aapt(path: Path) -> dict[str, str]:
         try:
             out = subprocess.check_output(
                 [tool, "dump", "badging", str(path)],
-                text=True,
+                encoding="utf-8", errors="replace",
                 stderr=subprocess.DEVNULL,
                 timeout=60,
             )
@@ -101,58 +94,28 @@ def try_aapt(path: Path) -> dict[str, str]:
     return {}
 
 
-def try_javap_classes(path: Path) -> list[str]:
-    if not tool_available("javap"):
-        return []
-    try:
-        with zipfile.ZipFile(path) as zf:
-            classes = [
-                n[:-6].replace("/", ".")
-                for n in zf.namelist()
-                if n.endswith(".class") and not n.startswith("META-INF/")
-            ]
-        return classes
-    except (zipfile.BadZipFile, OSError):
-        return []
-
-
-def try_jadx_summary(path: Path) -> dict[str, Any]:
-    if not tool_available("jadx"):
-        return {}
-    try:
-        out = subprocess.check_output(
-            ["jadx", "-d", "-", "--deobf", str(path)],
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=120,
-        )
-        return {"decompile_output_lines": len(out.splitlines())}
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-        return {}
-
-
 def extract_apk_metadata(path: Path, warnings: list[str]) -> dict[str, Any]:
-    meta: dict[str, Any] = {}
-    if tool_available("apkanalyzer"):
-        meta.update(try_apkanalyzer(path))
-    elif tool_available("aapt") or tool_available("aapt2"):
-        meta.update(try_aapt(path))
-    else:
-        warnings.append("apkanalyzer/aapt/aapt2 not available; APK metadata not extracted")
+    meta = try_apkanalyzer(path) if tool_available("apkanalyzer") else {}
+    if not meta:
+        meta = try_aapt(path)
+    if not meta:
+        warnings.append(f"{path.name}: APK metadata unavailable")
     return meta
 
 
 def extract_jar_metadata(path: Path, warnings: list[str]) -> dict[str, Any]:
-    meta: dict[str, Any] = {}
-    if tool_available("javap"):
-        classes = try_javap_classes(path)
-        meta["class_count"] = len(classes)
-        meta["classes_sample"] = classes[:20]
-    else:
-        warnings.append("javap not available; JAR class listing not performed")
-    if tool_available("jadx"):
-        meta.update(try_jadx_summary(path))
-    return meta
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (zipfile.BadZipFile, OSError) as error:
+        warnings.append(f"{path.name}: {error}")
+        return {}
+    classes = [n[:-6].replace("/", ".") for n in names if n.endswith(".class") and not n.startswith("META-INF/")]
+    return {
+        "class_count": len(classes),
+        "classes_sample": classes[:20],
+        "dex_entries": [n for n in names if re.fullmatch(r"classes[0-9]*\.dex", n)],
+    }
 
 
 def inventory_row(path: Path, base_dir: Path, args: argparse.Namespace, warnings: list[str]) -> dict[str, Any]:
@@ -160,8 +123,9 @@ def inventory_row(path: Path, base_dir: Path, args: argparse.Namespace, warnings
     if ftype == "unknown" and detect_zip(path):
         ftype = "ZIP"
 
+    digest = sha256(path)
     row: dict[str, Any] = {
-        "sampleId": sha256(path),
+        "sampleId": digest,
         "device": args.device or "",
         "codename": args.codename or "",
         "Android": args.android or "",
@@ -173,12 +137,14 @@ def inventory_row(path: Path, base_dir: Path, args: argparse.Namespace, warnings
         "versionName": "",
         "versionCode": "",
         "source_filename": str(path.relative_to(base_dir)),
-        "SHA256": sha256(path),
+        "SHA256": digest,
         "sample_type": ftype,
         "collection_date": args.collection_date or datetime.now(timezone.utc).isoformat(),
         "verification_status": args.status or "UNVERIFIED",
     }
 
+    if not args.with_tools:
+        return row
     if ftype == "APK":
         row.update(extract_apk_metadata(path, warnings))
     elif ftype == "JAR" or ftype == "ZIP":
@@ -203,7 +169,7 @@ def write_csv(rows: list[dict[str, Any]], out: Path) -> None:
     if not rows:
         out.write_text("", encoding="utf-8")
         return
-    keys = list(rows[0].keys())
+    keys = list(dict.fromkeys(key for row in rows for key in row))
     with out.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=keys)
         writer.writeheader()
@@ -226,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         "COMPILE_STUB", "LOCAL_ROM_SAMPLE", "DEVICE_EXTRACTED", "UPSTREAM_REFERENCE", "UNVERIFIED"
     ), help="Verification status for all samples.")
     parser.add_argument("--collection-date", default="", help="ISO-8601 collection date.")
-    parser.add_argument("--with-tools", action="store_true", help="Attempt apkanalyzer/javap/jadx if installed.")
+    parser.add_argument("--with-tools", action="store_true", help="Read APK metadata with Android SDK tools and list JAR/ZIP entries.")
     args = parser.parse_args(argv)
 
     if not args.dir.is_dir():
@@ -234,41 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     warnings: list[str] = []
-    rows: list[dict[str, Any]] = []
-
-    for path in collect_files(args.dir):
-        if not args.with_tools:
-            # basic inventory: sha, name, type
-            ftype = sample_type(path)
-            if ftype == "unknown" and detect_zip(path):
-                ftype = "ZIP"
-            rows.append({
-                "sampleId": sha256(path),
-                "device": args.device or "",
-                "codename": args.codename or "",
-                "Android": args.android or "",
-                "SDK": args.sdk or "",
-                "MIUI_HyperOS": args.miui or "",
-                "build_fingerprint": args.fingerprint or "",
-                "package": "",
-                "process": args.process or "",
-                "versionName": "",
-                "versionCode": "",
-                "source_filename": str(path.relative_to(args.dir)),
-                "SHA256": sha256(path),
-                "sample_type": ftype,
-                "collection_date": args.collection_date or datetime.now(timezone.utc).isoformat(),
-                "verification_status": args.status,
-            })
-        else:
-            rows.append(inventory_row(path, args.dir, args, warnings))
-
-    if not args.with_tools:
-        warnings.append("Tool analysis skipped. Re-run with --with-tools to use apkanalyzer/javap/jadx.")
-    else:
-        for tool in ("apkanalyzer", "aapt", "aapt2", "javap", "jadx"):
-            if not tool_available(tool):
-                warnings.append(f"{tool} not found in PATH; using degraded mode for files that need it")
+    rows = [inventory_row(path, args.dir, args, warnings) for path in collect_files(args.dir)]
 
     out = args.out or Path(f"{args.dir}.json" if args.format == "json" else f"{args.dir}.csv")
     if args.format == "json":

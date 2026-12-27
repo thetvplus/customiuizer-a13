@@ -18,122 +18,24 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
-import shutil
-import struct
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-# Android sparse image constants
-SPARSE_MAGIC = 0xED26FF3A
-SPARSE_HEADER_FMT = "<IHHHHIII I"  # 28 bytes; trailing 4 is checksum in v1.0
-SPARSE_CHUNK_FMT = "<HHII"         # 12 bytes
-CHUNK_RAW = 0xCAC1
-CHUNK_FILL = 0xCAC2
-CHUNK_DONT_CARE = 0xCAC3
-CHUNK_CRC = 0xCAC4
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def is_sparse_image(path: Path) -> bool:
-    try:
-        with path.open("rb") as f:
-            magic = struct.unpack("<I", f.read(4))[0]
-            return magic == SPARSE_MAGIC
-    except (OSError, struct.error):
-        return False
-
-
-def unsparse_head(src: Path, dst: Path, max_bytes: int) -> int:
-    """Unsparse the first `max_bytes` of a sparse image to `dst`.
-
-    Returns the number of bytes written.  Does not overwrite an existing file.
-    """
-    if dst.exists():
-        raise FileExistsError(dst)
-
-    with src.open("rb") as fsrc, dst.open("wb") as fdst:
-        hdr = fsrc.read(28)
-        if len(hdr) < 28:
-            raise ValueError(f"{src}: not a sparse image (too short)")
-        (
-            magic,
-            major,
-            minor,
-            file_hdr_sz,
-            chunk_hdr_sz,
-            blk_sz,
-            total_blks,
-            total_chunks,
-            image_checksum,
-        ) = struct.unpack(SPARSE_HEADER_FMT, hdr)
-        if magic != SPARSE_MAGIC:
-            raise ValueError(f"{src}: bad sparse magic {magic:#x}")
-
-        written = 0
-        for _ in range(total_chunks):
-            if written >= max_bytes:
-                break
-            chunk_data = fsrc.read(12)
-            if len(chunk_data) < 12:
-                break
-            chunk_type, reserved, chunk_sz, total_sz = struct.unpack(
-                SPARSE_CHUNK_FMT, chunk_data
-            )
-            data_len = total_sz - 12
-
-            if chunk_type == CHUNK_RAW:
-                to_read = min(data_len, max_bytes - written)
-                fdst.write(fsrc.read(to_read))
-                if to_read < data_len:
-                    fsrc.seek(data_len - to_read, 1)
-                written += to_read
-            elif chunk_type == CHUNK_FILL:
-                fill_val = fsrc.read(data_len)
-                if not fill_val:
-                    fill_val = b"\x00"
-                repeat_len = min(chunk_sz * blk_sz, max_bytes - written)
-                fdst.write(fill_val * (repeat_len // len(fill_val)))
-                fdst.write(fill_val[: repeat_len % len(fill_val)])
-                written += repeat_len
-            elif chunk_type == CHUNK_DONT_CARE:
-                fill_len = min(chunk_sz * blk_sz, max_bytes - written)
-                fdst.write(b"\x00" * fill_len)
-                written += fill_len
-            elif chunk_type == CHUNK_CRC:
-                fsrc.seek(4, 1)
-            else:
-                fsrc.seek(data_len, 1)
-
-        return written
-
-
-def try_import_liblp() -> Any:
-    try:
-        import liblp
-
-        return liblp
-    except ImportError:
-        return None
+from tools.rom_inventory import sha256
+from tools.rom_part_extractor import is_sparse_image, try_import_liblp, unsparse_head
 
 
 def inspect_super(src: Path, liblp: Any, max_metadata_bytes: int = 8 * 1024 * 1024) -> dict[str, Any]:
     """Return a metadata dict for `src` (sparse or raw super image)."""
     result: dict[str, Any] = {
         "source_path": str(src.resolve()),
-        "source_sha256": sha256_file(src),
+        "source_sha256": sha256(src),
         "is_sparse": is_sparse_image(src),
         "size_bytes": src.stat().st_size,
         "logical_partitions": [],
@@ -149,8 +51,6 @@ def inspect_super(src: Path, liblp: Any, max_metadata_bytes: int = 8 * 1024 * 10
                 result["warnings"].append(f"unsparse failed: {e}")
                 return result
         else:
-            # Copy first chunk if non-sparse and we still want liblp metadata
-            raw = Path(tmp) / "super_head_raw.img"
             with src.open("rb") as fsrc, raw.open("wb") as fdst:
                 fdst.write(fsrc.read(max_metadata_bytes))
 
@@ -171,6 +71,7 @@ def inspect_super(src: Path, liblp: Any, max_metadata_bytes: int = 8 * 1024 * 10
         for part in metadata.partitions:
             name = part.name.decode("utf-8", "replace").rstrip("\x00")
             extents: list[dict[str, Any]] = []
+            zero_bytes = 0
             for ei in range(
                 part.first_extent_index,
                 part.first_extent_index + part.num_extents,
@@ -192,7 +93,8 @@ def inspect_super(src: Path, liblp: Any, max_metadata_bytes: int = 8 * 1024 * 10
                     continue
 
                 if ext.target_type == liblp.LP_TARGET_TYPE_ZERO:
-                    # zero extents have no physical backing
+                    # Logical space without a physical extent in the source image.
+                    zero_bytes += ext.num_sectors * 512
                     continue
 
                 if ext.target_source >= len(metadata.block_devices):
@@ -236,7 +138,7 @@ def inspect_super(src: Path, liblp: Any, max_metadata_bytes: int = 8 * 1024 * 10
                     "first_extent_index": part.first_extent_index,
                     "num_extents": part.num_extents,
                     "attributes": part.attributes,
-                    "size_bytes": sum(e["size_bytes"] for e in extents),
+                    "size_bytes": zero_bytes + sum(e["size_bytes"] for e in extents),
                     "extents": extents,
                 }
             )

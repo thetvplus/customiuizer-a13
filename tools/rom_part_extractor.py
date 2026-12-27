@@ -26,12 +26,11 @@ import struct
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
-# Keep in sync with rom_super_inspector.py
 SPARSE_MAGIC = 0xED26FF3A
-SPARSE_HEADER_FMT = "<IHHHHIII I"
-SPARSE_CHUNK_FMT = "<HHII"
+SPARSE_HEADER = struct.Struct("<IHHHHIIII")
+SPARSE_CHUNK = struct.Struct("<HHII")
 CHUNK_RAW = 0xCAC1
 CHUNK_FILL = 0xCAC2
 CHUNK_DONT_CARE = 0xCAC3
@@ -48,130 +47,75 @@ def is_sparse_image(path: Path) -> bool:
         return False
 
 
-def unsparse(src: Path, dst: Path, progress: bool = True) -> int:
-    """Unsparse a complete sparse image to `dst`. Returns bytes written."""
-    if dst.exists():
-        raise FileExistsError(dst)
+def _copy_bytes(src: BinaryIO, out: BinaryIO, size: int) -> None:
+    while size:
+        block = src.read(min(size, 1024 * 1024))
+        if not block:
+            raise ValueError(f"truncated image: missing {size} bytes")
+        out.write(block)
+        size -= len(block)
 
-    with src.open("rb") as fsrc, dst.open("wb") as fdst:
-        hdr = fsrc.read(28)
-        if len(hdr) < 28:
-            raise ValueError(f"{src}: not a sparse image (too short)")
-        (
-            magic,
-            major,
-            minor,
-            file_hdr_sz,
-            chunk_hdr_sz,
-            blk_sz,
-            total_blks,
-            total_chunks,
-            image_checksum,
-        ) = struct.unpack(SPARSE_HEADER_FMT, hdr)
-        if magic != SPARSE_MAGIC:
-            raise ValueError(f"{src}: bad sparse magic {magic:#x}")
 
-        written = 0
-        for i in range(total_chunks):
-            chunk_data = fsrc.read(12)
-            if len(chunk_data) < 12:
-                break
-            chunk_type, reserved, chunk_sz, total_sz = struct.unpack(
-                SPARSE_CHUNK_FMT, chunk_data
-            )
-            data_len = total_sz - 12
-
-            if chunk_type == CHUNK_RAW:
-                fill_len = chunk_sz * blk_sz
-                fdst.write(fsrc.read(data_len))
-                written += data_len
-                if data_len != fill_len:
-                    # Sparse spec allows data_len < fill_len? pad with zeros
-                    fdst.write(b"\x00" * (fill_len - data_len))
-                    written += fill_len - data_len
-            elif chunk_type == CHUNK_FILL:
-                fill_val = fsrc.read(data_len)
-                if not fill_val:
-                    fill_val = b"\x00"
-                fill_len = chunk_sz * blk_sz
-                fdst.write(fill_val * (fill_len // len(fill_val)))
-                fdst.write(fill_val[: fill_len % len(fill_val)])
-                written += fill_len
-            elif chunk_type == CHUNK_DONT_CARE:
-                fill_len = chunk_sz * blk_sz
-                fdst.write(b"\x00" * fill_len)
-                written += fill_len
-            elif chunk_type == CHUNK_CRC:
-                # CRC-32 per chunk; seek past it
-                fsrc.seek(4, 1)
-            else:
-                fsrc.seek(data_len, 1)
-
-            if progress and i % 50 == 0:
-                print(f"  unsparse chunk {i + 1}/{total_chunks}", file=sys.stderr)
-
-        return written
+def _copy_from_sparse(src: BinaryIO, out: BinaryIO, start: int, length: int, *, head: bool = False) -> int:
+    """Copy a logical byte range without expanding skipped chunks or padding short input."""
+    header = src.read(SPARSE_HEADER.size)
+    if len(header) != SPARSE_HEADER.size:
+        raise ValueError("truncated sparse header")
+    magic, major, _, file_size, chunk_size, block, blocks, chunks, _ = SPARSE_HEADER.unpack(header)
+    if magic != SPARSE_MAGIC or major != 1 or file_size < len(header) or chunk_size < SPARSE_CHUNK.size:
+        raise ValueError("invalid sparse header")
+    if not block or block % 4:
+        raise ValueError("invalid sparse block size")
+    total = block * blocks
+    end = min(length, total) if head else start + length
+    if end > total:
+        raise ValueError("extent exceeds sparse image")
+    src.seek(file_size)
+    pos = 0
+    for _ in range(chunks):
+        if pos >= end:
+            break
+        header = src.read(SPARSE_CHUNK.size)
+        if len(header) != SPARSE_CHUNK.size:
+            raise ValueError("truncated sparse chunk header")
+        kind, _, count, size = SPARSE_CHUNK.unpack(header)
+        src.seek(chunk_size - len(header), 1)
+        payload = size - chunk_size
+        size = count * block
+        if kind == CHUNK_CRC and size == 0 and payload == 4:
+            src.seek(4, 1)
+            continue
+        if kind not in (CHUNK_RAW, CHUNK_FILL, CHUNK_DONT_CARE) or pos + size > total:
+            raise ValueError(f"invalid sparse chunk {kind:#x}")
+        expected = size if kind == CHUNK_RAW else (4 if kind == CHUNK_FILL else 0)
+        if payload != expected:
+            raise ValueError("invalid sparse payload size")
+        skip = min(size, max(0, start - pos))
+        take = min(size, end - pos) - skip
+        if kind == CHUNK_RAW:
+            src.seek(skip, 1)
+            _copy_bytes(src, out, take)
+        else:
+            pattern = src.read(4) if kind == CHUNK_FILL else bytes(4)
+            if len(pattern) != 4:
+                raise ValueError("truncated sparse fill")
+            if take:
+                phase = skip % 4
+                pattern = pattern[phase:] + pattern[:phase]
+                data = pattern * min(256 * 1024, (take + 3) // 4)
+                while take:
+                    written = min(take, len(data))
+                    out.write(data[:written])
+                    take -= written
+        pos += size
+    if pos < end:
+        raise ValueError("incomplete sparse image")
+    return end - start
 
 
 def unsparse_head(src: Path, dst: Path, max_bytes: int) -> int:
-    """Unsparse just the first `max_bytes` of a sparse image."""
-    if dst.exists():
-        raise FileExistsError(dst)
-
-    with src.open("rb") as fsrc, dst.open("wb") as fdst:
-        hdr = fsrc.read(28)
-        if len(hdr) < 28:
-            raise ValueError(f"{src}: not a sparse image (too short)")
-        (
-            magic,
-            major,
-            minor,
-            file_hdr_sz,
-            chunk_hdr_sz,
-            blk_sz,
-            total_blks,
-            total_chunks,
-            image_checksum,
-        ) = struct.unpack(SPARSE_HEADER_FMT, hdr)
-        if magic != SPARSE_MAGIC:
-            raise ValueError(f"{src}: bad sparse magic {magic:#x}")
-
-        written = 0
-        for _ in range(total_chunks):
-            if written >= max_bytes:
-                break
-            chunk_data = fsrc.read(12)
-            if len(chunk_data) < 12:
-                break
-            chunk_type, reserved, chunk_sz, total_sz = struct.unpack(
-                SPARSE_CHUNK_FMT, chunk_data
-            )
-            data_len = total_sz - 12
-
-            if chunk_type == CHUNK_RAW:
-                to_read = min(data_len, max_bytes - written)
-                fdst.write(fsrc.read(to_read))
-                if to_read < data_len:
-                    fsrc.seek(data_len - to_read, 1)
-                written += to_read
-            elif chunk_type == CHUNK_FILL:
-                fill_val = fsrc.read(data_len)
-                if not fill_val:
-                    fill_val = b"\x00"
-                repeat_len = min(chunk_sz * blk_sz, max_bytes - written)
-                fdst.write(fill_val * (repeat_len // len(fill_val)))
-                fdst.write(fill_val[: repeat_len % len(fill_val)])
-                written += repeat_len
-            elif chunk_type == CHUNK_DONT_CARE:
-                fill_len = min(chunk_sz * blk_sz, max_bytes - written)
-                fdst.write(b"\x00" * fill_len)
-                written += fill_len
-            elif chunk_type == CHUNK_CRC:
-                fsrc.seek(4, 1)
-            else:
-                fsrc.seek(data_len, 1)
-
-        return written
+    with src.open("rb") as source, dst.open("xb") as out:
+        return _copy_from_sparse(source, out, 0, max_bytes, head=True)
 
 
 def try_import_liblp() -> Any:
@@ -210,13 +154,11 @@ def estimate_partition_size(super_path: Path, part_name: str, liblp: Any) -> int
     return None
 
 
-def _check_disk_space(path: Path, needed_bytes: int) -> None:
+def check_disk_space(path: Path, needed_bytes: int) -> None:
     """Raise RuntimeError if the filesystem at `path` cannot fit `needed_bytes`."""
     parent = path.resolve()
-    while parent and not parent.exists():
+    while not parent.exists() and parent != parent.parent:
         parent = parent.parent
-    if not parent:
-        parent = Path(".")
     free = shutil.disk_usage(parent).free
     if needed_bytes > free:
         raise RuntimeError(
@@ -241,16 +183,8 @@ def extract_partition(
     if len(metadata.block_devices) == 0:
         raise ValueError(f"{super_path}: no block devices")
 
-    super_device = None
-    for idx, bd in enumerate(metadata.block_devices):
-        if bd.partition_name.decode("utf-8", "replace").rstrip("\x00") == "super":
-            super_device = bd
-            super_device_index = idx
-            break
-
-    if super_device is None:
-        super_device = metadata.block_devices[0]
-        super_device_index = 0
+    super_device_index = next((i for i, bd in enumerate(metadata.block_devices)
+                               if bd.partition_name.rstrip(b"\0") == b"super"), 0)
 
     for p in metadata.partitions:
         name = p.name.decode("utf-8", "replace").rstrip("\x00")
@@ -260,12 +194,20 @@ def extract_partition(
         warnings: list[str] = []
         extent_count = 0
 
-        with out_path.open("wb") as out:
+        sparse = is_sparse_image(super_path)
+        with super_path.open("rb") as sf, out_path.open("wb") as out:
             for ei in range(p.first_extent_index, p.first_extent_index + p.num_extents):
                 if ei >= len(metadata.extents):
                     warnings.append(f"extent index {ei} out of range")
                     break
                 ext = metadata.extents[ei]
+
+                if ext.target_type == liblp.LP_TARGET_TYPE_ZERO:
+                    # Preserve logical offsets without allocating a zero-filled extent.
+                    out.seek(ext.num_sectors * LP_SECTOR_SIZE, 1)
+                    out.truncate()
+                    extent_count += 1
+                    continue
 
                 if ext.target_type != liblp.LP_TARGET_TYPE_LINEAR:
                     warnings.append(
@@ -309,13 +251,12 @@ def extract_partition(
                 start_byte = start_sector * LP_SECTOR_SIZE
                 length = num_sectors * LP_SECTOR_SIZE
 
-                with super_path.open("rb") as sf:
-                    if is_sparse_image(super_path):
-                        # For sparse images, we must unsparse on the fly.
-                        _copy_from_sparse(sf, out, start_byte, length)
-                    else:
-                        sf.seek(start_byte)
-                        out.write(sf.read(length))
+                if sparse:
+                    sf.seek(0)
+                    _copy_from_sparse(sf, out, start_byte, length)
+                else:
+                    sf.seek(start_byte)
+                    _copy_bytes(sf, out, length)
 
                 extent_count += 1
 
@@ -330,74 +271,7 @@ def extract_partition(
     raise ValueError(f"partition '{part_name}' not found in {super_path}")
 
 
-def _copy_from_sparse(sparse_f, out, start_byte: int, length: int) -> None:
-    """Copy `length` bytes starting at `start_byte` from a sparse image."""
-    import struct
-
-    # Re-read sparse header
-    hdr = sparse_f.read(28)
-    (
-        magic,
-        major,
-        minor,
-        file_hdr_sz,
-        chunk_hdr_sz,
-        blk_sz,
-        total_blks,
-        total_chunks,
-        image_checksum,
-    ) = struct.unpack(SPARSE_HEADER_FMT, hdr)
-
-    # Track current byte position in unsparse stream
-    pos = 0
-    end = start_byte + length
-    chunks_read = 0
-
-    while pos < end and chunks_read < total_chunks:
-        chunk_data = sparse_f.read(12)
-        if len(chunk_data) < 12:
-            break
-        chunk_type, reserved, chunk_sz, total_sz = struct.unpack(
-            SPARSE_CHUNK_FMT, chunk_data
-        )
-        data_len = total_sz - 12
-        chunk_len = chunk_sz * blk_sz
-
-        if chunk_type == CHUNK_RAW:
-            raw = sparse_f.read(data_len)
-            # raw size may equal or be less than chunk_len; fill if needed
-            if len(raw) < chunk_len:
-                raw += b"\x00" * (chunk_len - len(raw))
-            if pos + chunk_len > start_byte:
-                out_start = max(0, start_byte - pos)
-                out_end = min(chunk_len, end - pos)
-                out.write(raw[out_start:out_end])
-            pos += chunk_len
-        elif chunk_type == CHUNK_FILL:
-            fill_val = sparse_f.read(data_len)
-            if not fill_val:
-                fill_val = b"\x00"
-            if pos + chunk_len > start_byte:
-                out_start = max(0, start_byte - pos)
-                out_end = min(chunk_len, end - pos)
-                out.write(fill_val * ((out_end - out_start) // len(fill_val)))
-                out.write(fill_val[: (out_end - out_start) % len(fill_val)])
-            pos += chunk_len
-        elif chunk_type == CHUNK_DONT_CARE:
-            if pos + chunk_len > start_byte:
-                out_start = max(0, start_byte - pos)
-                out_end = min(chunk_len, end - pos)
-                out.write(b"\x00" * (out_end - out_start))
-            pos += chunk_len
-        elif chunk_type == CHUNK_CRC:
-            sparse_f.seek(4, 1)
-        else:
-            sparse_f.seek(data_len, 1)
-
-        chunks_read += 1
-
-
-def _cleanup_tree(path: Path, label: str = "temporary workdir") -> None:
+def cleanup_tree(path: Path, label: str = "temporary workdir") -> None:
     if not path.exists():
         return
     try:
@@ -461,14 +335,14 @@ def main(argv: list[str] | None = None) -> int:
                 out = work_dir / f"{name}.img"
                 estimated = estimate_partition_size(args.super, name, liblp)
                 if estimated is not None:
-                    _check_disk_space(out, estimated)
+                    check_disk_space(out, estimated)
                 result = extract_partition(
                     args.super, name, out, liblp, verify=not args.no_verify
                 )
                 print(result)
         finally:
             if not args.keep_workdir and not args.out_dir:
-                _cleanup_tree(work_dir, label="temporary workdir")
+                cleanup_tree(work_dir, label="temporary workdir")
         return 0
 
     if not args.partition:
@@ -486,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         estimated = estimate_partition_size(args.super, args.partition, liblp)
         if estimated is not None:
             print(f"estimated extracted size: {estimated} bytes")
-            _check_disk_space(out, estimated)
+            check_disk_space(out, estimated)
         result = extract_partition(
             args.super, args.partition, out, liblp, verify=not args.no_verify
         )
@@ -494,9 +368,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if not args.keep_workdir and not args.out:
             if out.exists():
-                _cleanup_tree(out, label="temporary partition")
+                cleanup_tree(out, label="temporary partition")
             if work_dir is not None and work_dir.exists():
-                _cleanup_tree(work_dir, label="temporary workdir")
+                cleanup_tree(work_dir, label="temporary workdir")
     return 0
 
 

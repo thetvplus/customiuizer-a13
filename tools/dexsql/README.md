@@ -23,14 +23,23 @@ python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/Sys
 
 `--definitions` 接受完整类、方法或字段描述符。类查询包含该类及其直接声明的成员。`--callers` 追直接调用，`--accesses` 区分读写。结果的 `source_path` 与 `entry_name` 指向声明或访问所在文件。不要把另一个 DEX 的同号索引当成同一个成员。
 
-只传目录和作用域即可检查文件。支持 `framework`、`miui-framework`、`services`、`miui-services`、`systemui`、`plugin`、`screenshot`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，检查主 DEX 与多 DEX 序号连续性，逐个核对 ZIP CRC、SHA-1 头摘要及 Adler-32。任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
+只传目录和作用域即可检查文件。支持 `framework`、`miui-framework`、`services`、`miui-services`、`systemui`、`plugin`、`screenshot`、`settings`、`home` 和 `security`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，检查主 DEX 与多 DEX 序号连续性，逐个核对 ZIP CRC、SHA-1 头摘要及 Adler-32。默认整包检查中任一失败则本批不执行查询。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
+
+## 单个 DEX
+
+部分分卷损坏时，可指定一个宿主的一个条目。工具仅将通过相同校验的该条目交给 DexSQL，输出宿主和条目的 SHA-256，退出后清除临时文件。只认根目录的标准 DEX 名称。查询零行只说明该条目未命中，不能据此判定整个宿主缺少成员。
+
+```sh
+python -m tools.rom_catalog "$ROM" systemui --dex classes.dex --query systemui_interactions
+python -m tools.rom_catalog "$ROM" services --dex classes2.dex --query maintenance_targets
+```
 
 ## 查询清单
 
 | 查询 | 输入与用途 |
 | --- | --- |
 | `alarm_statusbar_contract.sql` | services 的闹钟查询用户与 SystemUI 的闹钟、蓝牙、Wi-Fi、移动网络和电量控件。 |
-| `systemui_interactions.sql` | SystemUI 的磁贴、键盘返回图标和通知取色。 |
+| `systemui_interactions.sql` | SystemUI 的磁贴、锁屏提示区、键盘返回图标和通知取色。 |
 | `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。 |
 | `ios_volume_style_contract.sql` | SystemUI 加载器、音量窗口显示与模糊、独立通知列、进度图层、临时列、原生拖动和触摸区域。 |
 | `launcher_appearance_contract.sql` | 桌面图标创建、标题显示与存储、Dock 初始化和编辑、横向最近任务卡片、缩放与触摸入口。 |

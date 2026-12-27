@@ -2,6 +2,9 @@
 """ROM tool regressions and optional veux image integration tests."""
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 import json
 import os
 import shutil
@@ -10,7 +13,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -53,6 +60,30 @@ class RomInventoryTests(unittest.TestCase):
             self.assertEqual(rc, 0, f"non-zero exit for empty dir: {rc}")
             data = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(data, [])
+
+    def test_mixed_inventory_hashes_once_and_keeps_later_metadata_columns(self):
+        from tools import rom_inventory
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.apk").write_bytes(b"a")
+            with zipfile.ZipFile(root / "b.jar", "w") as jar:
+                jar.writestr("p/One.class", b"")
+                jar.writestr("classes.dex", b"")
+            out = root / "inventory.csv"
+            with (
+                patch.object(rom_inventory, "sha256", wraps=rom_inventory.sha256) as digest,
+                patch.object(rom_inventory, "tool_available", return_value=False),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(0, rom_inventory.main(["-d", tmp, "-o", str(out), "-f", "csv", "--with-tools"]))
+            self.assertEqual(2, digest.call_count)
+            with out.open(encoding="utf-8", newline="") as stream:
+                apk, jar = csv.DictReader(stream)
+            self.assertEqual("", apk["class_count"])
+            self.assertEqual("1", jar["class_count"])
+            self.assertIn("classes.dex", jar["dex_entries"])
+            self.assertEqual(jar["sampleId"], jar["SHA256"])
 
     def test_scan_tools_directory_finds_no_roms(self):
         """Scanning `tools` (no APK/JAR) must not report any APK or JAR samples."""
@@ -107,8 +138,6 @@ class LpOffsetRegressionTests(unittest.TestCase):
 
     def test_veux_like_product_a_offset_no_first_logical_sector_added(self):
         """first_logical_sector=2048, target_data=6144 -> 3145728, not 4194304."""
-        import struct
-        import tempfile
 
         from tools.rom_super_inspector import inspect_super
 
@@ -144,7 +173,8 @@ class LpOffsetRegressionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "super.img"
-            src.write_bytes(struct.pack("<I", 0xED26FF3A) + b"\x00" * 24)
+            src.write_bytes(struct.pack("<IHHHHIIII", 0xED26FF3A, 1, 0, 28, 12, 4096, 1, 1, 0)
+                            + struct.pack("<HHII", 0xCAC3, 0, 1, 12))
             meta = inspect_super(src, FakeLiblp)
 
         self.assertEqual(len(meta["logical_partitions"]), 1)
@@ -162,8 +192,6 @@ class LpOffsetRegressionTests(unittest.TestCase):
 
     def test_multi_extent_partition_preserves_order_and_source(self):
         """A partition with multiple linear extents keeps them in order."""
-        import struct
-        import tempfile
 
         from tools.rom_super_inspector import inspect_super
 
@@ -204,7 +232,8 @@ class LpOffsetRegressionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "super.img"
-            src.write_bytes(struct.pack("<I", 0xED26FF3A) + b"\x00" * 24)
+            src.write_bytes(struct.pack("<IHHHHIIII", 0xED26FF3A, 1, 0, 28, 12, 4096, 1, 1, 0)
+                            + struct.pack("<HHII", 0xCAC3, 0, 1, 12))
             meta = inspect_super(src, FakeLiblp)
 
         part = meta["logical_partitions"][0]
@@ -215,8 +244,6 @@ class LpOffsetRegressionTests(unittest.TestCase):
 
     def test_unsupported_target_type_is_warned_not_crash(self):
         """A non-linear extent must be skipped with a warning."""
-        import struct
-        import tempfile
 
         from tools.rom_super_inspector import inspect_super
 
@@ -252,7 +279,8 @@ class LpOffsetRegressionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "super.img"
-            src.write_bytes(struct.pack("<I", 0xED26FF3A) + b"\x00" * 24)
+            src.write_bytes(struct.pack("<IHHHHIIII", 0xED26FF3A, 1, 0, 28, 12, 4096, 1, 1, 0)
+                            + struct.pack("<HHII", 0xCAC3, 0, 1, 12))
             meta = inspect_super(src, FakeLiblp)
 
         part = meta["logical_partitions"][0]
@@ -263,7 +291,6 @@ class LpOffsetRegressionTests(unittest.TestCase):
 class RomFsProbeTests(unittest.TestCase):
     def test_authoritative_fs_detection_ext4(self):
         """ext4 superblock magic is at 1024+56, not byte 0."""
-        import tempfile
 
         from tools.rom_fs_probe import detect_fs
 
@@ -278,7 +305,6 @@ class RomFsProbeTests(unittest.TestCase):
 
     def test_authoritative_fs_detection_erofs(self):
         """EROFS superblock magic is at 1024."""
-        import tempfile
 
         from tools.rom_fs_probe import detect_fs
 
@@ -292,7 +318,6 @@ class RomFsProbeTests(unittest.TestCase):
 
     def test_authoritative_fs_detection_f2fs(self):
         """F2FS primary superblock magic is at 1024."""
-        import tempfile
 
         from tools.rom_fs_probe import detect_fs
 
@@ -306,7 +331,6 @@ class RomFsProbeTests(unittest.TestCase):
 
     def test_authoritative_fs_detection_squashfs(self):
         """squashfs magic is at byte 0."""
-        import tempfile
 
         from tools.rom_fs_probe import detect_fs
 
@@ -319,7 +343,6 @@ class RomFsProbeTests(unittest.TestCase):
             self.assertEqual(fs, "SQUASHFS")
 
     def test_unknown_when_no_magic(self):
-        import tempfile
 
         from tools.rom_fs_probe import detect_fs
 
@@ -335,20 +358,54 @@ class RomPartExtractorTests(unittest.TestCase):
         rc, out, _ = run_py("rom_part_extractor.py", "--help")
         self.assertEqual(rc, 0, f"--help failed: {out}")
 
-    def test_default_run_cleans_temp_partition(self):
-        """Extracting a partition to a temporary workdir and not passing --out
-        must not leave a file in the current directory."""
-        super_img = veux_super_image()
+    def test_sparse_range_crosses_raw_fill_and_hole_with_extended_headers(self):
+        from tools.rom_part_extractor import _copy_from_sparse
 
+        def chunk(kind, count, data=b""):
+            return struct.pack("<HHII", kind, 0, count, len(data) + 16) + bytes(4) + data
+
+        image = (struct.pack("<IHHHHIIII", 0xED26FF3A, 1, 0, 32, 16, 4, 6, 5, 0) + bytes(4)
+                 + chunk(0xCAC1, 1, b"skip") + chunk(0xCAC2, 2, b"ABCD")
+                 + chunk(0xCAC4, 0, bytes(4)) + chunk(0xCAC3, 2) + chunk(0xCAC1, 1, b"tail"))
+        out = io.BytesIO()
+        self.assertEqual(18, _copy_from_sparse(io.BytesIO(image), out, 5, 18))
+        self.assertEqual(b"BCDABCD" + bytes(8) + b"tai", out.getvalue())
+        with self.assertRaises(ValueError):
+            _copy_from_sparse(io.BytesIO(image[:-2]), io.BytesIO(), 5, 18)
+
+    def test_raw_extent_never_succeeds_on_short_read(self):
+        from tools.rom_part_extractor import _copy_bytes
+
+        with self.assertRaises(ValueError):
+            _copy_bytes(io.BytesIO(b"x"), io.BytesIO(), 2)
+
+    def test_zero_extents_preserve_following_offsets_and_final_length(self):
+        from tools.rom_part_extractor import extract_partition
+        from tools.rom_super_inspector import inspect_super
+
+        part = SimpleNamespace(name=b"system_a", attributes=0, first_extent_index=0, num_extents=3)
+        device = SimpleNamespace(partition_name=b"super", first_logical_sector=1, size=1024)
+        zero = SimpleNamespace(target_type=1, num_sectors=1)
+        linear = SimpleNamespace(target_type=0, num_sectors=1, target_source=0, target_data=1)
+        metadata = SimpleNamespace(partitions=[part], block_devices=[device], extents=[zero, linear, zero])
+        liblp = SimpleNamespace(LP_TARGET_TYPE_LINEAR=0, LP_TARGET_TYPE_ZERO=1, ReadMetadata=lambda *_: metadata)
         with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "super.img", Path(tmp) / "system.img"
+            src.write_bytes(b"a" * 512 + b"b" * 512)
+            result = extract_partition(src, "system_a", out, liblp)
+            self.assertEqual([], result["warnings"])
+            info = inspect_super(src, liblp)["logical_partitions"][0]
+            self.assertEqual(out.stat().st_size, info["size_bytes"])
+            self.assertEqual(bytes(512) + b"b" * 512 + bytes(512), out.read_bytes())
+
+    def test_default_run_cleans_temp_partition(self):
+        super_img = veux_super_image()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TMPDIR": tmp}):
             workdir = Path(tmp)
             rc, out, err = run_py("rom_part_extractor.py", str(super_img), "system_ext_a", cwd=workdir)
             self.assertEqual(rc, 0, out + err)
-            self.assertFalse((workdir / "system_ext_a.img").exists())
-            extracted = Path(out.splitlines()[-1])
-            self.assertEqual("system_ext_a.img", extracted.name)
-            self.assertFalse(extracted.parent.exists(), "temporary partition directory leaked")
-
+            self.assertIn("system_ext_a", out)
+            self.assertEqual([], list(workdir.iterdir()))
 
 
 class RomApkExtractTests(unittest.TestCase):
@@ -357,24 +414,30 @@ class RomApkExtractTests(unittest.TestCase):
         self.assertEqual(rc, 0, f"--help failed: {out}")
 
     def test_default_pipeline_cleans_temp_partition(self):
-        """rom_apk_extract must extract MiuiSystemUI.apk without leaving a
-        1.5GB partition dump in the output directory."""
         super_img = veux_super_image()
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TMPDIR": tmp}):
             out = Path(tmp) / "MiuiSystemUI.apk"
-            rc, out_text, _ = run_py(
+            rc, out_text, err = run_py(
                 "rom_apk_extract.py",
                 str(super_img),
                 "/priv-app/MiuiSystemUI/MiuiSystemUI.apk",
                 "--partition", "system_ext_a",
                 "--out", str(out),
             )
-            self.assertEqual(rc, 0, f"apk extraction failed: {out_text}")
+            self.assertEqual(rc, 0, out_text + err)
             self.assertTrue(out.is_file(), "MiuiSystemUI.apk was not written")
             self.assertEqual({out}, set(out.parent.iterdir()))
             data = json.loads(out_text.splitlines()[-1])
-            self.assertEqual(data["sha256"], "dd2271dfcd6975c0d8997d4a00a7ee975b0b45f7da6737487f4bf7dfed867b94")
+            with out.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            self.assertEqual(data["sha256"], digest)
+            self.assertEqual(data["bytes"], out.stat().st_size)
+            # These identify the extracted bytes only. DEX integrity is checked separately.
+            self.assertIn(digest, {
+                "bb0c60c06dbb773979a0ffe9aa80b626cabff26416d0d54f9cdc48c946c47453",  # OS1.0.9
+                "dd2271dfcd6975c0d8997d4a00a7ee975b0b45f7da6737487f4bf7dfed867b94",  # previous fixture
+            })
 
 
 if __name__ == "__main__":

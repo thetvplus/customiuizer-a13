@@ -3,7 +3,7 @@
 
 Supports two input forms:
 
-1. An ext4/f2fs logical partition image:
+1. An ext4 logical partition image:
    python tools/rom_apk_extract.py system_ext_a.img \
        /priv-app/MiuiSystemUI/MiuiSystemUI.apk --out MiuiSystemUI.apk
 
@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -52,52 +51,9 @@ def _looks_like_super(path: Path) -> bool:
         return False
 
     try:
-        with tempfile.TemporaryDirectory(prefix="rom_apk_extract_probe_") as tmp:
-            raw = Path(tmp) / "super_head.raw"
-            if rom_part_extractor.is_sparse_image(path):
-                rom_part_extractor.unsparse_head(path, raw, 8 * 1024 * 1024)
-            else:
-                with path.open("rb") as src, raw.open("wb") as dst:
-                    dst.write(src.read(8 * 1024 * 1024))
-            metadata = liblp.ReadMetadata(str(raw), 0)
-            return bool(metadata.partitions)
+        return bool(rom_part_extractor.read_metadata(path, liblp).partitions)
     except Exception:
         return False
-
-
-def _check_disk_space(path: Path, needed_bytes: int) -> None:
-    parent = path.resolve()
-    while parent and not parent.exists():
-        parent = parent.parent
-    if not parent:
-        parent = Path(".")
-    free = shutil.disk_usage(parent).free
-    if needed_bytes > free:
-        raise RuntimeError(
-            f"insufficient disk space at {parent}: need {needed_bytes} bytes, "
-            f"have {free} bytes"
-        )
-
-
-def _cleanup_tree(path: Path, label: str = "temporary workdir") -> None:
-    if not path.exists():
-        return
-    try:
-        if path.is_dir():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
-    except OSError as e:
-        size = (
-            sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
-            if path.is_dir()
-            else path.stat().st_size
-        )
-        print(
-            f"WARNING: failed to clean up {label}: {path} ({e}); "
-            f"leftover size: {size} bytes",
-            file=sys.stderr,
-        )
 
 
 def extract_file_from_partition(
@@ -108,15 +64,19 @@ def extract_file_from_partition(
         return {"ok": False, "error": "ext4 Python package not installed"}
 
     try:
-        vol = ext4.Volume(open(partition_image, "rb"))
-        inode = vol.inode_at(internal_path)
-        data = inode.open().read()
-        out_path.write_bytes(data)
-        return {
-            "ok": True,
-            "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
-        }
+        digest = hashlib.sha256()
+        with tempfile.TemporaryDirectory(dir=out_path.parent) as tmp, partition_image.open("rb") as image:
+            inode = ext4.Volume(image).inode_at(internal_path)
+            pending = Path(tmp) / "output"
+            with inode.open() as source, pending.open("wb") as out:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                    out.write(chunk)
+                size = out.tell()
+            if size != inode.i_size:
+                raise ValueError(f"short file: expected {inode.i_size} bytes, got {size}")
+            pending.replace(out_path)
+        return {"ok": True, "bytes": size, "sha256": digest.hexdigest()}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -138,12 +98,12 @@ def extract_file_from_super(
         estimated = rom_part_extractor.estimate_partition_size(super_image, partition_name, liblp)
         if estimated is not None:
             print(f"estimated partition size: {estimated} bytes", file=sys.stderr)
-            _check_disk_space(partition_path, estimated)
+            rom_part_extractor.check_disk_space(partition_path, estimated)
 
         part_result = rom_part_extractor.extract_partition(
             super_image, partition_name, partition_path, liblp
         )
-        if not partition_path.exists():
+        if part_result["warnings"] or not partition_path.exists():
             return {
                 "ok": False,
                 "error": f"partition extraction failed: {part_result}",
@@ -157,7 +117,7 @@ def extract_file_from_super(
         return file_result
     finally:
         if not keep_workdir:
-            _cleanup_tree(work_dir, label="temporary workdir")
+            rom_part_extractor.cleanup_tree(work_dir)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -174,8 +134,6 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep the temporary workdir (debug only).",
     )
     args = parser.parse_args(argv)
-
-    _check_disk_space(args.out, 0)
 
     if _looks_like_super(args.image):
         if not args.partition:

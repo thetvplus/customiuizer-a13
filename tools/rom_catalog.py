@@ -8,8 +8,10 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import zipfile
 import zlib
+from contextlib import nullcontext
 from pathlib import Path
 
 from tools.rom_inventory import sha256
@@ -67,28 +69,40 @@ def locate(root: Path, scope: str) -> Path:
     return matches[0]
 
 
-def dex_entries(path: Path) -> list[str]:
+DEX_NAME = re.compile(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex")
+
+
+def dex_entries(path: Path, *, extract: Path | None = None) -> list[str]:
+    """Verify the whole host, or copy just one named DEX for an isolated query."""
     entries = []
     with zipfile.ZipFile(path) as archive:
         for entry in archive.infolist():
             name = entry.filename
-            if not re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name):
+            if not DEX_NAME.fullmatch(name) or (extract and name != extract.name):
                 continue
             if name in entries:
                 raise ValueError(f"{path.name}!{name}: duplicate entry")
-            with archive.open(entry) as stream:
+            with archive.open(entry) as stream, (extract.open("xb") if extract else nullcontext()) as out:
                 header = stream.read(32)
                 if len(header) != 32 or not re.fullmatch(rb"dex\n0\d\d\0", header[:8]):
                     raise ValueError(f"{path.name}!{name}: invalid DEX header")
                 signature = hashlib.sha1(usedforsecurity=False)
                 checksum = zlib.adler32(header[12:])
-                # Reading to EOF also verifies the ZIP entry CRC. Keep memory bounded for framework.jar.
+                if out:
+                    out.write(header)
+                # Reading to EOF also checks the ZIP CRC, including in single-entry mode.
                 for chunk in iter(lambda: stream.read(256 * 1024), b""):
                     signature.update(chunk)
                     checksum = zlib.adler32(chunk, checksum)
+                    if out:
+                        out.write(chunk)
                 if signature.digest() != header[12:] or checksum != int.from_bytes(header[8:12], "little"):
                     raise ValueError(f"{path.name}!{name}: DEX signature or checksum mismatch")
             entries.append(name)
+    if extract:
+        if not entries:
+            raise ValueError(f"{path.name}: missing {extract.name}")
+        return entries
     if "classes.dex" not in entries:
         raise ValueError(f"{path.name}: missing classes.dex")
     for index in range(2, len(entries) + 1):
@@ -156,11 +170,14 @@ def main(argv=None) -> int:
                         help="class and members, or a single declared method or field")
     parser.add_argument("--callers", action="append", default=[], metavar="METHOD", help="direct invocations")
     parser.add_argument("--accesses", action="append", default=[], metavar="FIELD", help="field reads and writes")
+    parser.add_argument("--dex", metavar="ENTRY", help="verify and query only one classes*.dex in one host")
     parser.add_argument("--limit", type=int, help="optional row limit per statement")
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
     try:
+        if args.dex is not None and (len(args.scope) != 1 or not DEX_NAME.fullmatch(args.dex)):
+            raise ValueError("--dex requires one host and a name such as classes.dex or classes2.dex")
         queries = []
         for name in dict.fromkeys(args.query):
             queries.extend(statements((SQL / f"{name}.sql").read_text(encoding="utf-8")))
@@ -169,16 +186,23 @@ def main(argv=None) -> int:
 
         print(identity(args.rom), flush=True)
         command = [os.getenv("DEXSQL_EXE") or "dexsql", "query"]
-        for scope in dict.fromkeys(args.scope):
-            path = locate(args.rom, scope)
-            print(f"{scope} {path.name} sha256={sha256(path)}", flush=True)
-            print("verified", *dex_entries(path), flush=True)
-            command.extend(("--input", str(path)))
-        if not queries:
-            return 0
-        if args.limit:
-            command.extend(("--limit", str(args.limit)))
-        return run_queries(command, queries)
+        with (tempfile.TemporaryDirectory(prefix="a13-dex-") if args.dex else nullcontext()) as temp:
+            for scope in dict.fromkeys(args.scope):
+                path = locate(args.rom, scope)
+                print(f"{scope} {path.name} sha256={sha256(path)}", flush=True)
+                if temp:
+                    selected = Path(temp) / args.dex
+                    dex_entries(path, extract=selected)
+                    print(f"verified only {args.dex} sha256={sha256(selected)} (partial host)", flush=True)
+                    path = selected
+                else:
+                    print("verified", *dex_entries(path), flush=True)
+                command.extend(("--input", str(path)))
+            if not queries:
+                return 0
+            if args.limit:
+                command.extend(("--limit", str(args.limit)))
+            return run_queries(command, queries)
     except (OSError, ValueError, zipfile.BadZipFile, zlib.error) as error:
         print(f"Unverified input or query: {error}", file=sys.stderr)
         return 1

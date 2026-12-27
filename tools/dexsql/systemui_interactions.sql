@@ -4,7 +4,7 @@ FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE (m.class_descriptor='Lcom/android/systemui/qs/tileimpl/MiuiQSFactory;'
        AND m.method_name IN ('createTile','createTileInternal'))
    OR (m.class_descriptor='Lcom/android/systemui/qs/tileimpl/QSTileImpl;'
-       AND m.method_name IN ('click','refreshState','handleDestroy'))
+       AND m.method_name IN ('click','refreshState','handleDestroy','handleLongClick'))
    OR (m.class_descriptor='Lcom/android/systemui/qs/tiles/MiuiNfcTile;'
        AND m.method_name IN ('isAvailable','getTileLabel','handleSetListening','handleShowStateMessage',
                              'getLongClickIntent','handleClick','handleSecondaryClick','handleUpdateState'))
@@ -25,9 +25,29 @@ WHERE (method_class='Lcom/android/systemui/qs/tileimpl/MiuiQSFactory;' AND metho
    OR (method_class='Lcom/android/systemui/qs/tiles/MiuiNfcTile;'
        AND method_name IN ('handleSecondaryClick','handleUpdateState','handleClick','handleShowStateMessage')
        AND callee_name IN ('handleClick','handleUpdateState','disable','enable','showStateMessage'))
+   OR (method_class='Lcom/android/systemui/qs/tileimpl/QSTileImpl;' AND method_name='handleLongClick'
+       AND callee_name IN ('getLongClickIntent','postStartActivityDismissingKeyguard'))
    OR (method_class='Lcom/android/systemui/qs/tileimpl/QSTileImpl;' AND method_name='handleDestroy'
        AND callee_name='handleSetListening')
 ORDER BY method, callee;
+
+-- Check each owner separately. A single DEX need not include the entire view chain.
+SELECT d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/keyguard/injector/KeyguardPanelViewInjector;'
+       AND m.method_name IN ('onInterceptTouchEvent','onTouchEvent'))
+   OR m.method_descriptor='Lcom/android/systemui/statusbar/phone/StatusBarKeyguardViewManager;->showGenericBouncer(Z)V'
+ORDER BY m.method_descriptor;
+
+SELECT d.entry_name, f.field_descriptor
+FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE (f.class_descriptor='Lcom/android/keyguard/injector/KeyguardPanelViewInjector;'
+       AND f.field_name IN ('mBottomAreaView','mPanelViewController'))
+   OR (f.class_descriptor='Lcom/android/systemui/statusbar/phone/KeyguardBottomAreaView;'
+       AND f.field_name='mIndicationArea')
+   OR (f.class_descriptor='Lcom/android/systemui/statusbar/phone/MiuiNotificationPanelViewController;'
+       AND f.field_name='statusBarKeyguardViewManager')
+ORDER BY f.field_descriptor;
 
 -- Decode setImeWindowStatus to inspect the domestic gesture and display guards.
 SELECT method_descriptor FROM class_methods

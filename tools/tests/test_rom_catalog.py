@@ -69,6 +69,31 @@ class RomCatalogTest(unittest.TestCase):
                 catalog.identity(self.root)
             run.assert_not_called()
 
+    def test_partial_query_only_receives_the_verified_entry_and_cleans_up_after_failure(self):
+        valid = self.dex(b"second")
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", valid[:-1])
+            archive.writestr("classes2.dex", valid)
+
+        def query(args, queries):
+            nonlocal selected
+            selected = Path(args[args.index("--input") + 1])
+            self.assertEqual("classes2.dex", selected.name)
+            self.assertEqual(valid, selected.read_bytes())
+            return 9
+
+        selected = None
+        args = [str(self.root), "services", "--query", "definition_sources", "--dex"]
+        with patch.object(catalog, "run_queries", query), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(9, catalog.main([*args, "classes2.dex"]))
+        self.assertIn("partial host", output.getvalue())
+        self.assertFalse(selected.parent.exists())
+        with patch.object(catalog, "run_queries") as run, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            for name in ("classes.dex", "classes3.dex", "../classes2.dex", ""):
+                self.assertEqual(1, catalog.main([*args, name]))
+            self.assertEqual(1, catalog.main([str(self.root), "services", "home", "--dex", "classes2.dex"]))
+            run.assert_not_called()
+
     def test_missing_dex_cannot_turn_an_incomplete_archive_into_a_negative_match(self):
         for entries in (("classes2.dex",), ("classes.dex", "classes3.dex")):
             with self.subTest(entries=entries):
