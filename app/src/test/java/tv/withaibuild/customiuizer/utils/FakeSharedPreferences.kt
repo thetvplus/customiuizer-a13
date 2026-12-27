@@ -25,12 +25,6 @@ class FakeSharedPreferences : SharedPreferences {
     val activeListenerCount: Int get() = listeners.size
     var beforeRegister: (() -> Unit)? = null
 
-    /**
-     * When true, the first call to registerOnSharedPreferenceChangeListener
-     * throws and does not count. This lets tests distinguish the baseline
-     * initPrefs registration (which may be disabled) from watchPreferenceChange
-     * re-registration.
-     */
     var failFirstRegister: Boolean = false
     private var firstRegisterFailed = false
 

@@ -9,8 +9,6 @@ import org.junit.Before
 import org.junit.Test
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.utils.PrefMap
-import java.util.AbstractMap
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Tests for [SystemServerInstaller] safety boundaries.
@@ -29,24 +27,20 @@ class SystemServerInstallerTest {
         MainModule.mPrefs = PrefMap()
     }
 
-    private fun setThrowingEntrySet(error: Throwable) {
-        val prefs = PrefMap<String, Any>()
-        val throwingMap = object : AbstractMap<String, Any>() {
-            @Suppress("UNCHECKED_CAST")
-            override val entries: MutableSet<MutableMap.MutableEntry<String, Any>>
-                get() = throw error
+    private fun setThrowingAction(error: Throwable) {
+        originalPrefs["controls_backlong_action"] = object : Number() {
+            override fun toInt(): Int = throw error
+            override fun toByte() = toInt().toByte()
+            override fun toDouble() = toInt().toDouble()
+            override fun toFloat() = toInt().toFloat()
+            override fun toLong() = toInt().toLong()
+            override fun toShort() = toInt().toShort()
         }
-        val stateField = PrefMap::class.java.getDeclaredField("state")
-        stateField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val ref = stateField.get(prefs) as AtomicReference<Map<String, Any>>
-        ref.set(throwingMap)
-        MainModule.mPrefs = prefs
     }
 
     @Test
     fun needGlobalActions_rethrowsOutOfMemoryError() {
-        setThrowingEntrySet(OutOfMemoryError("test"))
+        setThrowingAction(OutOfMemoryError("test"))
         try {
             SystemServerInstaller.needGlobalActions()
             fail("expected OutOfMemoryError to be rethrown")
@@ -57,7 +51,7 @@ class SystemServerInstallerTest {
 
     @Test
     fun needGlobalActions_rethrowsStackOverflowError() {
-        setThrowingEntrySet(StackOverflowError("test"))
+        setThrowingAction(StackOverflowError("test"))
         try {
             SystemServerInstaller.needGlobalActions()
             fail("expected StackOverflowError to be rethrown")
@@ -68,7 +62,7 @@ class SystemServerInstallerTest {
 
     @Test
     fun needGlobalActions_rethrowsInternalError() {
-        setThrowingEntrySet(InternalError("test"))
+        setThrowingAction(InternalError("test"))
         try {
             SystemServerInstaller.needGlobalActions()
             fail("expected InternalError to be rethrown")
@@ -79,7 +73,7 @@ class SystemServerInstallerTest {
 
     @Test
     fun needGlobalActions_rethrowsThreadDeath() {
-        setThrowingEntrySet(ThreadDeath())
+        setThrowingAction(ThreadDeath())
         try {
             SystemServerInstaller.needGlobalActions()
             fail("expected ThreadDeath to be rethrown")
@@ -91,7 +85,7 @@ class SystemServerInstallerTest {
     @Test
     fun needGlobalActions_rethrowsWrappedOutOfMemoryError() {
         val oom = OutOfMemoryError("wrapped")
-        setThrowingEntrySet(RuntimeException(oom))
+        setThrowingAction(RuntimeException(oom))
         try {
             SystemServerInstaller.needGlobalActions()
             fail("expected wrapped OutOfMemoryError to be rethrown")
@@ -102,7 +96,7 @@ class SystemServerInstallerTest {
 
     @Test
     fun needGlobalActions_swallowsRuntimeException() {
-        setThrowingEntrySet(RuntimeException("test"))
+        setThrowingAction(RuntimeException("test"))
         assertFalse("runtime exception is logged and path returns false", SystemServerInstaller.needGlobalActions())
     }
 
@@ -154,23 +148,9 @@ class SystemServerInstallerTest {
 
     @Test
     fun needGlobalActions_mediaFallbackPreservedWhenPreferencesThrow() {
-        val prefs = PrefMap<String, Any>()
-        val mediaPlayers = setOf("com.spotify.music")
-        val backing = mutableMapOf(
-            "pref_key_controls_volumemedia_up" to 87,
-            "pref_key_controls_mediaplayer_apps" to mediaPlayers
-        )
-        val throwingMap = object : MutableMap<String, Any> by backing {
-            @Suppress("UNCHECKED_CAST")
-            override val entries: MutableSet<MutableMap.MutableEntry<String, Any>>
-                get() = throw RuntimeException("entry iteration failed")
-        }
-        val stateField = PrefMap::class.java.getDeclaredField("state")
-        stateField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val ref = stateField.get(prefs) as AtomicReference<Map<String, Any>>
-        ref.set(throwingMap)
-        MainModule.mPrefs = prefs
-        assertTrue("media fallback runs even when entrySet threw", SystemServerInstaller.needGlobalActions())
+        setThrowingAction(IllegalStateException("invalid action"))
+        originalPrefs["controls_volumemedia_up"] = 87
+        originalPrefs["controls_mediaplayer_apps"] = setOf("com.spotify.music")
+        assertTrue(SystemServerInstaller.needGlobalActions())
     }
 }

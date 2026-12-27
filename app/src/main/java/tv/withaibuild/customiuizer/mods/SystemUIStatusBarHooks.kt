@@ -9,7 +9,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.telephony.SubscriptionManager
-import android.provider.Settings
 import android.util.SparseIntArray
 import android.util.TypedValue
 import android.view.Gravity
@@ -139,7 +138,6 @@ object SystemUIStatusBarHooks {
         if (MainModule.mPrefs.getBoolean("system_cc_show_stepcount")) {
             StepCounterController.initContext(mContext)
         }
-        Settings.System.putLong(mContext.contentResolver, "systemui_restart_time", java.lang.System.currentTimeMillis())
 
         val swapWifiSignal = MainModule.mPrefs.getBoolean("system_statusbaricons_swap_wifi_mobile")
         val moveSignalLeft = MainModule.mPrefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")

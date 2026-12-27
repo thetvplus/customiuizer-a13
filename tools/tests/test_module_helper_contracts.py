@@ -60,8 +60,8 @@ class ModuleHelperContracts(unittest.TestCase):
                 self.assertEqual("silent = true" in text, name.endswith("Silently"))
             self.ordered(body(helper), "HookInstaller.isRecording()", "resolveClass(", "recordCount(",
                          "throwIfFatal(t)", "recordHookFailure(", "if (!silent) log(")
-        self.assertIn("if (recording) parameterTypes(args)", body("hookExact"))
-        self.assertIn("args.lastIndex", body("parameterTypes"))
+        self.ordered(body("hookExact"), "if (recording)", "args.lastIndex",
+                     "XposedHelpers.findClass(type, target.classLoader)", "recordCount(")
         for reason in ("MEMBER_NOT_FOUND", "CLASS_NOT_FOUND", "HOOK_FAILED"):
             self.assertIn(f"HookFailureReason.{reason}", body("recordHookFailure"))
 

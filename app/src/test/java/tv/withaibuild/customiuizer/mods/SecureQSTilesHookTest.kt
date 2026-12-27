@@ -226,7 +226,7 @@ class SecureQSTilesHookTest {
         val before = fakeBeforeCallback(tile, listOf(view))
         clickHook.beforeHook(before)
 
-        assertFalse("should not skip when mCalledAfterUnlock is set", before.skipped)
+        assertFalse("should not skip when mCalledAfterUnlock is set", before.isSkipped)
         assertFalse("mCalledAfterUnlock should be cleared after use", XposedHelpers.getAdditionalInstanceField(tile, "mCalledAfterUnlock") as? Boolean ?: true)
     }
 
@@ -250,7 +250,7 @@ class SecureQSTilesHookTest {
         val before = fakeBeforeCallback(tile, listOf(view))
         clickHook.beforeHook(before)
 
-        assertFalse("should not skip when screen lock is disabled", before.skipped)
+        assertFalse("should not skip when screen lock is disabled", before.isSkipped)
     }
 
     @Test
@@ -283,7 +283,7 @@ class SecureQSTilesHookTest {
         val before = fakeBeforeCallback(tile, listOf(view))
         clickHook.beforeHook(before)
 
-        assertTrue("should skip when keyguard is secure", before.skipped)
+        assertTrue("should skip when keyguard is secure", before.isSkipped)
     }
 
     @Test
@@ -381,7 +381,7 @@ class SecureQSTilesHookTest {
 
         // Should not throw even if CentralSurfaces post method is a stub; it will be invoked with the cached Method.
         clickHook.beforeHook(before)
-        assertTrue("should still skip because keyguard is secure", before.skipped)
+        assertTrue("should still skip because keyguard is secure", before.isSkipped)
     }
 
     @Test
@@ -473,14 +473,14 @@ class SecureQSTilesHookTest {
         val before = fakeBeforeCallback(tile, listOf(view))
         clickHook.beforeHook(before)
 
-        assertTrue("should skip when spec is present and keyguard is secure", before.skipped)
+        assertTrue("should skip when spec is present and keyguard is secure", before.isSkipped)
 
         XposedHelpers.removeAdditionalInstanceField(tile, "customiuizer.secure_qs_tile_spec")
 
         val beforeMissing = fakeBeforeCallback(tile, listOf(view))
         clickHook.beforeHook(beforeMissing)
 
-        assertFalse("missing spec should fail-open and not skip", beforeMissing.skipped)
+        assertFalse("missing spec should fail-open and not skip", beforeMissing.isSkipped)
     }
 
     @Test
@@ -507,7 +507,7 @@ class SecureQSTilesHookTest {
         val before = fakeBeforeCallback(tileBar, listOf(view))
         clickHook.beforeHook(before)
 
-        assertFalse("bar should not skip when foo is marked", before.skipped)
+        assertFalse("bar should not skip when foo is marked", before.isSkipped)
         assertEquals("foo flag should remain", true,
             XposedHelpers.getAdditionalInstanceField(tileFoo, "mCalledAfterUnlock") as? Boolean)
     }
@@ -690,7 +690,7 @@ class SecureQSTilesHookTest {
 
         clickHook.beforeHook(before)
 
-        assertTrue("bar before hook should skip", before.skipped)
+        assertTrue("bar before hook should skip", before.isSkipped)
         assertEquals("one runnable should be posted", 1, centralSurfaces.postedRunnables.size)
 
         val posted = centralSurfaces.postedRunnables.first()
@@ -720,7 +720,7 @@ class SecureQSTilesHookTest {
         val secondBefore = fakeBeforeCallback(tileBar, listOf(view))
         clickHook.beforeHook(secondBefore)
 
-        assertFalse("second before hook should not skip when mCalledAfterUnlock is set", secondBefore.skipped)
+        assertFalse("second before hook should not skip when mCalledAfterUnlock is set", secondBefore.isSkipped)
         assertEquals("bar mCalledAfterUnlock should be cleared after consumption", false,
             XposedHelpers.getAdditionalInstanceField(tileBar, "mCalledAfterUnlock") as? Boolean)
         assertEquals("foo mCalledAfterUnlock should remain untouched", true,
@@ -756,7 +756,7 @@ class SecureQSTilesHookTest {
         val before = fakeBeforeCallback(tileBar, listOf(view))
         clickHook.beforeHook(before)
 
-        assertTrue("bar with its own spec and keyguard secure should skip", before.skipped)
+        assertTrue("bar with its own spec and keyguard secure should skip", before.isSkipped)
         assertEquals("foo flag should not be touched", true,
             XposedHelpers.getAdditionalInstanceField(tileFoo, "mCalledAfterUnlock") as? Boolean)
     }
@@ -804,7 +804,7 @@ class SecureQSTilesHookTest {
 
         clickHook.beforeHook(before)
 
-        assertTrue("should skip with rebound spec and keyguard secure", before.skipped)
+        assertTrue("should skip with rebound spec and keyguard secure", before.isSkipped)
         assertEquals("one runnable should be posted", 1, centralSurfaces.postedRunnables.size)
 
         centralSurfaces.postedRunnables.first().second.run()

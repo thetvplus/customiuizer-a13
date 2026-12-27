@@ -3,6 +3,8 @@ package tv.withaibuild.customiuizer.prefs
 import android.content.SharedPreferences
 import android.view.KeyEvent
 import tv.withaibuild.customiuizer.mods.utils.ProcessScopes
+import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
+import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.PrefMap
 import tv.withaibuild.customiuizer.utils.preferenceInt
 
@@ -115,7 +117,15 @@ object PreferenceLoadRegistry {
         packageName: String
     ): Boolean {
         if (ProcessScopes.isKnownPackage(packageName)) return true
-        return rules.any { it.predicate.shouldLoad(prefs, packageName) }
+        return rules.any { rule ->
+            try {
+                rule.predicate.shouldLoad(prefs, packageName)
+            } catch (t: Throwable) {
+                RuntimeFatality.throwIfFatal(t)
+                XposedHelpers.log("PreferenceLoadRegistry: ${rule.id}", t)
+                false
+            }
+        }
     }
 
     /** Settings-side scope requests use the same keys and gates as process loading. */

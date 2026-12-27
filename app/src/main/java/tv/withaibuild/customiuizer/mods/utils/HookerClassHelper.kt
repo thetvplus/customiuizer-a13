@@ -5,112 +5,90 @@ import java.lang.reflect.Member
 
 /** API 102 interceptor with before/after callbacks and an optional rewritten argument array. */
 class HookerClassHelper private constructor() {
-    class BeforeHookCallback internal constructor(chain: XposedInterface.Chain) {
-        val member: Member = chain.executable
-        val thisObject: Any? = chain.thisObject
+    interface HookCallback {
+        val isSkipped: Boolean
+        val member: Member
+        val thisObject: Any?
+        val args: Array<Any?>
+        fun getArg(index: Int): Any?
+        fun getArgsCount(): Int
+    }
+
+    interface BeforeHookCallback : HookCallback {
+        fun returnAndSkip(returnValue: Any?)
+        fun throwAndSkip(error: Throwable)
+    }
+
+    interface AfterHookCallback : HookCallback {
+        var result: Any?
+        var throwable: Throwable?
+    }
+
+    // One invocation owns both phases. Never retain the live framework chain.
+    internal class Callback(chain: XposedInterface.Chain) : BeforeHookCallback, AfterHookCallback {
+        override val member: Member = chain.executable
+        override val thisObject: Any? = chain.thisObject
         private val argList = chain.args
-        internal var skipped = false
+        var rewritten: Array<Any?>? = null
             private set
-        internal var result: Any? = null
-            private set
-        internal var throwable: Throwable? = null
-            private set
-        internal var rewritten: Array<Any?>? = null
+        override var isSkipped = false
             private set
 
-        /** Only a writer needs a mutable copy. Readers use getArg and the original proceed(). */
-        val args: Array<Any?>
+        override val args: Array<Any?>
             get() = rewritten ?: (if (argList.isEmpty()) EMPTY_ARGS else argList.toTypedArray()).also { rewritten = it }
 
-        fun getArg(index: Int): Any? {
+        override fun getArg(index: Int): Any? {
             val copy = rewritten
             return if (copy != null) copy[index] else argList[index]
         }
 
-        fun getArgsCount(): Int = argList.size
+        override fun getArgsCount(): Int = argList.size
 
-        fun returnAndSkip(returnValue: Any?) {
-            skipped = true
-            result = returnValue
-            throwable = null
-        }
-
-        fun throwAndSkip(error: Throwable) {
-            skipped = true
-            result = null
-            throwable = error
-        }
-    }
-
-    class AfterHookCallback internal constructor(
-        private val before: BeforeHookCallback,
-        result: Any?,
-        throwable: Throwable?
-    ) {
-        val member: Member get() = before.member
-        val thisObject = before.thisObject
-        val isSkipped get() = before.skipped
-        val args get() = before.args
-        fun getArg(index: Int) = before.getArg(index)
-        fun getArgsCount() = before.getArgsCount()
-
-        private var value = result
-        private var failure = throwable
-        var result: Any?
+        private var value: Any? = null
+        private var failure: Throwable? = null
+        override var result: Any?
             get() = value
             set(result) {
                 value = result
                 failure = null
             }
-        var throwable: Throwable?
+        override var throwable: Throwable?
             get() = failure
             set(error) {
                 value = null
                 failure = error
             }
+
+        override fun returnAndSkip(returnValue: Any?) {
+            isSkipped = true
+            result = returnValue
+        }
+
+        override fun throwAndSkip(error: Throwable) {
+            isSkipped = true
+            throwable = error
+        }
     }
 
     open class MethodHook(@JvmField val mPriority: Int = XposedInterface.PRIORITY_DEFAULT) : XposedInterface.Hooker {
-        // R8 may rename after(). Match its signature once, including inherited callbacks.
-        private val hasAfter = declaresAfterCallback(javaClass)
-
-        private fun declaresAfterCallback(type: Class<*>): Boolean {
-            var current: Class<*>? = type
-            while (current != null && current != MethodHook::class.java) {
-                for (method in current.declaredMethods) {
-                    if (method.returnType == Void.TYPE && method.parameterCount == 1 &&
-                        method.parameterTypes[0] == AfterHookCallback::class.java) return true
-                }
-                current = current.superclass
-            }
-            return false
-        }
-
         @Throws(Throwable::class)
         override fun intercept(chain: XposedInterface.Chain): Any? {
-            val before = BeforeHookCallback(chain)
-            beforeHook(before)
-            var result = before.result
-            var throwable = before.throwable
-            if (before.skipped) {
-                RuntimeFatality.throwIfFatal(throwable)
+            val callback = Callback(chain)
+            beforeHook(callback)
+            if (callback.isSkipped) {
+                RuntimeFatality.throwIfFatal(callback.throwable)
             } else {
                 try {
-                    val args = before.rewritten
-                    result = if (args == null) chain.proceed() else chain.proceed(args)
+                    val args = callback.rewritten
+                    callback.result = if (args == null) chain.proceed() else chain.proceed(args)
                 } catch (t: Throwable) {
                     RuntimeFatality.throwIfFatal(t)
-                    throwable = t
+                    callback.throwable = t
                 }
             }
-            if (hasAfter) {
-                val after = AfterHookCallback(before, result, throwable)
-                afterHook(after)
-                after.throwable?.let { throw it }
-                return after.result
-            }
-            if (throwable != null) throw throwable
-            return result
+            afterHook(callback)
+            callback.throwable?.let { throw it }
+            return callback.result
         }
 
         fun beforeHook(callback: BeforeHookCallback) {

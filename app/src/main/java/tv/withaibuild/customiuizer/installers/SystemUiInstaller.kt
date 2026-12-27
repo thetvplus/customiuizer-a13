@@ -39,24 +39,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 object SystemUiInstaller {
 
     @JvmStatic
-    fun install(lpparam: PackageReadyParam, watchPreferences: Runnable) {
+    fun install(lpparam: PackageReadyParam) {
         val prefs = MainModule.mPrefs
         val pkg = lpparam.packageName
         if (pkg != "com.android.systemui") return
 
         // Home restarts are independent of optional features. Launcher gestures need no UI resources.
         val startup = hasAnySystemUiStartupFeature(prefs)
+        val context = if (startup) ModuleHelper.findContext(lpparam) else null
+        if (context != null) {
+            val now = System.currentTimeMillis()
+            val lastStart = ModuleHelper.guarded(0L) {
+                Settings.System.getLong(context.contentResolver, GlobalActions.SYSTEM_UI_RESTART_TIME, 0L)
+            }
+            if (isWithinSystemUiRestartGuard(lastStart, now)) {
+                GlobalActions.setupStatusBar(lpparam, false)
+                return
+            }
+        }
         val gestures = startup || prefs.asMap().any { (key, value) ->
             key.endsWith("_action") && key.removePrefix("pref_key_").startsWith("launcher_") && preferenceInt(value, 1) > 1
         }
         GlobalActions.setupStatusBar(lpparam, gestures)
         if (!startup) return
+        val marked = context != null && markStartup(context)
+        val columns = prefs.getInt("system_ccgridcolumns", 4).coerceIn(4, 6)
+        val rows = prefs.getInt("system_ccgridrows", 4).coerceIn(3, 10)
 
         if (SystemStatusBarAndClockHooks.hasCustomStatusBarHeight(prefs)) SystemStatusBarAndClockHooks.StatusBarHeightRes()
         if (prefs.getInt("controls_navbarheight", 19) > 19) Controls.NavbarHeightRes()
-        val mContext = ModuleHelper.findContext(lpparam)
-        val restartTime = if (mContext == null) 0L else Settings.System.getLong(mContext.contentResolver, "systemui_restart_time", 0L)
-        val currentTime = java.lang.System.currentTimeMillis()
+        if (columns > 4) MainModule.getResHooks().setObjectReplacement(pkg, "dimen", "qs_control_tiles_columns", columns)
         val networkSpeedViewClass = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.views.NetworkSpeedView", lpparam.classLoader)
         if (networkSpeedViewClass != null) {
             SystemUIStatusBarHooks.newStyle = LinearLayout::class.java.isAssignableFrom(networkSpeedViewClass)
@@ -65,17 +77,16 @@ object SystemUiInstaller {
             private val isHooked = AtomicBoolean()
 
             override fun after(param: AfterHookCallback) {
-                if (param.throwable == null && isHooked.compareAndSet(false, true)) {
-                    val context = XposedHelpers.callMethod(param.thisObject, "getApplicationContext") as? Context ?: return
-                    SystemUIStatusBarHooks.setupStatusBar(context)
-                    watchPreferences.run()
+                if (param.throwable != null || param.isSkipped || isHooked.get()) return
+                val app = (param.thisObject as? Context)?.applicationContext ?: return
+                if (!isHooked.compareAndSet(false, true)) return
+                if (!marked) markStartup(app)
+                if (columns > 4) ModuleHelper.guarded("Control center tile size") {
+                    SystemUIControlCenterHooks.setupGridSize(app, columns)
                 }
+                SystemUIStatusBarHooks.setupStatusBar(app)
             }
         })
-
-        if (isWithinSystemUiRestartGuard(restartTime, currentTime)) {
-            return
-        }
 
         val systemuiRuntime = FeatureDispatcher.createRuntime(pkg, lpparam, lpparam.classLoader, prefs)
 
@@ -137,23 +148,9 @@ object SystemUiInstaller {
         }
         if (prefs.getBoolean("controls_hide_ime_dismiss_button")) Controls.HideImeDismissButtonHook(lpparam)
         if (prefs.getBoolean("system_visualizer")) SystemAudioAndVisualAndMoreHooks.AudioVisualizerHook(lpparam)
-        if (prefs.getBoolean("system_nosilentvibrate")
-            || prefs.getBoolean("system_qs_force_systemfonts")
-            || prefs.getBoolean("system_volumetimer")
-            || prefs.getBoolean("system_qsnolabels")
-            || prefs.getBoolean("system_cc_volume_showpct")
-            || prefs.getBoolean("system_volume_ios")
-            || prefs.getBoolean("system_volumebar_blur_mtk")
-            || prefs.getBoolean("system_cc_hidedate")
-            || prefs.getBoolean("system_cc_hide_shortcuticons")
-            || prefs.getBoolean("system_cc_clocktweak")
-            || prefs.getBoolean("system_cc_tile_roundedrect")
-            || prefs.getStringAsInt("system_cc_bluetooth_tile_style", 1) > 1
-            || (prefs.getBoolean("system_separatevolume") && prefs.getBoolean("system_separatevolume_slider"))
-            || (prefs.getInt("system_volumedialogdelay_collapsed", 0) > 0 || prefs.getInt("system_volumedialogdelay_expanded", 0) > 0)
-            || (prefs.getInt("system_volumeblur_collapsed", 0) > 0 || prefs.getInt("system_volumeblur_expanded", 0) > 0)
-        ) {
-            SystemUIControlCenterHooks.MIUIVolumeDialogHook(lpparam)
+        val controls = prefs.getBoolean("system_statusbarcontrols")
+        if (controls || columns > 4 || rows != 4 || hasPluginFeatures(prefs)) {
+            SystemUIControlCenterHooks.installPluginHooks(lpparam.classLoader, columns, rows, controls)
         }
         FeatureDispatcher.installById("batteryIndicator", systemuiRuntime)
         if (prefs.getBoolean("system_disableanynotif")) SystemNotificationMoreHooks.DisableAnyNotificationHook(lpparam)
@@ -205,7 +202,6 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_allownotiffloat")) SystemAudioAndVisualAndMoreHooks.AllowAllFloatHook(lpparam)
         if (prefs.getBoolean("system_hideqs")) SystemAudioAndVisualAndMoreHooks.HideQSHook(lpparam)
         if (prefs.getBoolean("system_lsalarm")) SystemAudioAndVisualAndMoreHooks.LockScreenAlarmHook(lpparam)
-        if (prefs.getBoolean("system_statusbarcontrols")) SystemUIControlCenterHooks.StatusBarGesturesHook(lpparam)
         if (prefs.getBoolean("system_nonetspeedseparator")) FeatureDispatcher.installById("noNetworkSpeedSeparator", systemuiRuntime)
         if (prefs.getBoolean("system_statusbaricons_clock")) FeatureDispatcher.installById("hideIconsClock", systemuiRuntime)
         if (prefs.getBoolean("system_detailednetspeed_fakedualrow")
@@ -319,7 +315,6 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_statusbar_dualrows")) {
             SystemUIStatusBarHooks.DualRowStatusbarHook(lpparam)
         }
-        if (prefs.getInt("system_ccgridcolumns", 4) > 4 || prefs.getInt("system_ccgridrows", 4) != 4) SystemUIControlCenterHooks.SystemCCGridHook(lpparam)
         if (prefs.getStringAsInt("system_colorizenotifs", 1) > 1) SystemNotificationAndShareHooks.ColorizeNotificationCardHook(lpparam)
         if (prefs.getBoolean("system_notify_openinfw")) SystemUINotificationHooks.OpenNotifyInFloatingWindowHook(lpparam)
         if (prefs.getBoolean("system_fw_noblacklist")) SystemFreeformAndMultiWindowHooks.DisableSideBarSuggestionHook(lpparam)
@@ -332,6 +327,23 @@ object SystemUiInstaller {
         }
         if (prefs.getBoolean("system_nopassword")) SystemLockScreenHooks.NoPasswordHook(lpparam)
     }
+
+    private fun hasPluginFeatures(prefs: PrefMap<String, Any>): Boolean =
+        prefs.getBoolean("system_nosilentvibrate")
+            || prefs.getBoolean("system_qs_force_systemfonts")
+            || prefs.getBoolean("system_volumetimer")
+            || prefs.getBoolean("system_qsnolabels")
+            || prefs.getBoolean("system_cc_volume_showpct")
+            || prefs.getBoolean("system_volume_ios")
+            || prefs.getBoolean("system_volumebar_blur_mtk")
+            || prefs.getBoolean("system_cc_hidedate")
+            || prefs.getBoolean("system_cc_hide_shortcuticons")
+            || prefs.getBoolean("system_cc_clocktweak")
+            || prefs.getBoolean("system_cc_tile_roundedrect")
+            || prefs.getStringAsInt("system_cc_bluetooth_tile_style", 1) > 1
+            || (prefs.getBoolean("system_separatevolume") && prefs.getBoolean("system_separatevolume_slider"))
+            || (prefs.getInt("system_volumedialogdelay_collapsed", 0) > 0 || prefs.getInt("system_volumedialogdelay_expanded", 0) > 0)
+            || (prefs.getInt("system_volumeblur_collapsed", 0) > 0 || prefs.getInt("system_volumeblur_expanded", 0) > 0)
 
     @JvmStatic
     fun hasAnySystemUiStartupFeature(prefs: PrefMap<String, Any>): Boolean {
@@ -370,7 +382,7 @@ object SystemUiInstaller {
         if (prefs.getBoolean("controls_imebackalticon")) return true
         if (prefs.getBoolean("controls_hide_ime_dismiss_button")) return true
         if (prefs.getBoolean("system_visualizer")) return true
-        if (prefs.getBoolean("system_nosilentvibrate") || prefs.getBoolean("system_qs_force_systemfonts") || prefs.getBoolean("system_volumetimer") || prefs.getBoolean("system_qsnolabels") || prefs.getBoolean("system_cc_volume_showpct") || prefs.getBoolean("system_volume_ios") || prefs.getBoolean("system_volumebar_blur_mtk") || prefs.getBoolean("system_cc_hidedate") || prefs.getBoolean("system_cc_hide_shortcuticons") || prefs.getBoolean("system_cc_clocktweak") || prefs.getBoolean("system_cc_tile_roundedrect") || prefs.getStringAsInt("system_cc_bluetooth_tile_style", 1) > 1 || (prefs.getBoolean("system_separatevolume") && prefs.getBoolean("system_separatevolume_slider")) || (prefs.getInt("system_volumedialogdelay_collapsed", 0) > 0 || prefs.getInt("system_volumedialogdelay_expanded", 0) > 0) || (prefs.getInt("system_volumeblur_collapsed", 0) > 0 || prefs.getInt("system_volumeblur_expanded", 0) > 0)) return true
+        if (hasPluginFeatures(prefs)) return true
         if (prefs.getBoolean("system_disableanynotif")) return true
         if (prefs.getBoolean("system_lockscreenshortcuts")) return true
         if (prefs.getBoolean("system_4gtolte") || (prefs.getBoolean("system_statusbar_mobiletype_single") && prefs.getString("system_statusbar_mobile_showname", "").isNotEmpty())) return true
@@ -479,13 +491,11 @@ object SystemUiInstaller {
         return base.startsWith("controls_") || base.startsWith("system_")
     }
 
-    /**
-     * Pure predicate for the restart-time guard. Returns true when the elapsed
-     * time since the last recorded SystemUI restart is shorter than the guard
-     * window, indicating that the heavy runtime setup should be skipped this pass.
-     */
-    @JvmStatic
-    fun isWithinSystemUiRestartGuard(restartTime: Long, currentTime: Long): Boolean {
-        return currentTime - restartTime < 10000
+    private fun markStartup(context: Context): Boolean = ModuleHelper.guarded(false) {
+        Settings.System.putLong(context.contentResolver, GlobalActions.SYSTEM_UI_RESTART_TIME, System.currentTimeMillis())
     }
+
+    @JvmStatic
+    fun isWithinSystemUiRestartGuard(restartTime: Long, currentTime: Long): Boolean =
+        restartTime > 0 && currentTime >= restartTime && currentTime - restartTime < 10_000
 }

@@ -85,19 +85,31 @@ object ModuleHelper {
     ): CustomMethodUnhooker? {
         val recording = HookInstaller.isRecording()
         val operation = if (method == null) HookOperation.EXACT_CONSTRUCTOR else HookOperation.EXACT_METHOD
-        val types = if (recording) parameterTypes(args) else emptyList()
+        var types: List<Class<*>>? = null
         return try {
             val target = clazz ?: resolveClass(className, loader, recording)
+            if (recording) {
+                types = if (args.size <= 1) emptyList() else List(args.lastIndex) { index ->
+                    when (val type = args[index]) {
+                        is Class<*> -> type
+                        is String -> XposedHelpers.findClass(type, target.classLoader)
+                        else -> throw IllegalArgumentException("Invalid parameter type for $className")
+                    }
+                }
+            }
             val handle = if (method == null) {
                 XposedHelpers.findAndHookConstructor(target, *args)
             } else {
                 XposedHelpers.findAndHookMethodWithId(target, method, id, *args)
             }
-            if (recording) recordCount(className, method, operation, types, if (handle == null) 0 else 1)
+            if (types != null) recordCount(className, method, operation, types, if (handle == null) 0 else 1)
             handle
         } catch (t: Throwable) {
             throwIfFatal(t)
-            if (recording) recordHookFailure(className, method, operation, types, t)
+            if (types != null) recordHookFailure(className, method, operation, types, t)
+            else if (recording && t is XposedHelpers.ClassNotFoundError) {
+                HookInstaller.recordClassFailure(className, HookFailureReason.CLASS_NOT_FOUND)
+            }
             if (!silent) log("Failed to hook $className.${method ?: "<init>"}: $t")
             null
         }
@@ -164,11 +176,6 @@ object ModuleHelper {
     private fun resolveClass(name: String, loader: ClassLoader?, recording: Boolean): Class<*> {
         if (recording && loader != null) HookInstaller.resolveClassIfRecording(name, loader)?.let { return it }
         return XposedHelpers.findClass(name, loader)
-    }
-
-    private fun parameterTypes(args: Array<out Any?>): List<Class<*>> {
-        if (args.size <= 1) return emptyList()
-        return List(args.lastIndex) { args[it] as? Class<*> ?: return emptyList() }
     }
 
     private fun recordCount(

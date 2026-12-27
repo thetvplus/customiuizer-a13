@@ -1,6 +1,5 @@
 package tv.withaibuild.customiuizer.mods
 
-import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -81,33 +80,11 @@ abstract class AudioServiceHotPathTestBase {
     }
 
     protected fun fakeBeforeCallback(thisObject: Any?, args: ArrayList<Any?> = ArrayList(), methodName: String = "readSettings"): HookerClassHelper.BeforeHookCallback {
-        val parent = this.javaClass.classLoader!!
-        val executable: java.lang.reflect.Executable? = if (thisObject == null) null else {
-            thisObject.javaClass.getDeclaredMethod(methodName)
-        }
-        val chain = Proxy.newProxyInstance(
-            parent,
-            arrayOf(XposedInterface.Chain::class.java),
-            InvocationHandler { _, method, _ ->
-                when (method.name) {
-                    "getArgs" -> args
-                    "getThisObject" -> thisObject
-                    "getExecutable" -> executable
-                    "proceed" -> null
-                    else -> null
-                }
-            }
-        ) as XposedInterface.Chain
-        val constructor = HookerClassHelper.BeforeHookCallback::class.java.getDeclaredConstructor(XposedInterface.Chain::class.java)
-        constructor.isAccessible = true
-        return constructor.newInstance(chain)
+        val method = thisObject?.javaClass?.getDeclaredMethod(methodName)
+        return HookerClassHelper.Callback(FakeChain(method, thisObject, args, null, null))
     }
 
-    protected fun isSkipped(callback: HookerClassHelper.BeforeHookCallback): Boolean {
-        val field = HookerClassHelper.BeforeHookCallback::class.java.getDeclaredField("skipped")
-        field.isAccessible = true
-        return field.get(callback) as Boolean
-    }
+    protected fun isSkipped(callback: HookerClassHelper.BeforeHookCallback) = callback.isSkipped
 
     protected fun getRecordedHook(targetClassName: String, targetMethodName: String): HookerClassHelper.MethodHook {
         val recorded = FakeXposedInterface.recordedHooks.filter {

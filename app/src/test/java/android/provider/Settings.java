@@ -7,7 +7,7 @@ public final class Settings {
         // Use -2 as "value missing, fall back to def"
         public static final int MISSING = -2;
         private static int overrideValue = MISSING;
-        private static long overrideLong = java.lang.Long.MAX_VALUE;
+        private static long overrideLong;
         private static Throwable throwOnGetIntForUser = null;
 
         public static void setOverrideValue(int value) {
@@ -35,9 +35,6 @@ public final class Settings {
         }
 
         public static long getLong(ContentResolver resolver, String name, long def) {
-            // Returning a large value causes SystemUiInstaller to bail out
-            // early after the minimal always-on hook setup, matching the
-            // restart-time guard path on a real device.
             return overrideLong;
         }
 

@@ -3,6 +3,8 @@ package tv.withaibuild.customiuizer.utils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -147,6 +149,27 @@ class PrefMapTest {
     }
 
     @Test
+    fun setsAreCopiedOnlyOnPublicationAndCannotMutateTheSnapshot() {
+        val apps = linkedSetOf("one", "two")
+        map.replaceSnapshot(mapOf("apps" to apps))
+        map.putAll(mapOf("batch" to apps))
+        map["single"] = apps
+        apps.clear()
+        for (key in listOf("apps", "batch", "single")) {
+            val result = map.getStringSet(key)
+            assertEquals(setOf("one", "two"), result)
+            assertSame(result, map.getStringSet("pref_key_$key"))
+            assertThrows(UnsupportedOperationException::class.java) { (result as MutableSet).clear() }
+        }
+        val snapshot = map.asMap()
+        map.putAll(mapOf("apps" to setOf("one", "two")))
+        assertSame(snapshot, map.asMap())
+        map["apps"] = apps
+        assertTrue(map.getStringSet("apps").isEmpty())
+        assertEquals(setOf("one", "two"), snapshot["apps"])
+    }
+
+    @Test
     fun getObjectNormalizesBothShortAndFullKey() {
         map["pref_key_foo"] = "full"
         assertEquals("full", map.getObject("foo", null))
@@ -194,11 +217,11 @@ class PrefMapTest {
                 val snapshot = map.asMap()
                 if (snapshot.isNotEmpty()) {
                     assertEquals(2, snapshot.size)
-                    assertEquals((snapshot.getValue("pref_key_a") as Int) + 1, snapshot["pref_key_b"])
+                    assertEquals((snapshot.getValue("a") as Int) + 1, snapshot["b"])
                 }
             }
         }
-        assertEquals(mapOf("pref_key_a" to 0, "pref_key_b" to 1), first)
+        assertEquals(mapOf("a" to 0, "b" to 1), first)
         publish(42)
         assertEquals(42, map.getInt("a", 0))
     }

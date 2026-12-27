@@ -7,7 +7,7 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 
-/** A stable remote snapshot requires a second read after registering the listener. */
+/** Register first so a single read also covers changes made during registration. */
 class PreferenceBootstrap(
     private val provider: Function<String, SharedPreferences?>,
     private val name: String,
@@ -36,7 +36,7 @@ class PreferenceBootstrap(
     val lastFailureStage get() = synchronized(lock) { failureStage }
     val lastError get() = synchronized(lock) { failure }
 
-    private fun ready() = current == State.LOADED || current == State.VALID_EMPTY
+    private fun ready(state: State = current) = state == State.LOADED || state == State.VALID_EMPTY
 
     fun resolveRemote(): SharedPreferences? = synchronized(lock) { resolveLocked() }
 
@@ -58,34 +58,26 @@ class PreferenceBootstrap(
         if (ready() || starts >= MAX_ATTEMPTS) return current
         starts++
         val prefs = resolveLocked()
-        val first = prefs?.let { readAll(it, "first_getAll") }
-        if (first == null) {
+        val watching = prefs != null && ensureListenerLocked(prefs)
+        val values = prefs?.let { readAll(it, "startup_getAll") }
+        if (values == null) {
             current = State.UNAVAILABLE
-        } else if (!ensureListenerLocked(prefs)) {
-            publish(first)
-            current = State.SNAPSHOT_PENDING_LISTENER
         } else {
-            val second = readAll(prefs, "second_getAll")
-            if (second == null) {
-                current = State.UNAVAILABLE
-            } else {
-                publish(second)
-                current = if (second.isEmpty()) State.VALID_EMPTY else State.LOADED
-                if (second.isEmpty()) emptyReads++
+            snapshot.replaceSnapshot(values)
+            current = when {
+                !watching -> State.SNAPSHOT_PENDING_LISTENER
+                snapshot.size != 0 -> State.LOADED
+                else -> {
+                    emptyReads++
+                    State.VALID_EMPTY
+                }
             }
         }
         current
     }
 
-    fun ensureWatcher(): State = synchronized(lock) {
-        if (listener != null && ready()) return current
-        val prefs = remote ?: return start()
-        if (!ensureListenerLocked(prefs)) return current
-        val values = readAll(prefs, "ensureWatcher_getAll") ?: return current
-        publish(values)
-        current = if (values.isEmpty()) State.VALID_EMPTY else State.LOADED
-        current
-    }
+    /** Retry transient provider failures before any installer claims the process. */
+    fun prepare(): Boolean = ready(start()) || ready(start())
 
     private fun readAll(prefs: SharedPreferences, stage: String): Map<String?, *>? {
         val values: Map<String?, *>? = try {
@@ -126,39 +118,31 @@ class PreferenceBootstrap(
     }
 
     private fun onPreferenceChanged(prefs: SharedPreferences, key: String?) {
-        val changed = synchronized(lock) {
-            if (!ready() && current != State.SNAPSHOT_PENDING_LISTENER) return
+        val previous: Map<String, Any>
+        val next: Map<String, Any>
+        synchronized(lock) {
+            if (!ready()) return
             val values = readAll(prefs, "listener_getAll") ?: return
-            val keys = if (key == null) {
-                // clear() can remove old keys and restore new ones in one transaction.
-                val previous = HashSet(snapshot.keys)
-                publish(values)
-                previous.addAll(snapshot.keys)
-                previous
+            previous = snapshot.asMap()
+            if (key == null) {
+                snapshot.replaceSnapshot(values)
             } else {
                 val value = values[key]
                 if (value == null) snapshot.remove(key) else snapshot[key] = value
-                null
             }
-            if (listener != null) current = if (snapshot.size == 0) State.VALID_EMPTY else State.LOADED
-            keys
+            next = snapshot.asMap()
+            if (previous === next) return
+            current = if (next.isEmpty()) State.VALID_EMPTY else State.LOADED
         }
-        if (changed != null) changed.forEach(::notifyPreferenceChanged)
-        else if (key != null) notifyPreferenceChanged(key)
+        if (key != null) return notifyPreferenceChanged(key)
+        // A single clear/restore may remove, modify and add keys. Notify outside the lock.
+        for ((name, value) in previous) if (next[name] != value) notifyPreferenceChanged(name)
+        for (name in next.keys) if (name !in previous) notifyPreferenceChanged(name)
     }
 
     private fun notifyPreferenceChanged(key: String) {
-        if (key != "pref_key_systemui_restart_time") ModuleHelper.handlePreferenceChanged(key)
-    }
-
-    private fun publish(source: Map<String?, *>) {
-        if (source.isEmpty()) return snapshot.clear()
-        val values = HashMap<String, Any>(source.size)
-        for ((key, value) in source) {
-            if (key == null || value == null) continue
-            values[if (key.startsWith("pref_key_")) key else "pref_key_$key"] = value
-        }
-        snapshot.replaceSnapshot(values)
+        val stored = if (key.startsWith("pref_key_")) key else "pref_key_$key"
+        if (stored != "pref_key_systemui_restart_time") ModuleHelper.handlePreferenceChanged(stored)
     }
 
     private fun recordFailure(stage: String, error: Throwable?) {

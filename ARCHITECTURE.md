@@ -13,9 +13,7 @@ LSPosed / libxposed
 再读取目标偏好；`system_server` 通过独立的 `onSystemServerStarting` 入口安装。
 NetworkStack、SystemUI 插件进程、Settings / SecurityCenter 的非主进程不进入安装路径。
 
-两个入口各自使用一次原子占用，覆盖 Catalog 与 Legacy Direct Hook；已开始的安装不会因
-偏好变更、重复回调或部分失败重新开始。Launcher / 普通应用的 `Application.attach` 和
-SystemUI 的 `onCreate` 回调还在目标验证后单独占用，失败的原始生命周期调用不触发安装。
+两个入口分别在偏好就绪后原子占用一次，覆盖 Catalog 与 Legacy Direct Hook。已开始的安装不会因偏好变更、重复回调或部分失败重新开始。桌面和普通应用的 `Application.attach`、系统界面的 `onCreate` 只在原调用成功且宿主有效时占用。
 关闭功能不创建业务 Hook、Receiver、Observer 或任务；开启需重启的功能仍遵循原有重启语义。
 
 Installer 按进程分工：SystemServer、SystemUi、Launcher、AndroidPackage、GenericApp、
@@ -26,17 +24,19 @@ InputMethod、Settings、SecurityCenter、PowerKeeper、Wallpaper、Media、Phon
 
 ## 功能身份与安装
 
+开启系统界面功能时，先检查上次启动时间。10 秒内异常重启只保留首页重启接收器，不写回时间。首页主动重启会清除标记。未来时间和空值均不触发保护。控制中心、音量及手势共用 `PluginInstance$Factory.getClassLoader(ApplicationInfo, ClassLoader)`，仅处理 `miui.systemui.plugin`，按返回的加载器实例去重。MIUI 14 的网格复用宿主分页与磁贴，先准备缺页，再调整布局。
+
 Catalog 路径为 `FeatureDispatcher → FeatureInstallRegistry → FeatureSpec`。
 稳定身份为 canonical feature id；别名只用于查找。安装键为进程身份、canonical id 与
 ClassLoader 的对象身份，不能跨 ClassLoader 共用安装状态。
 
-Registry 原子占用 `INSTALLING`，兼容探测与安装完成前不释放占用。
+Registry 先核对进程与阶段，再检查既有状态和条件。通过后原子占用 `INSTALLING`，兼容探测与安装完成前不释放占用。
 条件未启用、进程不匹配或阶段错误不安装；兼容探测失败可重试；已经产生 Hook 的部分失败、
 无法证明无副作用的 installer 异常进入终端失败。明确无 Hook 副作用的失败仍可返回
 `FailedTransient`。成功与部分失败的 Hook 计数由同一转换函数解释。
 
 `HookTargetResolver` 属于各 `FeatureRuntime` 的 ClassLoader；按需、安全发布，
-冷路径缓存访问串行化且有界。`HookInstaller.withSession` 在当前线程内绑定选中的
+冷路径缓存访问串行化且有界。方法与构造器按参数类型的 Class 实例区分重载。`HookInstaller.withSession` 在当前线程内绑定选中的
 variant，`finally` 清除会话，避免 probe 与实际 installer 选择不同目标。
 
 ## 设置界面
@@ -53,11 +53,9 @@ variant，`finally` 清除会话，避免 probe 与实际 installer 选择不同
 
 ## 偏好与所有权
 
-`PreferenceBootstrap` 在监听器注册后再次读取偏好，再原子发布稳定快照。
-二次读取失败可以复用已注册监听器恢复；部分注册失败会先撤销同一监听器。
-全量通知（null key）会替换整个快照，并通知被删除或恢复的键。
-快照构建使用一次可变 Map 填充和一次原子发布，不逐键复制整个不可变快照。
-偏好变化只更新数据，不重置安装状态。
+`PreferenceBootstrap` 先注册监听器，再读取一次完整快照。监听器注册失败会尝试撤销，读取失败则复用已注册的监听器。入口在首次失败时立即重试一次，每个进程最多尝试三次。监听就绪后的空快照有效。未就绪时不占用安装机会。
+
+`PrefMap` 发布时去掉存储前缀并冻结字符串集合。按键读取接受短键和存储键，`asMap()` 返回不可变的短键快照。单键同值写入或删除不存在的键时复用当前快照。全量通知仅派发新增、修改和删除的键。观察者继续收到带 `pref_key_` 前缀的存储键。偏好变化不重置安装状态。
 
 `ModuleHelper` 的 Receiver 注册在框架注册成功后替换旧所有者；注册后抛错会回滚新注册，
 保留旧注册。释放失败进入现有有界 stale 队列。owned Receiver 不允许注册结果落到已移除的桶。
@@ -75,8 +73,7 @@ Observer、View 和短生命周期 controller 保持原有 owner / 弱引用 / �
 ## API 102 原生安装
 
 `XposedHelpers` 的同一原生安装函数处理方法和构造器，统一 priority、`PASSTHROUGH`、handle
-及 unhook。`HookerClassHelper` 保留 A13 的参数改写、提前返回和 after 异常恢复行为，
-不是 API 101 兼容层。固定 ID 只用于 `application.attach` 与 `systemui.application.create`；
+及 unhook。`HookerClassHelper` 的 before 和 after 共享一次调用的状态，按需复制可写参数。保留提前返回、异常恢复和致命异常传播。固定 ID 只用于 `application.attach` 与 `systemui.application.create`；
 对应 API 33 签名已由 xaga framework / SystemUI 验证。ID 赋值失败不安装，安装绝不重试；
 回读失败仅影响诊断，保留 handle。ID 不取代入口原子占用，也不扩展到无交接设计的业务 Hook。
 

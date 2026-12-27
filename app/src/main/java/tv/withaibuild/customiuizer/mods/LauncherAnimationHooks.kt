@@ -152,7 +152,7 @@ object LauncherAnimationHooks {
     }
 
     private fun recentsBlurRatio() =
-        MainModule.mPrefs.getInt("pref_key_system_recents_blur", 100).coerceIn(0, 100) / 100f
+        MainModule.mPrefs.getInt("system_recents_blur", 100).coerceIn(0, 100) / 100f
 
     @JvmStatic
     fun DisableUnlockWallpaperScale(lpparam: PackageReadyParam) {

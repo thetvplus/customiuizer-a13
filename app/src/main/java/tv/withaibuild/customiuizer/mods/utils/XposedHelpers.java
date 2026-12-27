@@ -216,7 +216,7 @@ public final class XposedHelpers {
             private final boolean isExact;
 
             public Constructor(Class<?> clazz, Class<?>[] parameters, boolean isExact) {
-                super(31 * Objects.hash(clazz, isExact) + Arrays.hashCode(parameters));
+                super(31 * (31 * clazz.hashCode() + Boolean.hashCode(isExact)) + Arrays.hashCode(parameters));
                 this.clazz = clazz;
                 this.parameters = parameters;
                 this.isExact = isExact;
@@ -249,7 +249,8 @@ public final class XposedHelpers {
             private final boolean isExact;
 
             public Method(Class<?> clazz, String name, Class<?>[] parameters, boolean isExact) {
-                super(31 * Objects.hash(clazz, name, isExact) + Arrays.hashCode(parameters));
+                super(31 * (31 * (31 * clazz.hashCode() + name.hashCode()) + Boolean.hashCode(isExact))
+                    + Arrays.hashCode(parameters));
                 this.clazz = clazz;
                 this.name = name;
                 this.parameters = parameters;
@@ -523,19 +524,22 @@ public final class XposedHelpers {
     public static Method findMethodExact(Class<?> clazz, String methodName, Class<?>... parameterTypes) {
         MemberCacheKey.Method key = new MemberCacheKey.Method(clazz, methodName, parameterTypes, true);
 
-        return methodCache.computeIfAbsent(key, k -> {
-            Class<?> clz = k.clazz;
-            do {
-                try {
-                    Method method = clz.getDeclaredMethod(k.name, k.parameters);
-                    method.setAccessible(true);
-                    return Optional.of(method);
-                } catch (NoSuchMethodException ignored) {
-                    /* not in this class, continue searching superclasses */
-                }
-            } while ((clz = clz.getSuperclass()) != null);
-            return Optional.empty();
-        }).orElseThrow(() -> new NoSuchMethodError(key.toString()));
+        return methodCache.computeIfAbsent(key, XposedHelpers::lookupExactMethod)
+            .orElseThrow(() -> new NoSuchMethodError(key.toString()));
+    }
+
+    private static Optional<Method> lookupExactMethod(MemberCacheKey.Method k) {
+        Class<?> clz = k.clazz;
+        do {
+            try {
+                Method method = clz.getDeclaredMethod(k.name, k.parameters);
+                method.setAccessible(true);
+                return Optional.of(method);
+            } catch (NoSuchMethodException ignored) {
+                /* not in this class, continue searching superclasses */
+            }
+        } while ((clz = clz.getSuperclass()) != null);
+        return Optional.empty();
     }
 
     /**
@@ -607,17 +611,13 @@ public final class XposedHelpers {
     }
 
     public static Method findMethodBestMatch(Class<?> clazz, String methodName, Class<?>... parameterTypes) {
-        // find the exact matching method first
-        try {
-            return findMethodExact(clazz, methodName, parameterTypes);
-        } catch (NoSuchMethodError ignored) {
-            /* exact match not found, fall through to best-match search */
-        }
-
-        // then find the best match
         MemberCacheKey.Method key = new MemberCacheKey.Method(clazz, methodName, parameterTypes, false);
 
         return methodCache.computeIfAbsent(key, k -> {
+            // Resolve once per call signature, including boxing and assignable overloads.
+            Optional<Method> exact = lookupExactMethod(k);
+            if (exact.isPresent()) return exact;
+
             Method bestMatch = null;
             Class<?> clz = k.clazz;
             boolean considerPrivateMethods = true;
@@ -830,15 +830,18 @@ public final class XposedHelpers {
     public static Constructor<?> findConstructorExact(Class<?> clazz, Class<?>... parameterTypes) {
         MemberCacheKey.Constructor key = new MemberCacheKey.Constructor(clazz, parameterTypes, true);
 
-        return constructorCache.computeIfAbsent(key, k -> {
-            try {
-                Constructor<?> constructor = k.clazz.getDeclaredConstructor(k.parameters);
-                constructor.setAccessible(true);
-                return Optional.of(constructor);
-            } catch (NoSuchMethodException e) {
-                return Optional.empty();
-            }
-        }).orElseThrow(() -> new NoSuchMethodError(key.toString()));
+        return constructorCache.computeIfAbsent(key, XposedHelpers::lookupExactConstructor)
+            .orElseThrow(() -> new NoSuchMethodError(key.toString()));
+    }
+
+    private static Optional<Constructor<?>> lookupExactConstructor(MemberCacheKey.Constructor k) {
+        try {
+            Constructor<?> constructor = k.clazz.getDeclaredConstructor(k.parameters);
+            constructor.setAccessible(true);
+            return Optional.of(constructor);
+        } catch (NoSuchMethodException e) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -898,17 +901,13 @@ public final class XposedHelpers {
      * <p>See {@link #findMethodBestMatch(Class, String, Class...)} for details.
      */
     public static Constructor<?> findConstructorBestMatch(Class<?> clazz, Class<?>... parameterTypes) {
-        // find the exact matching constructor first
-        try {
-            return findConstructorExact(clazz, parameterTypes);
-        } catch (NoSuchMethodError ignored) {
-            /* exact match not found, fall through to best-match search */
-        }
-
-        // then find the best match
         MemberCacheKey.Constructor key = new MemberCacheKey.Constructor(clazz, parameterTypes, false);
 
         return constructorCache.computeIfAbsent(key, k -> {
+            // Resolve once per call signature, including boxing and assignable overloads.
+            Optional<Constructor<?>> exact = lookupExactConstructor(k);
+            if (exact.isPresent()) return exact;
+
             Constructor<?> bestMatch = null;
             Constructor<?>[] constructors = k.clazz.getDeclaredConstructors();
             for (Constructor<?> constructor : constructors) {

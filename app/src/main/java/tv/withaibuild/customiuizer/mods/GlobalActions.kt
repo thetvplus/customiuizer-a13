@@ -189,11 +189,19 @@ object GlobalActions {
         }
     }
 
+    internal const val SYSTEM_UI_RESTART_TIME = "systemui_restart_time"
+
     private class RestartReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             ModuleHelper.guarded("GlobalActions.restart") {
                 when (intent.action) {
-                    ACTION_PREFIX + "RestartSystemUI" -> Process.killProcess(Process.myPid())
+                    ACTION_PREFIX + "RestartSystemUI" -> {
+                        // A restart requested from Settings must apply the new preferences immediately.
+                        ModuleHelper.guarded("Clear SystemUI restart guard") {
+                            Settings.System.putLong(context.contentResolver, SYSTEM_UI_RESTART_TIME, 0L)
+                        }
+                        Process.killProcess(Process.myPid())
+                    }
                     ACTION_PREFIX + "FastReboot" -> {
                         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@guarded
                         performFastReboot(this, pm)

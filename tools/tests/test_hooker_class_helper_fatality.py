@@ -33,10 +33,10 @@ class HookerClassHelperFatalityContractTest(unittest.TestCase):
     def test_host_failure_precedes_after_hook(self):
         body = self.method("intercept")
         check = body.index("RuntimeFatality.throwIfFatal(t)")
-        self.assertLess(body.index("RuntimeFatality.throwIfFatal(throwable)"), body.index("if (hasAfter)"))
+        self.assertLess(body.index("RuntimeFatality.throwIfFatal(callback.throwable)"), body.index("afterHook(callback)"))
         self.assertLess(body.index("chain.proceed()"), check)
         self.assertLess(body.index("chain.proceed(args)"), check)
-        self.assertLess(check, body.index("if (hasAfter)"))
+        self.assertLess(check, body.index("afterHook(callback)"))
 
     def test_constant_hook_java_api(self):
         self.assertIn("@JvmField val DO_NOTHING", self.text)

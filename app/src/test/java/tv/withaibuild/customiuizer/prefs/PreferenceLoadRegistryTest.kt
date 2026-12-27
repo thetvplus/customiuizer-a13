@@ -32,6 +32,22 @@ class PreferenceLoadRegistryTest {
     }
 
     @Test
+    fun malformedRestoredSwitchDoesNotBlockAnotherSelectedRule() {
+        val source = prefs(
+            "pref_key_system_nooverscroll" to true,
+            "pref_key_system_nooverscroll_apps" to setOf(selectedPackage)
+        )
+        val remote = object : SharedPreferences by source {
+            override fun getBoolean(key: String, defValue: Boolean): Boolean {
+                if (key == "pref_key_various_alarmcompat") throw ClassCastException(key)
+                return source.getBoolean(key, defValue)
+            }
+        }
+        assertTrue(PreferenceLoadRegistry.shouldLoad(remote, selectedPackage))
+        assertFalse(PreferenceLoadRegistry.shouldLoad(remote, unrelatedPackage))
+    }
+
+    @Test
     fun alarmCompat_enabledAndSelected_loads() {
         val fake = prefs(
             "pref_key_various_alarmcompat" to true,

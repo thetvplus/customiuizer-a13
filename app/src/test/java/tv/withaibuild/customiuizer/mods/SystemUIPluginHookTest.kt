@@ -4,7 +4,7 @@ import android.content.pm.ApplicationInfo
 import com.android.systemui.miui.volume.MiuiVolumeDialogImpl
 import com.android.systemui.miui.volume.Util
 import com.android.systemui.shared.plugins.PluginInstance
-import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
+import miui.systemui.controlcenter.qs.QSPager
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -13,7 +13,6 @@ import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
-import java.lang.reflect.Proxy
 
 class SystemUIPluginHookTest {
     private val hostLoader = javaClass.classLoader!!
@@ -33,6 +32,46 @@ class SystemUIPluginHookTest {
         Util.sIsNotificationSingle = false
         XposedHelpers.moduleInst = null
         MainModule.mPrefs = PrefMap()
+    }
+
+    @Test fun threeRowsUseNativeExtraPagesWithoutLosingTilesIfCreationFails() {
+        SystemUIControlCenterHooks.installPluginHooks(hostLoader, 4, 3, false)
+        loadPlugin(application("miui.systemui.plugin"), hostLoader)
+        val pager = QSPager()
+        val first = pager.pages.single()
+        pager.records.addAll(1..8)
+        first.tiles.addAll(pager.records)
+        fun distribute() = invokeRecordedRomHook(pager, "distributeTiles", emptyList())
+        pager.failCreate = true
+        distribute()
+        assertEquals(0, first.removals)
+        assertEquals(pager.records, first.tiles)
+        pager.failCreate = false
+        distribute()
+        assertEquals(listOf(4, 4), pager.pages.map { it.tiles.size })
+        assertEquals(pager.records, pager.pages.flatMap { it.tiles })
+        assertSame(pager.header, first.header)
+        assertNull(pager.pages.last().header)
+        assertEquals(1, pager.adapter.changes)
+        assertEquals(3, pager.rows)
+    }
+
+    @Test fun largerGridUsesActualHeaderAndDoesNotRebuildANativeSinglePage() {
+        SystemUIControlCenterHooks.installPluginHooks(hostLoader, 4, 5, false)
+        loadPlugin(application("miui.systemui.plugin"), hostLoader)
+        val pager = QSPager()
+        pager.header.row = 1
+        pager.records.addAll(1..12)
+        val first = pager.pages.single()
+        invokeRecordedRomHook(pager, "distributeTiles", emptyList())
+        assertEquals(0, first.removals)
+        pager.records.addAll(13..16)
+        pager.pages.add(QSPager.Page())
+        invokeRecordedRomHook(pager, "distributeTiles", emptyList())
+        assertSame(first, pager.pages.single())
+        assertEquals(pager.records, first.tiles)
+        assertEquals(5, pager.rows)
+        assertEquals(1, pager.updates)
     }
 
     @Test fun onlyTheRomFactoryOverloadIsHooked() {
@@ -65,6 +104,9 @@ class SystemUIPluginHookTest {
         val plugin = application("miui.systemui.plugin")
         // Only the plugin class changes identity. Framework classes still come from the host.
         val reloaded = object : ClassLoader(hostLoader) {
+            override fun equals(other: Any?) = other === this || other === hostLoader
+            override fun hashCode() = hostLoader.hashCode()
+
             override fun loadClass(name: String, resolve: Boolean): Class<*> {
                 if (name != dialogClass.name) return super.loadClass(name, resolve)
                 findLoadedClass(name)?.let { return it }
@@ -181,10 +223,7 @@ class SystemUIPluginHookTest {
         invokeRecordedRomHook(factory, "getClassLoader", listOf(info, hostLoader)) { result }
 
     private fun installFactoryHook() {
-        val param = Proxy.newProxyInstance(hostLoader, arrayOf(PackageReadyParam::class.java)) { _, method, _ ->
-            if (method.name == "getClassLoader") hostLoader else null
-        } as PackageReadyParam
-        SystemUIControlCenterHooks.MIUIVolumeDialogHook(param)
+        SystemUIControlCenterHooks.installPluginHooks(hostLoader, 4, 4, false)
     }
 
     private fun installTimeoutHook(): MiuiVolumeDialogImpl {

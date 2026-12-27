@@ -1,7 +1,6 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.app.PendingIntent
-import android.provider.Settings
 import com.android.systemui.statusbar.notification.NotificationSettingsManager
 import com.android.systemui.statusbar.notification.policy.AppMiniWindowManager
 import com.android.systemui.statusbar.notification.policy.MiniWindowPolicy
@@ -79,12 +78,7 @@ class PopupSwipeRefinementTest {
 
     @Test fun swipeAppListAloneKeepsSystemUiAndSystemServerLaunchPathsNative() {
         MainModule.mPrefs[allowFloat] = true
-        Settings.System.setOverrideLong(0L)
-        try {
-            SystemUiInstaller.install(packageParam) {}
-        } finally {
-            Settings.System.setOverrideLong(Long.MAX_VALUE)
-        }
+        SystemUiInstaller.install(packageParam)
         assertNotNull(FakeXposedInterface.findHook(NotificationSettingsManager::class.java.name, "canSlide"))
         assertNull(FakeXposedInterface.findHook(AppMiniWindowManager::class.java.name, "launchMiniWindowActivity"))
 

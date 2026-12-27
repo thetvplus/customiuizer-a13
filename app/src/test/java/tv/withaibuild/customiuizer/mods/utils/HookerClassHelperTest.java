@@ -32,6 +32,30 @@ public class HookerClassHelperTest {
     }
 
     @Test
+    public void inheritedAfterSeesTheSameInvocationAndCanRecoverSkippedFailure() throws Throwable {
+        FakeChain chain = host(null);
+        Throwable failure = new IllegalArgumentException("skip");
+        class Recover extends HookerClassHelper.MethodHook {
+            Object invocation;
+            boolean recovered;
+
+            @Override protected void after(HookerClassHelper.AfterHookCallback callback) {
+                recovered = invocation == callback && callback.isSkipped() && callback.getThrowable() == failure;
+                callback.setResult("recovered");
+            }
+        }
+        Recover hook = new Recover() {
+            @Override protected void before(HookerClassHelper.BeforeHookCallback callback) {
+                invocation = callback;
+                callback.throwAndSkip(failure);
+            }
+        };
+        assertEquals("recovered", hook.intercept(chain));
+        assertTrue(hook.recovered);
+        assertEquals(0, chain.proceedCount);
+    }
+
+    @Test
     public void ordinaryBeforeFailureIsIsolated() throws Throwable {
         FakeChain chain = host(null);
         HookerClassHelper.MethodHook hook = new HookerClassHelper.MethodHook() {

@@ -12,29 +12,16 @@ class SystemUiRestartGuardTest {
     }
 
     @Test
-    fun differenceJustUnderWindow_isWithinGuard() {
-        assertTrue(SystemUiInstaller.isWithinSystemUiRestartGuard(0L, 9999L))
+    fun guardEndsAtTenSeconds() {
+        assertTrue(SystemUiInstaller.isWithinSystemUiRestartGuard(1_000L, 1_000L))
+        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(1_000L, 11_000L))
     }
 
     @Test
-    fun differenceEqualToWindow_isNotWithinGuard() {
-        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(0L, 10000L))
-    }
-
-    @Test
-    fun differenceOverWindow_isNotWithinGuard() {
-        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(0L, 20000L))
-    }
-
-    @Test
-    fun zeroRestartTime_normalStartup_isNotWithinGuard() {
-        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(0L, 30000L))
-    }
-
-    @Test
-    fun restartTimeInFuture_maintainsExpressionSemantics() {
-        // currentTime < restartTime, so currentTime - restartTime is negative,
-        // which is less than 10000, therefore within guard.
-        assertTrue(SystemUiInstaller.isWithinSystemUiRestartGuard(1000L, 500L))
+    fun missingTimeAndClockRollbackDoNotDisableFeatures() {
+        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(0L, 1L))
+        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(1_000L, 500L))
+        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(Long.MAX_VALUE, 1_000L))
+        assertFalse(SystemUiInstaller.isWithinSystemUiRestartGuard(Long.MIN_VALUE, 1_000L))
     }
 }

@@ -31,9 +31,9 @@ object FeatureDispatcher {
         prefs: PrefMap<String, Any>
     ): FeatureRuntime = FeatureRuntime(processName, lpparam, classLoader, prefs)
     @JvmStatic
-    fun installById(featureId: String, runtime: FeatureRuntime): Boolean = try {
+    fun installById(featureId: String, runtime: FeatureRuntime): Boolean {
         val feature = FeatureId.fromString(featureId)
-        if (feature == null) {
+        return if (feature == null) {
             DiagnosticRecorder.record(
                 id = DiagnosticIds.UNKNOWN_FEATURE_ID,
                 installation = InstallOutcome.FAILED,
@@ -44,12 +44,6 @@ object FeatureDispatcher {
         } else {
             install(feature, runtime)
         }
-    } catch (fatal: OutOfMemoryError) {
-        throw fatal
-    } catch (fatal: VirtualMachineError) {
-        throw fatal
-    } catch (fatal: ThreadDeath) {
-        throw fatal
     }
     @JvmStatic
     fun install(feature: FeatureId, runtime: FeatureRuntime): Boolean {
@@ -74,19 +68,6 @@ object FeatureDispatcher {
             )
             return false
         }
-        return try {
-            FeatureInstallRegistry.installById(
-                feature.canonicalId,
-                scope,
-                phase,
-                runtime
-            ).isActive
-        } catch (fatal: OutOfMemoryError) {
-            throw fatal
-        } catch (fatal: VirtualMachineError) {
-            throw fatal
-        } catch (fatal: ThreadDeath) {
-            throw fatal
-        }
+        return FeatureInstallRegistry.installById(feature.canonicalId, scope, phase, runtime).isActive
     }
 }

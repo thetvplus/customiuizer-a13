@@ -2,13 +2,14 @@ package tv.withaibuild.customiuizer.mods.utils
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import tv.withaibuild.customiuizer.mods.catalog.CompatibilityState
 import tv.withaibuild.customiuizer.mods.diagnostics.InstallOutcome
+import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 
 class HookInstallerSessionTest {
 
@@ -174,7 +175,41 @@ class HookInstallerSessionTest {
     }
 
     @Test
-    fun compatibilityResult_seedsInstallRecords() {
+    fun namedParameterIsRecordedOnTheActualOverload() {
+        val loader = javaClass.classLoader!!
+        val previous = XposedHelpers.moduleInst
+        XposedHelpers.moduleInst = FakeXposedInterface.create()
+        try {
+            val result = HookInstaller.withSession(resolver(loader), contract(), "test", loader) {
+                ModuleHelper.findAndHookMethod(ResolverTestTarget::class.java.name, loader,
+                    "method", "java.lang.String", HookerClassHelper.DO_NOTHING)
+            }
+            assertEquals(InstallOutcome.INSTALLED, result.installation)
+            assertEquals(1, result.records.single().installedCount)
+        } finally {
+            FakeXposedInterface.reset()
+            XposedHelpers.moduleInst = previous
+        }
+    }
+
+    @Test
+    fun staleVariantWithDifferentSignatureCannotSeedInstallation() {
+        val loader = javaClass.classLoader!!
+        val resolver = resolver(loader)
+        val original = contract()
+        val (_, probe) = resolver.evaluateContract(original, "test")
+        val previous = original.allTargets.single()
+        val changed = HookTargetContract("test", requirements = listOf(
+            SingleTargetRequirement(previous.copy(parameterTypes = emptyList()))
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            HookInstaller.withSession(resolver, changed, "test", loader, probe) { fail("stale probe") }
+        }
+        assertFalse(HookInstaller.isRecording())
+    }
+
+    @Test
+    fun probeAloneDoesNotInstallAnExactMethod() {
         val contract = contract()
         val classLoader = this.javaClass.classLoader!!
         val resolver = resolver(classLoader)
@@ -188,9 +223,11 @@ class HookInstallerSessionTest {
             classLoader = classLoader,
             compatibilityResult = compatResult
         ) {
-            // No legacy installer call; passive/exact evidence is already seeded.
+            HookInstaller.recordInstall(ResolverTestTarget::class.java.name, "method", HookOperation.EXACT_METHOD, listOf(String::class.java), 0)
         }
 
-        assertNotNull(result)
+        assertTrue(result.records.single().resolved)
+        assertFalse(result.records.single().installed)
+        assertEquals(0, result.requiredInstalled)
     }
 }

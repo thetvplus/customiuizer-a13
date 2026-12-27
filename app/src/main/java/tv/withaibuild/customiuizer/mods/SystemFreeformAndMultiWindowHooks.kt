@@ -437,8 +437,8 @@ object SystemFreeformAndMultiWindowHooks {
                 val prefs = MainModule.mPrefs
                 if (!prefs.getBoolean(enabledKey)) return
                 val values = prefs.asMap()
-                val allowed = values["pref_key_system_betterpopups_allowfloat_apps"] as? Set<*>
-                val denied = values["pref_key_system_betterpopups_allowfloat_apps_black"] as? Set<*>
+                val allowed = values["system_betterpopups_allowfloat_apps"] as? Set<*>
+                val denied = values["system_betterpopups_allowfloat_apps_black"] as? Set<*>
                 if (allowed?.contains(pkgName) == true) param.result = true
                 else if (denied?.contains(pkgName) == true) param.result = false
             }

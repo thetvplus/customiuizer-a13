@@ -73,7 +73,6 @@ class MainModuleLauncherRoutingTest {
         process: String = "com.miui.home"
     ): MainModule {
         fakeSharedPreferences.reset()
-        fakeSharedPreferences.failFirstRegister = true
         fakeSharedPreferences.setAll(prefs)
         val module = MainModule()
         module.attachFramework(FakeXposedInterface.create()) {}
@@ -89,24 +88,24 @@ class MainModuleLauncherRoutingTest {
     }
 
     @Test
-    fun allOff_doesNotInstallLauncherHooksOrWatcher() {
+    fun allOff_keepsOnlyTheBootstrapListener() {
         val module = moduleWithPrefs(emptyMap())
         module.onPackageReady(packageReadyParam("com.miui.home", "com.miui.home"))
 
         assertEquals(0, FakeXposedInterface.recordedHooks.size)
         assertEquals(0, resourceHookCount())
-        assertEquals(0, fakeSharedPreferences.registerCount)
+        assertEquals(1, fakeSharedPreferences.registerCount)
     }
 
     @Test
-    fun packageReadyOnly_installsResourceHooksButNoAttachHookOrWatcher() {
+    fun packageReadyOnly_installsResourceHooksButNoAttachHook() {
         val module = moduleWithPrefs(mapOf("launcher_horizmargin" to 10))
         module.onPackageReady(packageReadyParam("com.miui.home", "com.miui.home"))
 
         val attachHooks = FakeXposedInterface.recordedHooks.count { it.executable.name == "attach" }
         assertEquals(0, attachHooks)
         assertTrue("resource hooks should be installed", resourceHookCount() > 0)
-        assertEquals(0, fakeSharedPreferences.registerCount)
+        assertEquals(1, fakeSharedPreferences.registerCount)
     }
 
     @Test
@@ -139,7 +138,22 @@ class MainModuleLauncherRoutingTest {
         val attachHooks = FakeXposedInterface.recordedHooks.count { it.executable.name == "attach" }
         assertEquals(0, attachHooks)
         assertEquals(0, resourceHookCount())
-        assertEquals(0, fakeSharedPreferences.registerCount)
+        assertEquals(1, fakeSharedPreferences.registerCount)
+    }
+
+    @Test
+    fun failedRegistrationRecoversBeforeTheApplicationGate() {
+        val module = moduleWithPrefs(emptyMap())
+        fakeSharedPreferences.failFirstRegister = true
+        fakeSharedPreferences.beforeRegister = {
+            if (fakeSharedPreferences.registerAttemptCount == 2) {
+                fakeSharedPreferences.put("launcher_swipedown_action", 2)
+            }
+        }
+        module.onPackageReady(packageReadyParam("com.miui.home", "com.miui.home"))
+        assertEquals(2, fakeSharedPreferences.registerAttemptCount)
+        assertEquals(1, fakeSharedPreferences.activeListenerCount)
+        assertEquals(1, FakeXposedInterface.recordedHooks.count { it.executable.name == "attach" })
     }
 
     @Test

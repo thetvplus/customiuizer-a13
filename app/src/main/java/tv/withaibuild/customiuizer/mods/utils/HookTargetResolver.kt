@@ -34,13 +34,16 @@ open class HookTargetResolver(private val classLoader: ClassLoader) {
         private val NULL = Any()
     }
 
-    private val cache = HashMap<String, Any?>(MAX_CACHE_ENTRIES)
+    // Two plugin loaders can define different classes with the same binary name.
+    private data class Signature(val owner: String, val name: String?, val parameters: List<Class<*>>)
+
+    private val cache = HashMap<Any, Any>(MAX_CACHE_ENTRIES)
     private val resolutionLog = HashMap<String, ResolutionLog>()
 
     /** Resolve a class by name, caching the result (including a negative result). */
     @Synchronized
     open fun resolveClass(className: String, diagnosticId: String = DiagnosticIds.HOOK_TARGET_RESOLVER): Class<*>? {
-        val k = key("class", className)
+        val k = "class#$className"
         val cached = cache[k]
         if (cached != null) return if (cached === NULL) null else cached as Class<*>
 
@@ -66,7 +69,7 @@ open class HookTargetResolver(private val classLoader: ClassLoader) {
         vararg parameterTypes: Class<*>,
         diagnosticId: String = DiagnosticIds.HOOK_TARGET_RESOLVER
     ): Method? {
-        val k = methodKey(className, methodName, parameterTypes)
+        val k = Signature(className, methodName, parameterTypes.asList())
         val cached = cache[k]
         if (cached != null) return if (cached === NULL) null else cached as Method
 
@@ -121,7 +124,7 @@ open class HookTargetResolver(private val classLoader: ClassLoader) {
         vararg parameterTypes: Class<*>,
         diagnosticId: String = DiagnosticIds.HOOK_TARGET_RESOLVER
     ): Constructor<*>? {
-        val k = constructorKey(className, parameterTypes)
+        val k = Signature(className, null, parameterTypes.asList())
         val cached = cache[k]
         if (cached != null) return if (cached === NULL) null else cached as Constructor<*>
 
@@ -174,7 +177,7 @@ open class HookTargetResolver(private val classLoader: ClassLoader) {
         fieldName: String,
         diagnosticId: String = DiagnosticIds.HOOK_TARGET_RESOLVER
     ): Field? {
-        val k = key("field", className, fieldName)
+        val k = "field#$className#$fieldName"
         val cached = cache[k]
         if (cached != null) return if (cached === NULL) null else cached as Field
 
@@ -437,37 +440,13 @@ open class HookTargetResolver(private val classLoader: ClassLoader) {
         return Resolution(hit, log, compatibility)
     }
 
-    private fun key(vararg parts: String): String = parts.joinToString("#")
-
-    private fun methodKey(className: String, methodName: String, parameterTypes: Array<out Class<*>>): String {
-        return buildString {
-            append("method#").append(className).append('#').append(methodName)
-            for (pt in parameterTypes) {
-                append('#').append(pt.name)
-            }
-        }
-    }
-
-    private fun constructorKey(className: String, parameterTypes: Array<out Class<*>>): String {
-        return buildString {
-            append("constructor#").append(className)
-            for (pt in parameterTypes) {
-                append('#').append(pt.name)
-            }
-        }
-    }
-
-    private fun cacheResult(k: String, v: Any) {
+    private fun cacheResult(k: Any, v: Any) {
         if (cache.size < MAX_CACHE_ENTRIES || cache.containsKey(k)) {
             cache[k] = v
         }
     }
 
-    private fun cacheNull(k: String) {
-        if (cache.size < MAX_CACHE_ENTRIES || cache.containsKey(k)) {
-            cache[k] = NULL
-        }
-    }
+    private fun cacheNull(k: Any) = cacheResult(k, NULL)
 
 }
 

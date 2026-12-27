@@ -372,7 +372,7 @@ object Controls {
             override fun after(param: AfterHookCallback) {
                 if (param.isSkipped || param.throwable != null) return
                 val lp = param.result as? WindowManager.LayoutParams ?: return
-                val pct = MainModule.mPrefs.getInt("pref_key_controls_fsg_coverage", 60)
+                val pct = MainModule.mPrefs.getInt("controls_fsg_coverage", 60)
                 val host = param.thisObject
                 if (pct == 60 || pct !in 20..95 || position.getInt(host) !in 0..1) return
                 // Portrait split screen can already cover the whole display.
@@ -398,7 +398,7 @@ object Controls {
         ModuleHelper.hookMethod(method, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.isSkipped || param.throwable != null) return
-                val pct = MainModule.mPrefs.getInt("pref_key_controls_fsg_width", 100)
+                val pct = MainModule.mPrefs.getInt("controls_fsg_width", 100)
                 if (pct !in 101..400) return
                 val host = param.thisObject
                 val original = defaultSize.getInt(host)
@@ -413,7 +413,7 @@ object Controls {
         if (initialize != null) return
         ModuleHelper.findAndHookMethodSilently(stub, "setSize", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pct = MainModule.mPrefs.getInt("pref_key_controls_fsg_width", 100)
+                val pct = MainModule.mPrefs.getInt("controls_fsg_width", 100)
                 if (pct !in 101..400) return
                 val arg = param.getArg(0) as Int
                 if (arg > 0 && arg != defaultSize.getInt(param.thisObject)) param.args[0] = Math.round(arg * pct / 100f)

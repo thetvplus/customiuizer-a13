@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -82,6 +83,19 @@ class HookTargetResolverTest {
         )
         assertNotNull(method)
         assertSame(method, resolver.resolveMethod(className, "method", String::class.java))
+    }
+
+    @Test
+    fun sameNamedParameterFromAnotherLoaderCannotPoisonOrReuseMemberResolution() {
+        val loader = CountingClassLoader()
+        val resolver = HookTargetResolver(loader)
+        val original = ResolverTestTarget::class.java
+        val local = loader.loadClass(original.name)
+        assertNotSame(original, local)
+        assertNull(resolver.resolveMethod(original.name, "accept", original))
+        assertNotNull(resolver.resolveMethod(original.name, "accept", local))
+        assertNotNull(resolver.resolveConstructor(original.name, local))
+        assertNull(resolver.resolveConstructor(original.name, original))
     }
 
     @Test
@@ -261,7 +275,7 @@ class HookTargetResolverTest {
         val field = resolver.javaClass.getDeclaredField("cache")
         field.isAccessible = true
         @Suppress("UNCHECKED_CAST")
-        val cache = field.get(resolver) as MutableMap<String, Any?>
+        val cache = field.get(resolver) as Map<Any, Any>
         return cache.containsKey(key)
     }
 
@@ -299,7 +313,9 @@ class HookTargetResolverTest {
     }
 }
 
-class ResolverTestTarget {
+class ResolverTestTarget(val other: ResolverTestTarget? = null) {
+    fun accept(target: ResolverTestTarget) = target.other
+
     @JvmField
     val field: String = "value"
 

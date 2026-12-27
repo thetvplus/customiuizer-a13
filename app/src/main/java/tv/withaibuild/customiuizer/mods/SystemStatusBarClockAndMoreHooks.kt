@@ -725,14 +725,14 @@ object SystemStatusBarClockAndMoreHooks {
             override fun before(param: BeforeHookCallback) {
                 if (param.getArg(0) != false) return
                 val values = MainModule.mPrefs.asMap()
-                val rawMode = values["pref_key_system_expandnotifs"]
+                val rawMode = values["system_expandnotifs"]
                 val mode = (rawMode as? Number)?.toInt() ?: (rawMode as? String)?.toIntOrNull()
                 if (mode != 2 && mode != 3) return
                 val row = param.thisObject
                 if (onKeyguard.invoke(row) != false) return
                 val entry = getEntry.invoke(row) ?: return
                 val packageName = (getSbn.invoke(entry) as? StatusBarNotification)?.packageName ?: return
-                val selected = (values["pref_key_system_expandnotifs_apps"] as? Set<*>)?.contains(packageName) == true
+                val selected = (values["system_expandnotifs_apps"] as? Set<*>)?.contains(packageName) == true
                 if (selected == (mode == 3)) param.args[0] = true
             }
         })

@@ -73,10 +73,11 @@ def check_dispatcher(errors: list[str]) -> None:
         re.S,
     ):
         fail("AutoBrightnessRangeHook is not called with a variant argument", errors)
-    if "catch (oom: OutOfMemoryError)" not in dispatcher and "catch (fatal: OutOfMemoryError)" not in dispatcher:
-        fail("FeatureDispatcher does not catch and rethrow OutOfMemoryError", errors)
-    if dispatcher.count("catch (oom: OutOfMemoryError)") + dispatcher.count("catch (fatal: OutOfMemoryError)") < 2:
-        fail("FeatureDispatcher should rethrow OOM in at least two boundaries", errors)
+    # The dispatcher is a direct call boundary. Exceptions propagate to the owning installer.
+    if re.search(r"\b(?:catch\s*\(|runCatching\b)", dispatcher):
+        fail("FeatureDispatcher must propagate installer failures without interception", errors)
+
+
 def check_callback_independence(errors: list[str]) -> None:
     text = read("tv/withaibuild/customiuizer/mods/SystemDisplayAndWindowHooks.kt")
     for match in re.finditer(

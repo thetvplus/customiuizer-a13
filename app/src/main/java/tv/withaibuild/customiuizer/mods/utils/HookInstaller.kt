@@ -13,9 +13,8 @@ import java.lang.reflect.Method
  * - The session is removed in `finally` so ThreadLocal is always cleared,
  *   even when the installer throws.
  *
- * The recorder does not hold Context, ClassLoader, MethodHook callbacks or
- * Throwables. It only keeps stable target ids, resolution/hook booleans and
- * a short failure reason.
+ * The resolver and its loader are scoped to the session. No live callback,
+ * host object or exception is retained in the diagnostic result.
  */
 object HookInstaller {
 
@@ -26,24 +25,20 @@ object HookInstaller {
         val diagnosticId: String,
         val classLoader: ClassLoader
     ) {
-        private val candidateToRequirement = selectedVariant.candidateToRequirement()
-        val recordsById: MutableMap<String, HookTargetRecord> =
-            HashMap<String, HookTargetRecord>(selectedVariant.allTargets.size).apply {
-                for (target in selectedVariant.allTargets) {
-                    put(
-                        target.id,
-                        HookTargetRecord(
-                            spec = target,
-                            requirementId = candidateToRequirement[target.id] ?: "",
-                            resolved = false,
-                            installed = false,
-                            failureReason = null,
-                            installedCount = 0,
-                            failureType = null
-                        )
-                    )
+        val recordsById = LinkedHashMap<String, HookTargetRecord>()
+
+        init {
+            for (requirement in selectedVariant.requirements) {
+                when (requirement) {
+                    is SingleTargetRequirement -> add(requirement.target, requirement.id)
+                    is AnyOfRequirement -> for (target in requirement.candidates) add(target, requirement.id)
                 }
             }
+        }
+
+        private fun add(target: HookTargetSpec, requirementId: String) {
+            recordsById[target.id] = HookTargetRecord(target, requirementId)
+        }
     }
 
     private val session = ThreadLocal<Session?>()
@@ -79,9 +74,9 @@ object HookInstaller {
                 ?: throw IllegalArgumentException(
                     "Selected variant ${sv.id} does not belong to contract ${contract.featureId}"
                 )
-            if (sv.allTargets.size != contractVariant.allTargets.size) {
+            if (sv != contractVariant) {
                 throw IllegalArgumentException(
-                    "Selected variant ${sv.id} target count does not match contract ${contract.featureId}"
+                    "Selected variant ${sv.id} targets do not match contract ${contract.featureId}"
                 )
             }
             contractVariant
@@ -105,29 +100,15 @@ object HookInstaller {
         }
     }
 
-    private fun finalize(s: Session): HookInstallResult {
-        val records = ArrayList<HookTargetRecord>(s.selectedVariant.allTargets.size)
-        val requirementMap = s.selectedVariant.candidateToRequirement()
-        for (spec in s.selectedVariant.allTargets) {
-            records.add(
-                s.recordsById[spec.id] ?: HookTargetRecord(
-                    spec = spec,
-                    requirementId = requirementMap[spec.id] ?: "",
-                    resolved = false,
-                    installed = false,
-                    failureReason = null,
-                    installedCount = 0,
-                    failureType = null
-                )
-            )
-        }
-        return HookEvidenceEvaluator.evaluate(s.selectedVariant, records, HookEvidenceEvaluator.EvidencePhase.INSTALLATION)
-    }
+    private fun finalize(s: Session): HookInstallResult = HookEvidenceEvaluator.evaluate(
+        s.selectedVariant, s.recordsById.values.toList(), HookEvidenceEvaluator.EvidencePhase.INSTALLATION
+    )
 
     private fun populateFromCompatibility(result: HookInstallResult) {
         val s = session.get() ?: return
         for (record in result.records) {
             val sessionRecord = s.recordsById[record.spec.id] ?: continue
+            require(record.spec == sessionRecord.spec) { "Mismatched target ${record.spec.id}" }
             val isPassive = record.spec.operation == HookOperation.CLASS_RESOLUTION ||
                     record.spec.operation == HookOperation.FIELD_RESOLUTION
             s.recordsById[record.spec.id] = sessionRecord.copy(
@@ -150,16 +131,7 @@ object HookInstaller {
         require(classLoader === s.classLoader) {
             "Installer ClassLoader differs from resolver ClassLoader for ${s.contract.featureId}"
         }
-        val resolved = s.resolver.resolveClass(className, s.diagnosticId)
-        if (resolved != null) return resolved
-        return try {
-            Class.forName(className, false, classLoader)
-        } catch (oom: OutOfMemoryError) {
-            throw oom
-        } catch (fatal: Throwable) {
-            if (fatal is OutOfMemoryError || fatal is ThreadDeath || fatal is VirtualMachineError) throw fatal
-            null
-        }
+        return s.resolver.resolveClass(className, s.diagnosticId)
     }
 
     /**
@@ -192,13 +164,14 @@ object HookInstaller {
         count: Int = 1
     ) {
         val s = session.get() ?: return
+        if (count <= 0) return
         for (record in matchingRecords(s, className, memberName, operation, parameterTypes)) {
             val spec = record.spec
             s.recordsById[spec.id] = record.copy(
                 installed = true,
                 failureReason = null,
                 failureType = null,
-                installedCount = if (count > 1) count else record.installedCount
+                installedCount = maxOf(count, record.installedCount)
             )
         }
     }

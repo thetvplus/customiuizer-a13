@@ -129,7 +129,7 @@ class SystemUiInteractionTest {
             addCategory("android.intent.category.HOME")
             addCategory("android.intent.category.DEFAULT")
         })
-        SystemUiInstaller.install(param) { fail("unexpected watcher") }
+        SystemUiInstaller.install(param)
         try {
             val host = CentralSurfacesImpl().apply { mContext = context }
             invokeRecordedRomHook(host, "start", emptyList())
@@ -145,7 +145,7 @@ class SystemUiInteractionTest {
     }
 
     @Test fun emptyConfigurationKeepsOnlyHomeRestartActions() {
-        SystemUiInstaller.install(param) { fail("unexpected watcher") }
+        SystemUiInstaller.install(param)
         try {
             val host = CentralSurfacesImpl().apply { mContext = context }
             invokeRecordedRomHook(host, "start", emptyList())
@@ -160,7 +160,7 @@ class SystemUiInteractionTest {
     @Test fun statusBarSeparatesRestartsAndTogglesLocationOnlyOnTheLiveReceiver() {
         MainModule.mPrefs["launcher_swipedown_action"] = 10
         MainModule.mPrefs["launcher_swipedown_toggle"] = 3
-        SystemUiInstaller.install(param) { fail("unexpected watcher") }
+        SystemUiInstaller.install(param)
         val host = CentralSurfacesImpl().apply { mContext = context }
         fun registration(name: String) = shadowOf(context).registeredReceivers.single {
             it.intentFilter.hasAction(GlobalActions.ACTION_PREFIX + name)

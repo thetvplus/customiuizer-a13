@@ -44,7 +44,7 @@ internal object ScreenshotConfig {
         return ModuleHelper.findAndHookConstructor(host.name, host.classLoader, Context::class.java, Handler::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.isSkipped || param.throwable != null) return
-                val seconds = MainModule.mPrefs.getInt("pref_key_system_screenshot_floattime", 0)
+                val seconds = MainModule.mPrefs.getInt("system_screenshot_floattime", 0)
                 if (seconds !in 1..60) return
                 val current = delay.getInt(param.thisObject)
                 val requested = seconds * 1000

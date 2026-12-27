@@ -1,6 +1,7 @@
 package tv.withaibuild.customiuizer.utils
 
 import android.content.SharedPreferences
+import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -48,7 +49,7 @@ class PreferenceBootstrapTest {
         fake.setGetAllException(RuntimeException("getAll"))
         val bootstrap = bootstrap()
         assertEquals(PreferenceBootstrap.State.UNAVAILABLE, bootstrap.start())
-        assertEquals("first_getAll", bootstrap.lastFailureStage)
+        assertEquals("startup_getAll", bootstrap.lastFailureStage)
     }
 
     @Test
@@ -88,7 +89,7 @@ class PreferenceBootstrapTest {
     }
 
     @Test
-    fun listenerSuccessSecondEmptyIsValidEmpty() {
+    fun emptySnapshotWithActiveListenerIsValid() {
         val bootstrap = bootstrap()
         assertEquals(PreferenceBootstrap.State.VALID_EMPTY, bootstrap.start())
         assertTrue(bootstrap.isLoaded)
@@ -97,7 +98,7 @@ class PreferenceBootstrapTest {
     }
 
     @Test
-    fun nonEmptySecondSnapshotIsLoaded() {
+    fun nonEmptyWatchedSnapshotIsLoaded() {
         fake.set(mapOf("pref_key_foo" to true, "pref_key_bar" to 42))
         val bootstrap = bootstrap()
         assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.start())
@@ -106,7 +107,7 @@ class PreferenceBootstrapTest {
     }
 
     @Test
-    fun changeBetweenFirstAndSecondGetAllIsCaptured() {
+    fun registrationChangeIsCapturedWithOneRead() {
         val key = "pref_key_foo"
         fake.put(key, "old")
         val reads = mutableListOf<Any?>()
@@ -117,19 +118,19 @@ class PreferenceBootstrapTest {
         val bootstrap = PreferenceBootstrap({ remote }, "test", snapshot)
 
         assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.start())
-        assertEquals(listOf("old", "new"), reads)
+        assertEquals(listOf("new"), reads)
         assertEquals("new", snapshot.getString("foo", ""))
     }
 
     @Test
-    fun secondReadFailureDoesNotPublishTheFirstSnapshotAndRetryReusesListener() {
+    fun readFailureDoesNotPublishAndRetryReusesListener() {
         fake.put("foo", "old")
-        val error = IllegalStateException("second read")
+        val error = IllegalStateException("startup read")
         fake.beforeRegister = { fake.setGetAllException(error) }
         val bootstrap = bootstrap()
         assertEquals(PreferenceBootstrap.State.UNAVAILABLE, bootstrap.start())
         assertSame(error, bootstrap.lastError)
-        assertEquals("second_getAll", bootstrap.lastFailureStage)
+        assertEquals("startup_getAll", bootstrap.lastFailureStage)
         assertEquals(0, snapshot.size)
         assertEquals(1, fake.activeListenerCount)
 
@@ -208,14 +209,14 @@ class PreferenceBootstrapTest {
     }
 
     @Test
-    fun ensureWatcherRecovers() {
+    fun startRetriesPendingListener() {
         fake.setRegisterException(RuntimeException("register"))
         val bootstrap = bootstrap()
         assertEquals(PreferenceBootstrap.State.SNAPSHOT_PENDING_LISTENER, bootstrap.start())
         assertFalse(bootstrap.isWatcherRegistered)
 
         fake.setRegisterException(null)
-        assertEquals(PreferenceBootstrap.State.VALID_EMPTY, bootstrap.ensureWatcher())
+        assertEquals(PreferenceBootstrap.State.VALID_EMPTY, bootstrap.start())
         assertTrue(bootstrap.isWatcherRegistered)
     }
 
@@ -280,11 +281,11 @@ class PreferenceBootstrapTest {
         fake.setRegisterException(RuntimeException("register failed"))
         assertEquals(PreferenceBootstrap.State.SNAPSHOT_PENDING_LISTENER, bootstrap.start())
         fake.setRegisterException(null)
-        fake.setGetAllException(RuntimeException("second read failed"))
-        bootstrap.ensureWatcher()
+        fake.setGetAllException(RuntimeException("startup read failed"))
+        bootstrap.start()
         assertEquals(1, fake.registerCount)
         fake.setGetAllException(null)
-        assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.ensureWatcher())
+        assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.start())
         assertEquals(1, fake.registerCount)
     }
 
@@ -302,6 +303,27 @@ class PreferenceBootstrapTest {
     }
 
     @Test
+    fun notificationsOnlyIncludeChangedValuesAndRemovedKeys() {
+        val initial = mapOf("pref_key_keep" to 1, "pref_key_remove" to 2, "pref_key_edit" to 3)
+        fake.set(initial)
+        assertTrue(bootstrap().prepare())
+        val changed = mutableListOf<String?>()
+        ModuleHelper.observePreferenceChange("test.delta") { changed.add(it) }
+        try {
+            val first = snapshot.asMap()
+            fake.put("pref_key_keep", 1)
+            fake.remove("pref_key_missing")
+            fake.replaceAndNotifyAll(initial)
+            assertSame(first, snapshot.asMap())
+            assertTrue(changed.isEmpty())
+            fake.replaceAndNotifyAll(mapOf("pref_key_keep" to 1, "pref_key_add" to 4, "pref_key_edit" to 5))
+            assertEquals(listOf("pref_key_add", "pref_key_edit", "pref_key_remove"), changed.filterNotNull().sorted())
+        } finally {
+            ModuleHelper.observePreferenceChange("test.delta", null)
+        }
+    }
+
+    @Test
     fun partiallyRegisteredListenerIsRolledBackBeforeRetry() {
         fake.put("pref_key_feature", true)
         fake.registerFailureAfterSideEffect = RuntimeException("registered then failed")
@@ -309,7 +331,7 @@ class PreferenceBootstrapTest {
         assertEquals(PreferenceBootstrap.State.SNAPSHOT_PENDING_LISTENER, bootstrap.start())
         assertEquals(0, fake.activeListenerCount)
         fake.registerFailureAfterSideEffect = null
-        assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.ensureWatcher())
+        assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.start())
         assertEquals(1, fake.activeListenerCount)
     }
 }

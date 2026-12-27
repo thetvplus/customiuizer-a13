@@ -10,7 +10,7 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 
 internal object DrawerBlur {
     private val ratio: Float
-        get() = MainModule.mPrefs.getInt("pref_key_system_drawer_blur", 100).coerceIn(0, 100) / 100f
+        get() = MainModule.mPrefs.getInt("system_drawer_blur", 100).coerceIn(0, 100) / 100f
 
     fun installShade(frame: Class<*>) {
         val outer = XposedHelpers.findFieldIfExists(frame, "this\$0") ?: return

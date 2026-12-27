@@ -1086,9 +1086,9 @@ object Various {
                     override fun after(param: AfterHookCallback) {
                         val act = param.thisObject as? Activity ?: return
                         val version = act.findViewById<TextView>(act.resources.getIdentifier("install_version", "id", lpparam.packageName))
-                        val fPkgInfo = XposedHelpers.findFirstFieldByExactType(param.thisObject.javaClass, PackageInfo::class.java)
-                        val mPkgInfo = fPkgInfo.get(param.thisObject) as? PackageInfo ?: return
-                        if (version == null) return
+                            ?: return
+                        val fPkgInfo = XposedHelpers.findFirstFieldByExactType(act.javaClass, PackageInfo::class.java)
+                        val mPkgInfo = fPkgInfo.get(act) as? PackageInfo ?: return
 
                         val source = act.findViewById<TextView>(act.resources.getIdentifier("install_source", "id", lpparam.packageName))
                         source?.gravity = Gravity.CENTER_HORIZONTAL

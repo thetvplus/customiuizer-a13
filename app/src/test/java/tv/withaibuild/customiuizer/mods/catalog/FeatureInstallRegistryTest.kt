@@ -164,6 +164,28 @@ class FeatureInstallRegistryTest {
     }
 
     @Test
+    fun invalidRouteCannotEvaluateConditionsOrReuseAnInstalledState() {
+        var checks = 0
+        FeatureInstallRegistry.register(spec(
+            processScope = ProcessScope.SYSTEM_UI,
+            installPhase = InstallPhase.PACKAGE_READY,
+            condition = { checks++; true }
+        ))
+        val rt = runtime()
+        fun install(scope: ProcessScope, phase: InstallPhase) =
+            FeatureInstallRegistry.installById("test", scope, phase, rt)
+        fun checkRejected() {
+            assertTrue(install(ProcessScope.LAUNCHER, InstallPhase.PACKAGE_READY) is FeatureInstallResult.UnsupportedProcess)
+            assertTrue(install(ProcessScope.SYSTEM_UI, InstallPhase.SYSTEMUI_POST_INIT) is FeatureInstallResult.WrongPhase)
+        }
+        checkRejected()
+        assertEquals(0, checks)
+        assertTrue(install(ProcessScope.SYSTEM_UI, InstallPhase.PACKAGE_READY) is FeatureInstallResult.Installed)
+        checkRejected()
+        assertEquals(1, checks)
+    }
+
+    @Test
     fun transientFailureAllowsRetry() {
         var fail = true
         val s = spec(installer = { _, _ ->

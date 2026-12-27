@@ -70,31 +70,19 @@ public class MainModule extends XposedModule {
         return false;
     }
 
-    private SharedPreferences getRemotePrefs() {
-        return preferenceBootstrap.resolveRemote();
-    }
-
-    private PreferenceBootstrap.State initPrefs() {
-        return preferenceBootstrap.start();
-    }
-
-    private void watchPreferenceChange() {
-        preferenceBootstrap.ensureWatcher();
-    }
-
     @Override
     public void onSystemServerStarting(final SystemServerStartingParam lpparam) {
         if (!isSupportedAndroidVersion()) return;
-        if (!systemServerInstallStarted.compareAndSet(false, true)) return;
-        initPrefs();
-        SystemServerInstaller.install(lpparam);
-        watchPreferenceChange();
+        if (systemServerInstallStarted.get() || !preferenceBootstrap.prepare()) return;
+        if (systemServerInstallStarted.compareAndSet(false, true)) {
+            SystemServerInstaller.install(lpparam);
+        }
     }
 
     @Override
     public void onPackageReady(final PackageReadyParam lpparam) {
         if (!isSupportedAndroidVersion()) return;
-        if (!lpparam.isFirstPackage()) return;
+        if (packageInstallStarted.get() || !lpparam.isFirstPackage()) return;
 
         String pkg = lpparam.getPackageName();
         ProcessScope scope = ProcessScopes.resolve(pkg, processName);
@@ -102,9 +90,12 @@ public class MainModule extends XposedModule {
             return;
         }
 
-        SharedPreferences remote = getRemotePrefs();
-        if (remote == null || !PreferenceLoadRegistry.shouldLoad(remote, pkg)) return;
-        initPrefs();
+        if (!ProcessScopes.isKnownPackage(pkg)) {
+            SharedPreferences remote = preferenceBootstrap.resolveRemote();
+            if (remote == null) remote = preferenceBootstrap.resolveRemote();
+            if (remote == null || !PreferenceLoadRegistry.shouldLoad(remote, pkg)) return;
+        }
+        if (!preferenceBootstrap.prepare()) return;
         if (!packageInstallStarted.compareAndSet(false, true)) return;
 
         if (scope == ProcessScope.INPUT_METHOD) {
@@ -153,12 +144,12 @@ public class MainModule extends XposedModule {
         }
 
         if (scope == ProcessScope.ANDROID_PACKAGE) {
-            AndroidPackageInstaller.install(lpparam, this::watchPreferenceChange);
+            AndroidPackageInstaller.install(lpparam);
             return;
         }
 
         if (scope == ProcessScope.SYSTEM_UI) {
-            SystemUiInstaller.install(lpparam, this::watchPreferenceChange);
+            SystemUiInstaller.install(lpparam);
             return;
         }
 
@@ -170,7 +161,6 @@ public class MainModule extends XposedModule {
             }
             if (LauncherInstaller.hasAnyLauncherApplicationFeature(mPrefs)) {
                 LauncherInstaller.installApplication(lpparam);
-                watchPreferenceChange();
             }
         }
     }

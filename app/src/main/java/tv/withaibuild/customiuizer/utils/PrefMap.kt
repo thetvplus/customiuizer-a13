@@ -12,11 +12,8 @@ class PrefMap<K : Any, V : Any> {
     private val parsedIntCache = ConcurrentHashMap<K, CachedInt>()
     private val state = AtomicReference<Map<K, V>>(emptyMap())
 
-    /** Return the current immutable snapshot without copying. */
+    /** Immutable process-local snapshot. Storage prefixes are stripped at publication. */
     fun asMap(): Map<K, V> = state.get()
-
-    /** Expose the snapshot's entry set for Java callers. */
-    fun entrySet(): Set<Map.Entry<K, V>> = state.get().entries
 
     val size: Int
         get() = state.get().size
@@ -25,10 +22,33 @@ class PrefMap<K : Any, V : Any> {
         get() = state.get().keys
 
     /** Atomically replace the entire snapshot. Readers see only the old or the new map. */
-    fun replaceSnapshot(map: Map<K, V>) {
-        state.set(Collections.unmodifiableMap(HashMap(map)))
-        parsedIntCache.clear()
+    fun replaceSnapshot(map: Map<out K?, V?>) {
+        if (map.isEmpty()) return clear()
+        val old = state.get()
+        if (map == old) return
+        // A remote clear/restore can report a full, unchanged set of storage keys.
+        // Require a uniform prefix so two aliases cannot hide a missing entry.
+        if (old.size == map.size && map.all { (key, value) ->
+                key is String && key.startsWith("pref_key_") && value != null && old[normalizedKey(key)] == value
+            }) return
+        val next = HashMap<K, V>(map.size * 4 / 3 + 1)
+        for ((key, value) in map) {
+            if (key != null && value != null) next[normalizedKey(key)] = freeze(value)
+        }
+        if (next != old) {
+            state.set(Collections.unmodifiableMap(next))
+            parsedIntCache.clear()
+        }
     }
+
+    // SharedPreferences sets may belong to the provider. Never expose a mutable alias.
+    private fun freeze(value: V): V {
+        if (value !is Set<*>) return value
+        val strings = value.filterIsInstanceTo(LinkedHashSet<String>(value.size))
+        return Collections.unmodifiableSet(strings) as V
+    }
+
+    private fun normalizedKey(key: K): K = if (key is String) normalizeKey(key) as K else key
 
     fun getObject(key: String, defValue: Any?): Any? {
         val normalized = normalizeKey(key) as K
@@ -74,16 +94,8 @@ class PrefMap<K : Any, V : Any> {
         return parsed ?: defValue
     }
 
-    fun getStringSet(key: String): Set<String> {
-        val snap = state.get()
-        val normalized = normalizeKey(key) as K
-        val value = snap[normalized]
-        return when (value) {
-            null -> emptySet()
-            is Set<*> -> value.filterIsInstance<String>().toSet()
-            else -> emptySet()
-        }
-    }
+    fun getStringSet(key: String): Set<String> =
+        getObject(key, null) as? Set<String> ?: emptySet()
 
     fun getBoolean(key: String): Boolean {
         return getBoolean(key, false)
@@ -101,59 +113,51 @@ class PrefMap<K : Any, V : Any> {
         }
     }
 
-    /** Map-style read. Normalizes string keys to the `pref_key_` form. */
-    operator fun get(key: K): V? {
-        val normalized = if (key is String) normalizeKey(key) as K else key
-        return state.get()[normalized]
-    }
+    /** Both storage and short keys address the same entry. */
+    operator fun get(key: K): V? = state.get()[normalizedKey(key)]
 
     /** Map-style write. */
     operator fun set(key: K, value: V) {
         put(key, value)
     }
 
-    fun put(key: K, value: V): V? {
-        val normalized = normalizeKey(key as String) as K
-        var old: Map<K, V> = state.get()
-        val next = HashMap(old)
-        next[normalized] = value
-        while (!state.compareAndSet(old, Collections.unmodifiableMap(next))) {
-            old = state.get()
-            next.clear()
-            next.putAll(old)
-            next[normalized] = value
+    fun put(key: K, value: V): V? = update(normalizedKey(key), value)
+
+    fun remove(key: K): V? = update(normalizedKey(key), null)
+
+    private fun update(key: K, value: V?): V? {
+        if (value is Set<*>) {
+            val previous = state.get()[key]
+            if (previous == value) return previous
         }
-        parsedIntCache.remove(normalized)
-        return old[normalized]
+        val frozen = value?.let(::freeze)
+        while (true) {
+            val old = state.get()
+            val previous = old[key]
+            if (previous == frozen) return previous
+            val next = HashMap(old)
+            if (frozen == null) next.remove(key) else next[key] = frozen
+            if (state.compareAndSet(old, Collections.unmodifiableMap(next))) {
+                parsedIntCache.remove(key)
+                return previous
+            }
+        }
     }
 
     fun putAll(from: Map<out K, V>) {
-        val normalized = from.mapKeys { normalizeKey(it.key as String) as K }
-        var old: Map<K, V> = state.get()
-        val next = HashMap(old)
-        next.putAll(normalized)
-        while (!state.compareAndSet(old, Collections.unmodifiableMap(next))) {
-            old = state.get()
-            next.clear()
-            next.putAll(old)
-            next.putAll(normalized)
+        if (from.isEmpty()) return
+        val changes = HashMap<K, V>(from.size)
+        for ((key, value) in from) changes[normalizedKey(key)] = freeze(value)
+        while (true) {
+            val old = state.get()
+            if (changes.all { (key, value) -> old[key] == value }) return
+            val next = HashMap(old)
+            next.putAll(changes)
+            if (state.compareAndSet(old, Collections.unmodifiableMap(next))) {
+                for (key in changes.keys) parsedIntCache.remove(key)
+                return
+            }
         }
-        parsedIntCache.keys.removeAll(normalized.keys)
-    }
-
-    fun remove(key: K): V? {
-        val normalized = normalizeKey(key as String) as K
-        var old: Map<K, V> = state.get()
-        val next = HashMap(old)
-        next.remove(normalized)
-        while (!state.compareAndSet(old, Collections.unmodifiableMap(next))) {
-            old = state.get()
-            next.clear()
-            next.putAll(old)
-            next.remove(normalized)
-        }
-        parsedIntCache.remove(normalized)
-        return old[normalized]
     }
 
     fun clear() {
@@ -161,19 +165,12 @@ class PrefMap<K : Any, V : Any> {
         parsedIntCache.clear()
     }
 
-    fun containsKey(key: K): Boolean {
-        return if (key is String) {
-            state.get().containsKey(normalizeKey(key) as K)
-        } else {
-            state.get().containsKey(key)
-        }
-    }
+    fun containsKey(key: K): Boolean = state.get().containsKey(normalizedKey(key))
 
     /** Kotlin `in` operator. Normalizes string keys. */
     operator fun contains(key: K): Boolean = containsKey(key)
 
-    private fun normalizeKey(key: String): String =
-        if (key.startsWith("pref_key_")) key else "pref_key_$key"
+    private fun normalizeKey(key: String): String = key.removePrefix("pref_key_")
 }
 
 internal fun preferenceInt(value: Any?, default: Int): Int = when (value) {

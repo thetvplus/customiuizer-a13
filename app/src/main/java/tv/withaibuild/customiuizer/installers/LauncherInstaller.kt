@@ -123,8 +123,8 @@ object LauncherInstaller {
         ModuleHelper.findAndHookMethodWithId(Application::class.java, "attach", XposedHelpers.HOOK_ID_APPLICATION_ATTACH, Context::class.java, object : MethodHook() {
             private val installed = AtomicBoolean()
             override fun after(param: AfterHookCallback) {
-                if (!isTargetPackage(param.thisObject, lpparam)) return
-                if (param.throwable != null || !installed.compareAndSet(false, true)) return
+                if (param.isSkipped || param.throwable != null || installed.get()) return
+                if (!isTargetPackage(param.thisObject, lpparam) || !installed.compareAndSet(false, true)) return
                 handleLoadLauncher(lpparam)
             }
         })

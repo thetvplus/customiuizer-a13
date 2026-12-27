@@ -124,8 +124,8 @@ object FeatureInstallRegistry {
         phase: InstallPhase,
         runtime: FeatureRuntime
     ): FeatureInstallResult {
-        val normalized = normalizeId(id)
-        val canonicalId = normalizedToCanonical[normalized]
+        canonicalSpecs[id]?.let { return install(it, scope, phase, runtime) }
+        val canonicalId = normalizedToCanonical[normalizeId(id)]
         if (canonicalId == null) {
             DiagnosticRecorder.record(
                 id = DiagnosticIds.UNKNOWN_FEATURE_ID,
@@ -149,30 +149,6 @@ object FeatureInstallRegistry {
         phase: InstallPhase,
         runtime: FeatureRuntime
     ): FeatureInstallResult {
-        val stateKey = FeatureStateKey(runtime.processName, spec.id, runtime.classLoader)
-
-        // Fast, non-mutating state check. Concurrent readers may pass this point,
-        // but only one will win the INSTALLING claim below.
-        when (val current = states[stateKey]) {
-            FeatureState.INSTALLED -> {
-                record(spec, installation = InstallOutcome.ALREADY_INSTALLED, reasonCode = ReasonCode.ALREADY_INSTALLED)
-                return FeatureInstallResult.AlreadyInstalled
-            }
-            FeatureState.FAILED_PERMANENT -> return FeatureInstallResult.FailedPermanent("previous permanent failure")
-            FeatureState.INSTALLING -> return FeatureInstallResult.FailedTransient("install already in progress")
-            else -> {}
-        }
-
-        // Condition evaluation must never crash the whole process. The feature
-        // simply fails transiently and can be retried later.
-        val conditionResult = runCondition(spec, runtime)
-        if (conditionResult != null) {
-            return conditionResult
-        }
-
-        // REQUESTED: exactly once per successful attempt that reaches the registry.
-        record(spec, enabled = EnabledState.REQUESTED, reasonCode = ReasonCode.REQUESTED)
-
         val specProcessScope = spec.processScope
         if (specProcessScope != null && specProcessScope != scope) {
             record(
@@ -204,6 +180,30 @@ object FeatureInstallRegistry {
             )
             return FeatureInstallResult.WrongPhase(specInstallPhase, phase)
         }
+
+        val stateKey = FeatureStateKey(runtime.processName, spec.id, runtime.classLoader)
+
+        // Fast, non-mutating state check. Concurrent readers may pass this point,
+        // but only one will win the INSTALLING claim below.
+        when (val current = states[stateKey]) {
+            FeatureState.INSTALLED -> {
+                record(spec, installation = InstallOutcome.ALREADY_INSTALLED, reasonCode = ReasonCode.ALREADY_INSTALLED)
+                return FeatureInstallResult.AlreadyInstalled
+            }
+            FeatureState.FAILED_PERMANENT -> return FeatureInstallResult.FailedPermanent("previous permanent failure")
+            FeatureState.INSTALLING -> return FeatureInstallResult.FailedTransient("install already in progress")
+            else -> {}
+        }
+
+        // Condition evaluation must never crash the whole process. The feature
+        // simply fails transiently and can be retried later.
+        val conditionResult = runCondition(spec, runtime)
+        if (conditionResult != null) {
+            return conditionResult
+        }
+
+        // REQUESTED: exactly once per successful attempt that reaches the registry.
+        record(spec, enabled = EnabledState.REQUESTED, reasonCode = ReasonCode.REQUESTED)
 
         // Acquire atomic ownership of this feature in this process.
         val claim = acquireInstalling(stateKey)
