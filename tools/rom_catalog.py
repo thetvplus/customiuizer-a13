@@ -5,11 +5,13 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 import sqlite3
 import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 import zlib
 from contextlib import nullcontext
@@ -172,6 +174,19 @@ def lookup(descriptor: str, kind: str) -> str:
             f"JOIN dex_files d ON t.file_id = d.file_id WHERE t.{column} = '{value}' ORDER BY 1, 2, 3;")
 
 
+def dexsql_executable():
+    explicit = os.getenv("DEXSQL_EXE") or shutil.which("dexsql")
+    if explicit:
+        return explicit
+    config = Path(os.getenv("CODEX_HOME", Path.home() / ".codex")) / "config.toml"
+    if config.is_file():
+        servers = tomllib.loads(config.read_text(encoding="utf-8-sig")).get("mcp_servers", {})
+        command = servers.get("dexsql", {}).get("command")
+        if command and Path(command).is_absolute() and Path(command).is_file():
+            return command
+    return "dexsql"
+
+
 def run_queries(command: list[str], queries: list[str]) -> int:
     args = command + ["--sql=" + sql for sql in queries]
     try:
@@ -209,7 +224,7 @@ def main(argv=None) -> int:
             queries.extend(lookup(value, kind) for value in dict.fromkeys(getattr(args, kind)))
 
         print(identity(args.rom), flush=True)
-        command = [os.getenv("DEXSQL_EXE") or "dexsql", "query"]
+        command = ["query", "--mode", "table"]
         with (tempfile.TemporaryDirectory(prefix="a13-dex-") if args.dex else nullcontext()) as temp:
             for scope in dict.fromkeys(args.scope):
                 path = locate(args.rom, scope)
@@ -232,7 +247,7 @@ def main(argv=None) -> int:
                 return 0
             if args.limit:
                 command.extend(("--limit", str(args.limit)))
-            return run_queries(command, queries)
+            return run_queries([dexsql_executable(), *command], queries)
     except (OSError, ValueError, zipfile.BadZipFile, zlib.error) as error:
         print(f"Unverified input or query: {error}", file=sys.stderr)
         return 1

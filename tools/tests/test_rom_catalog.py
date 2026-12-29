@@ -34,6 +34,17 @@ class RomCatalogTest(unittest.TestCase):
         body = (bytes(20) if stale else hashlib.sha1(payload, usedforsecurity=False).digest()) + payload
         return b"dex\n039\0" + zlib.adler32(body).to_bytes(4, "little") + body
 
+    def test_codex_executable_is_used_when_not_on_path(self):
+        config = self.root / "config.toml"
+        binary = self.root / "dexsql.exe"
+        binary.touch()
+        config.write_text(f'[mcp_servers.dexsql]\ncommand = "{binary.as_posix()}"\n', encoding="utf-8")
+        env = dict(catalog.os.environ, CODEX_HOME=str(self.root), DEXSQL_EXE="")
+        with patch.object(catalog.os, "environ", env), patch.object(shutil, "which", return_value=None):
+            self.assertEqual(Path(catalog.dexsql_executable()), binary)
+            catalog.os.environ["DEXSQL_EXE"] = "override"
+            self.assertEqual(catalog.dexsql_executable(), "override")
+
     def test_one_session_keeps_descriptor_delimiters_and_all_queries(self):
         with zipfile.ZipFile(self.path, "w") as archive:
             archive.writestr("classes.dex", self.dex(b"example"))
@@ -192,8 +203,12 @@ class RomCatalogTest(unittest.TestCase):
 
         def reply(exe, command, *args):
             self.assertNotIn("--trusted-input", args)
+            if command == "query-cache":
+                self.assertEqual(args[args.index("--input") + 1], self.path)
+                self.assertEqual(args[args.index("--mode") + 1], "table")
+                self.assertEqual(args[args.index("--cache-file") + 1].name, "cache.dxa3")
             if command == "prepare-cache":
-                (Path(args[-1]) / "cache.dxc2").write_bytes(b"cache")
+                (Path(args[-1]) / "cache.dxa3").write_bytes(b"cache")
             elif "entry_name FROM dex_files" in args[-1]:
                 return "| entry_name |\n| classes.dex |"
             else:
@@ -216,6 +231,23 @@ class RomCatalogTest(unittest.TestCase):
         self.assertEqual(run.call_count, 3)
         self.path.write_bytes(b"new archive")
         self.index(*args, "--rom", "zeus", error="Host changed")
+
+    @patch.object(rom_index, "engine", return_value=("dexsql", "v2"))
+    @patch.object(rom_index, "run")
+    def test_direct_query_requires_verified_entries_and_unchanged_source(self, run, _engine):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"body"))
+        run.side_effect = ["", "| entry_name |", "", "| entry_name |\n| classes.dex |", "| dex_row |\n| V41:V42 |"]
+        self.index("update", error="Unexpected DexSQL entries")
+        result = self.index("update")
+        self.assertEqual((result["built"], result["direct"], result["caches"]), (0, 1, 0))
+        self.index("update")
+        args = ["search", "class", "Type", "--component", "services"]
+        self.assertEqual(self.index(*args)["queries"][0]["results"][0]["rows"], [["A", "B"]])
+        self.assertEqual(run.call_args.args[1:6], ("query", "--input", self.path, "--mode", "table"))
+        self.assertEqual(self.index(*args)["answer_hits"], 1)
+        self.path.write_bytes(b"changed")
+        self.index(*args, error="Host changed")
 
     def test_incomplete_dexsql_batch_is_not_an_empty_result(self):
         with self.assertRaisesRegex(ValueError, "Expected 2"):

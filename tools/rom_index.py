@@ -15,7 +15,7 @@ import sys
 import tempfile
 import zipfile
 
-from tools.rom_catalog import SCOPES, dex_entries, identity, locate, sha256
+from tools.rom_catalog import SCOPES, dex_entries, dexsql_executable, identity, locate, sha256
 
 
 def stamp(path):
@@ -24,7 +24,7 @@ def stamp(path):
 
 
 def engine(db):
-    exe = shutil.which(os.environ.get("DEXSQL_EXE") or "dexsql")
+    exe = shutil.which(dexsql_executable())
     if not exe:
         raise ValueError("Set DEXSQL_EXE to the installed DexSQL executable")
     path = Path(exe).resolve()
@@ -49,18 +49,15 @@ def run(exe, *args):
 
 
 def cache_path(index, digest):
-    path = index / "dexsql" / digest / "cache.dxc2"
+    path = index / "dexsql" / digest / "cache.dxa3"
     if not re.fullmatch("[a-f0-9]{64}", digest) or path.resolve() != path:
         raise ValueError("Invalid cache path")
     return path
 
 
-def check_cache(exe, cache, entries):
-    output = run(exe, "query-cache", "--cache-file", cache,
-                 "--sql=SELECT entry_name FROM dex_files ORDER BY entry_name")
-    actual = [line.strip("| ") for line in output.splitlines() if line.startswith("|")]
-    if actual != ["entry_name", *sorted(entries)]:
-        raise ValueError(f"Unexpected DexSQL entries in {cache.name}: {actual}")
+def run_query(exe, source, cache, statements):
+    args = ["query-cache", "--cache-file", cache] if cache else ["query"]
+    return run(exe, *args, "--input", source, "--mode", "table", *("--sql=" + sql for sql in statements))
 
 
 def prepare(exe, index, source, digest, entries):
@@ -69,11 +66,22 @@ def prepare(exe, index, source, digest, entries):
     with tempfile.TemporaryDirectory(dir=cache.parent) as folder:
         run(exe, "prepare-cache", "--input", source, "--output", folder)
         built = Path(folder) / cache.name
-        check_cache(exe, built, entries)
+        # Windows 0.2.0 can succeed without writing a cache. Validate the original in that case.
+        direct = not any(Path(folder).iterdir())
+        output = run_query(exe, source, None if direct else built, ["SELECT entry_name FROM dex_files ORDER BY entry_name"])
+        actual = [line.strip("| ") for line in output.splitlines() if line.startswith("|")]
+        if actual != ["entry_name", *sorted(entries)]:
+            raise ValueError(f"Unexpected DexSQL entries in {source.name}: {actual}")
         if sha256(source) != digest:
             raise ValueError(f"Changed while preparing {source}")
+        if direct:
+            return None  # NULL stamp records a verified direct query, never a missing cache.
         os.replace(built, cache)
     return stamp(cache)
+
+
+def cache_valid(cache, signature):
+    return signature is None or (cache.is_file() and stamp(cache) == signature)
 
 
 def update(db, root, rebuild=False):
@@ -91,6 +99,7 @@ def update(db, root, rebuild=False):
     exe, version = engine(db)
     previous = {(r["rom"], r["scope"]): r for r in db.execute("SELECT * FROM hosts")}
     hosts, caches = [], {}
+    prepared = False
     built = hashed = 0
     for rom in sorted(root.iterdir()):
         if rom.name.startswith(".") or not rom.is_dir():
@@ -122,18 +131,19 @@ def update(db, root, rebuild=False):
                 cache = cache_path(root / ".index", digest)
                 saved = db.execute("SELECT * FROM caches WHERE sha=?", (digest,)).fetchone()
                 if (not rebuild and saved and saved["engine"] == version and saved["owner"] == relative
-                        and old and old["stamp"] == before and cache.is_file() and stamp(cache) == saved["stamp"]):
+                        and old and old["stamp"] == before and cache_valid(cache, saved["stamp"])):
                     signature = saved["stamp"]
                 else:
                     signature = prepare(exe, root / ".index", path, digest, entries.split(","))
-                    built += 1
+                    prepared = True
+                    built += signature is not None
                 caches[digest] = (digest, version, relative, signature)
             if before != stamp(path):
                 raise ValueError(f"Changed during indexing: {path}")
             hosts.append((rom.name, scope, build, relative, before, digest, entries, clues, error))
     if not hosts:
         raise ValueError("No matching A13 hosts. Previous index retained.")
-    if hashed or built or len(hosts) != len(previous):
+    if hashed or prepared or len(hosts) != len(previous):
         db.execute("DELETE FROM hosts")
         db.executemany("INSERT INTO hosts VALUES(?,?,?,?,?,?,?,?,?)", hosts)
         db.execute("DELETE FROM caches")
@@ -148,7 +158,8 @@ def status(db):
     return dict(roms=[dict(r) for r in db.execute("""
         SELECT rom,build,count(*) AS hosts,sum(clues!='') AS clues,sum(error IS NOT NULL) AS failed
         FROM hosts GROUP BY rom,build ORDER BY rom""")],
-        caches=db.execute("SELECT count(*) FROM caches").fetchone()[0],
+        caches=db.execute("SELECT count(stamp) FROM caches").fetchone()[0],
+        direct=db.execute("SELECT count(*) FROM caches WHERE stamp IS NULL").fetchone()[0],
         answers=db.execute("SELECT count(*) FROM answers").fetchone()[0])
 
 
@@ -245,7 +256,7 @@ def search(db, root, rows, args):
     for digest, origins in groups.items():
         cache = cache_path(root / ".index", digest)
         saved = db.execute("SELECT * FROM caches WHERE sha=?", (digest,)).fetchone()
-        if not saved or saved["engine"] != version or not cache.is_file() or stamp(cache) != saved["stamp"]:
+        if not saved or saved["engine"] != version or not cache_valid(cache, saved["stamp"]):
             raise ValueError("Cache or DexSQL changed. Run update.")
         owner = db.execute("SELECT * FROM hosts WHERE sha=? AND path=?", (digest, saved["owner"])).fetchone()
         if not owner:
@@ -263,7 +274,8 @@ def search(db, root, rows, args):
             else:
                 missing[i] = key
         if missing:
-            output = run(exe, "query-cache", "--cache-file", cache, *("--sql=" + sql[i] for i in missing))
+            output = run_query(exe, root / owner["path"], cache if saved["stamp"] else None,
+                               [sql[i] for i in missing])
             calls += 1
             for (i, key), data in zip(missing.items(), tables(output, len(missing))):
                 matches[i] = data

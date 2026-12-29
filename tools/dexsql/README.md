@@ -1,6 +1,6 @@
 # DexSQL 开发查询
 
-使用现有 [DexSQL](https://github.com/LSPosed/dexsql-release) CLI 或 MCP 做离线开发取证。查询已在 0.1.1 的表结构上使用，先以已安装版本的 `tables` 或 MCP `describe_table` 确认。ROM、DEX、私有索引和 mapping 留在仓库外。
+使用现有 [DexSQL](https://github.com/LSPosed/dexsql-release) CLI 或 MCP 做离线开发取证。目录工具使用 DexSQL 0.2.0，依次从 `DEXSQL_EXE`、PATH 和 Codex 的 `mcp_servers.dexsql.command` 查找程序。ROM、DEX、私有索引和 mapping 留在仓库外。
 
 ## 多 ROM 索引
 
@@ -16,14 +16,15 @@ python -m tools.rom_index search callers 'Lcom/android/systemui/SystemUIApplicat
 ```
 
 - `update` 按 [SCOPES](../rom_catalog.py) 的明确路径找宿主，检查系统版本和分区一致性。只写样本父目录的 `.index`。增量更新复用未变化文件的结果，按 SHA-256 共享官方缓存。替换镜像且保留时间戳、缓存损坏或需重新取证时用 `update --rebuild`。
+- 从 0.1.1 升级后运行一次 `update`。新版使用 `cache.dxa3`，缓存查询需同时传入原件。Windows 版 0.2.0 有时成功退出却未写出文件，此时工具校验原件的 DEX 条目后直接查询，`status` 中的 `direct` 单独统计这些输入。已登记的缓存损坏或丢失仍会报错。
 - `search` 和 `compare` 共用检索，按内容列出所有匹配来源。用 `--rom` 按目录名子串筛选，`launcher` 同时覆盖小米和 POCO 桌面。只列发现的宿主，先用 `locate` 核对覆盖。不要用一个 ROM 的文件编号关联另一个 ROM。
 - 同批可查 1–16 个不同的 `class / method / field / string / callers / callees / accesses` 同类目标。默认字面子串，`--exact` 精确匹配。每个目标在每份内容中默认返回 20 行，最多 100 行，按 `next_offset` 用 `--offset` 续查。字符串展示前 240 个字符与总长度。
 - `DEX_STATIC` 表示通过 DEX 检查的静态命中。仅 SHA-1 头摘要不一致时标记整个宿主为 `CLUE_ONLY`，列出异常条目。用 `--strict` 排除这些宿主。DEX 头、长度、分卷序号、ZIP 条目 CRC 或 Adler-32 错误不能放行。检查不覆盖 APK 签名、其他资源及动态加载的 DEX。
-- 每次查询核对选中来源及共享缓存绑定的原件。结果缓存上限 128 条，每条至多 64 KiB。`--fresh` 跳过结果复用，仍由官方 `query-cache` 校验缓存。检查 `skipped` 和分页，零行不能证明运行时不存在目标。
+- 每次查询核对选中来源及共享缓存绑定的原件。结果缓存上限 128 条，每条至多 64 KiB。`--fresh` 跳过结果复用，由官方引擎重新查询。检查 `skipped` 和分页，零行不能证明运行时不存在目标。
 
 ## 从解包目录查询
 
-在仓库根目录运行。将 DexSQL 放入 PATH 或设置 `DEXSQL_EXE`。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers` 和 `--accesses` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
+在仓库根目录运行。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers` 和 `--accesses` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
 
 ```sh
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
