@@ -12,7 +12,10 @@ WHERE (m.class_descriptor='Lcom/android/server/wm/ActivityRecord;' AND m.method_
                                'Landroid/net/connectivity/com/android/server/ConnectivityService;')
        AND m.method_name IN ('callCallbackForRequest','createWithLocationInfoSanitizedIfNecessaryWhenParceled',
                              'retrieveRequiredRedactions'))
-   OR (m.class_descriptor='Lcom/android/server/wifi/WifiServiceImpl;' AND m.method_name='getConnectionInfo')
+   OR (m.class_descriptor='Lcom/android/server/wifi/WifiServiceImpl;'
+       AND m.method_name IN ('getConnectionInfo','getScanResults','startScan'))
+   OR (m.class_descriptor='Lcom/android/server/wifi/util/WifiPermissionsUtil;'
+       AND m.method_name IN ('enforceCanAccessScanResults','isLocationModeEnabled','checkCallersLocationPermission'))
 ORDER BY m.method_descriptor, d.entry_name;
 
 SELECT field_descriptor FROM class_fields
@@ -70,6 +73,10 @@ WHERE (method_class='Lcom/android/server/SystemServer;'
              AND callee_name IN ('getApplicableRedactions','retrieveRequiredRedactions'))
          OR (method_name='retrieveRequiredRedactions'
              AND callee_name IN ('hasLocationPermission','hasLocalMacAddressPermission','hasSettingsPermission'))))
-   OR (method_class='Lcom/android/server/wifi/WifiServiceImpl;' AND method_name='getConnectionInfo'
-       AND callee_name IN ('enforceAccessPermission','enforceCanAccessScanResults','getApplicableRedactions','makeCopy'))
+   OR (method_class='Lcom/android/server/wifi/WifiServiceImpl;'
+       AND method_name IN ('getConnectionInfo','getScanResults','startScan')
+       AND callee_name IN ('enforceAccessPermission','enforceChangePermission','enforceCanAccessScanResults',
+                           'getApplicableRedactions','makeCopy'))
+   OR (method_class='Lcom/android/server/wifi/util/WifiPermissionsUtil;' AND method_name='enforceCanAccessScanResults'
+       AND callee_name IN ('isLocationModeEnabled','checkCallersLocationPermission'))
 ORDER BY method, callee;

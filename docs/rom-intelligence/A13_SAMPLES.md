@@ -306,6 +306,15 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 - 印度版 xaga 的 `v5.f` 持有 `m1.b`，印尼版 veux、viva 的 `x5.f` 持有 `l1.b`。这三套的侧边栏控件都直接继承 `ImageView`，采样器同时监听视图挂载和布局变化。控件构造时将自身传入采样器，随后调用 `j(Rect)`。同名短类在其他构建中可能用于不同功能。
 - 找不到完整类名时，只接受唯一匹配的控件及监听器，核对采样器持有的视图和采样方法。仅暂停当前侧边栏的采样，旧实例退出不注销新实例的广播。实机待核对锁屏点击、侧边栏重建、保留侧滑和手势展开。
 
+## 可信网络与设备
+
+[蓝牙缓存查询](../../tools/dexsql/duo_statusbar_contract.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux、viva 的 Android 13 SystemUI。六份各三个 DEX 都通过校验。
+
+- 六份 `BluetoothControllerImpl.getDevices()` 都从设备管理器获取缓存副本。没有 `mLocalBluetoothManager` 时返回空引用。`updateConnected()` 另行检查 `CachedBluetoothDevice.isConnected()`，后者读取配置文件连接状态。缓存中出现的设备不能据此认定已连接。
+- 同一批 ROM 的 Wi-Fi APEX 中，六份 `service-wifi.jar` 的 DEX 均通过校验。[Wi-Fi 服务查询](../../tools/dexsql/vpn_automation_contract.sql)显示，`startScan`、`getScanResults` 和 `getConnectionInfo` 都有调用 `enforceCanAccessScanResults` 的路径。该方法检查定位开关和调用方权限。仅管理已保存项时无需扫描。自动 VPN 只判断网络类型时也不调用这些方法。
+- 米客 A13 的设置页按地址合并重复项，保留原有名称与地址写法。移除时忽略地址大小写，删除所有匹配项。已保存项来自本地设置，撤销信任不依赖定位或附近设备权限。
+- Robolectric 覆盖设置与搜索入口、权限回调、旋转、返回、撤销权限后点击旧列表与延迟广播。实机仍需检查各 ROM 的权限页面、蓝牙缓存刷新和 Wi-Fi 扫描限制。
+
 ## 状态栏图标位置
 
 [图标位置查询](../../tools/dexsql/alarm_statusbar_contract.sql)与 DexSQL 0.2.0 解码覆盖六份 Android 13 SystemUI，每份三个 DEX 均通过校验。AAPT2 核对了 `config_statusBarIcons` 和 `status_bar.xml`。

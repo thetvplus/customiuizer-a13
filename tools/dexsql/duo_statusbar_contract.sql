@@ -1,4 +1,4 @@
--- MIUI 14 SystemUI. Keep declarations separate from invoke references.
+-- Android 13 SystemUI. Keep declarations separate from invoke references.
 SELECT file_id, source_path, entry_name FROM dex_files ORDER BY file_id;
 
 SELECT file_id, method_descriptor FROM class_methods
@@ -21,8 +21,11 @@ WHERE (class_descriptor = 'Lcom/android/systemui/Dependency;' AND method_name = 
    OR (class_descriptor = 'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarPolicy;'
        AND method_name = 'updateHeadsetPlug')
    OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;'
-       AND method_name IN ('onActiveDeviceChanged', 'onBluetoothStateChanged', 'updateConnected',
+       AND method_name IN ('<init>', 'getDevices', 'onActiveDeviceChanged', 'onBluetoothStateChanged',
+                           'updateConnected', 'onConnectionStatusFetched',
                            'updateActive', 'updateAudioProfile', 'setBluetoothBattery'))
+   OR (class_descriptor = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDevice;'
+       AND method_name = 'isConnected')
 ORDER BY method_descriptor;
 
 -- The battery level and radio state members can belong to superclasses.
@@ -43,7 +46,9 @@ WHERE (class_descriptor = 'Lcom/android/systemui/statusbar/views/MiuiBatteryMete
    OR (class_descriptor = 'Lcom/android/systemui/statusbar/mobile/TelephonyIcons;'
        AND field_name = 'TELEPHONY_SIGNAL_STRENGTH')
    OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;'
-       AND field_name IN ('mBluetoothBattery', 'mConnectedDevices', 'mConnectionState', 'mAudioProfileOnly', 'mIsActive', 'mEnabled'))
+       AND field_name IN ('mBluetoothBattery', 'mConnectedDevices', 'mConnectionState', 'mAudioProfileOnly',
+                          'mIsActive', 'mEnabled', 'mContext', 'mLocalBluetoothManager'))
+   OR (class_descriptor = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDevice;' AND field_name = 'mDevice')
    OR (class_descriptor IN ('Lcom/android/systemui/statusbar/SignalIcon$State;',
                             'Lcom/android/systemui/statusbar/SignalIcon$MobileState;',
                             'Lcom/android/systemui/statusbar/policy/MiuiWifiSignalController$WifiState;')
@@ -70,3 +75,13 @@ WHERE callee IN ('Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl
                  'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;->updateAudioProfile()V',
                  'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;->updateConnected()V')
 ORDER BY callee, method;
+
+-- Cached devices and profile connection state are different inputs to the UI.
+SELECT DISTINCT file_id, method, callee FROM method_calls
+WHERE (method_class = 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;'
+       AND method_name IN ('getDevices', 'updateConnected')
+       AND callee_name IN ('getCachedDeviceManager', 'getCachedDevicesCopy', 'getDevices',
+                           'isConnected', 'onConnectionStatusFetched', 'sendEmptyMessage'))
+   OR (method_class = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDevice;'
+       AND method_name = 'isConnected' AND callee_name = 'getProfileConnectionState')
+ORDER BY method, callee;

@@ -1,10 +1,12 @@
 package tv.withaibuild.customiuizer.subs
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
@@ -12,33 +14,34 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.Manifest
-import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import tv.withaibuild.customiuizer.R
+import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.settings.NetworkSelectionRow
 import tv.withaibuild.customiuizer.settings.SettingsNetworkList
 import tv.withaibuild.customiuizer.settings.networkSelectionRows
+import tv.withaibuild.customiuizer.settings.openNetworkSettings
+import tv.withaibuild.customiuizer.settings.saveNetworkSelection
 import tv.withaibuild.customiuizer.settings.settingsView
-import android.widget.Toast
-import tv.withaibuild.customiuizer.R
-import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.utils.AppHelper
+import tv.withaibuild.customiuizer.utils.WifiIdentity
 import tv.withaibuild.customiuizer.utils.connectedWifi
 
 class WiFiList : SubFragment() {
 
-    private lateinit var key: String
+    private val key by lazy { requireNotNull(requireArguments().getString("key")) }
+    private val wifiManager by lazy { requireContext().applicationContext.getSystemService(WifiManager::class.java) }
     private var rows by mutableStateOf<List<NetworkSelectionRow>>(emptyList())
     private var loading by mutableStateOf(false)
-    private lateinit var wifiManager: WifiManager
+    private var locationGranted by mutableStateOf(false)
     private var wifiList: List<ScanResult> = emptyList()
-    private var bssids: MutableSet<String> = mutableSetOf()
 
     private val handler = Handler(Looper.getMainLooper())
     private var receiverRegistered = false
@@ -50,42 +53,22 @@ class WiFiList : SubFragment() {
             when (intent.action) {
                 WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> {
                     stopWaiting()
-                    readResults()
+                    refreshRows(readResults = true)
                 }
                 WifiManager.NETWORK_STATE_CHANGED_ACTION -> refreshRows()
                 WifiManager.WIFI_STATE_CHANGED_ACTION, LocationManager.MODE_CHANGED_ACTION -> {
-                    readResults()
-                    if (!canScan()) stopWaiting()
-                    else if (!hasRecentResults()) requestScan(false)
+                    if (refreshRows(readResults = true) && !hasRecentResults()) requestScan(false)
                 }
             }
         }
     }
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        key = requireNotNull(requireArguments().getString("key"))
-        bssids = AppHelper.getStringSetOfAppPrefs(key, emptySet()).orEmpty().toMutableSet()
-        wifiManager = requireContext().applicationContext.getSystemService(WifiManager::class.java)
-    }
-
     private fun hasLocationAccess() =
         requireContext().checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    private fun canScan(): Boolean = wifiManager.isWifiEnabled && hasLocationAccess() &&
-        requireContext().getSystemService(LocationManager::class.java).isLocationEnabled
 
     private fun hasRecentResults(): Boolean {
         val newest = wifiList.maxOfOrNull { it.timestamp } ?: return false
         return SystemClock.elapsedRealtime() - newest / 1000 in 0L..30_000L
-    }
-
-    @SuppressLint("MissingPermission") // canScan checks precise location before reading results.
-    private fun readResults() {
-        wifiList = if (canScan()) {
-            try { wifiManager.scanResults.orEmpty() } catch (_: SecurityException) { emptyList() }
-        } else emptyList()
-        refreshRows()
     }
 
     private fun stopWaiting() {
@@ -95,27 +78,35 @@ class WiFiList : SubFragment() {
 
     @SuppressLint("MissingPermission")
     private fun requestScan(manual: Boolean = true) {
-        if (!receiverRegistered || loading) return
-        if (!canScan()) {
-            if (!manual) return
-            if (wifiManager.isWifiEnabled && hasLocationAccess()) {
-                readResults()
-                return
+        if (!receiverRegistered) {
+            if (manual && isResumed) {
+                refreshRows(readResults = true)
+                Toast.makeText(requireContext(), R.string.wifi_scan_unavailable, Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(requireContext(), if (wifiManager.isWifiEnabled) R.string.request_location else R.string.request_wifi,
-                Toast.LENGTH_LONG).show()
             return
         }
+        // Automatic requests follow a successful refresh in this same callback.
+        if (manual && !refreshRows()) {
+            val hint = when {
+                !locationGranted -> R.string.request_location
+                wifiManager?.isWifiEnabled != true -> R.string.request_wifi
+                else -> return // The current access point still refreshed with Location off.
+            }
+            Toast.makeText(requireContext(), hint, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (loading) return
         val now = SystemClock.elapsedRealtime()
         val interval = if (manual) 10_000L else 30_000L
         val previous = lastScanAttempt
         if (previous != null && now - previous in 0 until interval) return
-        // Count attempts, including rejected scans. The process-wide timestamp survives
-        // navigation/recreation; the 12s UI wait never schedules another request.
+        // Count rejected attempts too. The 12s UI timeout never schedules another scan.
         lastScanAttempt = now
-        // Request a scan only when needed. Broadcasts supply subsequent updates.
         @Suppress("DEPRECATION")
-        val accepted = try { wifiManager.startScan() } catch (_: SecurityException) { false }
+        val accepted = try { wifiManager?.startScan() == true } catch (_: SecurityException) {
+            refreshRows()
+            false
+        }
         loading = accepted
         if (accepted) handler.postDelayed(scanTimeout, 12_000L)
         else Toast.makeText(requireContext(), R.string.wifi_scan_unavailable, Toast.LENGTH_SHORT).show()
@@ -132,42 +123,61 @@ class WiFiList : SubFragment() {
 
     override fun onResume() {
         super.onResume()
-        if (!receiverRegistered) {
+        if (!receiverRegistered && hasLocationAccess()) {
             val filter = IntentFilter().apply {
                 addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
                 addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
                 addAction(LocationManager.MODE_CHANGED_ACTION)
             }
-            requireContext().registerReceiver(wifiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            receiverRegistered = true
+            receiverRegistered = try {
+                requireContext().registerReceiver(wifiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
         }
-        readResults()
-        if (!hasRecentResults()) requestScan(false)
+        if (refreshRows(readResults = true) && !hasRecentResults()) requestScan(false)
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View = settingsView {
-        SettingsNetworkList(getString(R.string.wifi_location_title),
-            getString(R.string.wifi_location_summ), { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+        SettingsNetworkList(getString(R.string.wifi_location_title), getString(R.string.wifi_location_summ),
+            { requireContext().openNetworkSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
             getString(R.string.wifi_category1), getString(R.string.wifi_category2), rows, loading, ::toggleNetwork,
-            refresh = { requestScan() })
+            refresh = { requestScan() }, permissionHint = if (locationGranted) null else getString(R.string.permission_wifi))
     }
 
-    private fun refreshRows() {
-        val connected = if (hasLocationAccess()) wifiManager.connectedWifi() else null
+    @SuppressLint("MissingPermission") // Scan results need precise location and the device location switch.
+    private fun refreshRows(readResults: Boolean = false): Boolean {
+        locationGranted = hasLocationAccess()
+        val canScan = locationGranted && wifiManager?.isWifiEnabled == true &&
+            requireContext().getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+        if (!canScan) {
+            wifiList = emptyList()
+            stopWaiting()
+        } else if (readResults) {
+            wifiList = try { wifiManager?.scanResults.orEmpty() } catch (_: SecurityException) { emptyList() }
+        }
+
+        // The platform may identify the connected AP even with the location switch off.
+        val connected = if (locationGranted) wifiManager?.connectedWifi() else null
         val address = connected?.bssid
-        val available = networkSelectionRows(bssids, wifiList, { it.BSSID },
+        val saved = AppHelper.getStringSetOfAppPrefs(key, emptySet()).orEmpty()
+        val available = networkSelectionRows(saved, wifiList,
+            { result -> result.BSSID?.takeIf { WifiIdentity.normalizedBssid(it) != null } },
             { it.wifiSsid?.toString().orEmpty().removeSurrounding("\"") }, { it == address })
-        // Location can be off while the platform still identifies the connected access point.
         rows = if (address == null || available.any { it.current }) available
             else available + NetworkSelectionRow(address, connected.ssid, current = true)
+        return canScan
     }
 
     private fun toggleNetwork(row: NetworkSelectionRow) {
-        bssids = AppHelper.getStringSetOfAppPrefs(key, emptySet()).orEmpty().toMutableSet()
-        if (row.selected) AppHelper.removeStringPair(bssids, row.id)
-        else AppHelper.addStringPair(bssids, row.id, row.name)
-        AppHelper.appPrefs?.edit()?.putStringSet(key, bssids.takeIf { it.isNotEmpty() })?.apply()
+        if (!isResumed) return
+        if (!row.selected) {
+            refreshRows()
+            if (row !in rows) return
+        }
+        saveNetworkSelection(key, row)
         refreshRows()
     }
 

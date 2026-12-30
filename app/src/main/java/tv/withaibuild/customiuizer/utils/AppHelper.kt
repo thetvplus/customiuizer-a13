@@ -209,15 +209,7 @@ object AppHelper {
 
     @JvmStatic
     fun removeStringPair(hayStack: MutableSet<String>?, needle: String) {
-        hayStack ?: return
-        val iterator = hayStack.iterator()
-        while (iterator.hasNext()) {
-            val pair = iterator.next()
-            if (PrefPair.firstEquals(pair, needle)) {
-                iterator.remove()
-                return
-            }
-        }
+        hayStack?.removeAll { PrefPair.firstEquals(it, needle) }
     }
 
     @JvmStatic
