@@ -27,7 +27,7 @@ python -m tools.rom_index search callers 'Lcom/android/systemui/SystemUIApplicat
 在仓库根目录运行。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers`、`--accesses` 和 `--decode` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
 
 ```sh
-python -m tools.rom_catalog "$ROM" services --query vpn_automation_contract
+python -m tools.rom_catalog "$ROM" services miui-services --query vpn_automation_contract
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
 python -m tools.rom_catalog "$ROM" screenshot --query screenshot_candidates
 python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract --query duo_statusbar_contract
@@ -61,7 +61,7 @@ python -m tools.rom_catalog "$ROM" services --dex classes2.dex --query maintenan
 
 ## VPN 与当前网络
 
-`vpn_automation_contract` 先查 `services.jar` 的前台任务、最近任务移除和 VPN 会话。再从同一 ROM 的网络共享和 Wi-Fi APEX 分别提取 `javalib/service-connectivity.jar`、`javalib/service-wifi.jar`，将两个文件放在仓库外。以下 POSIX shell 示例先逐个校验 DEX，再执行查询。
+`vpn_automation_contract` 先查 `services.jar` 的前台任务和 VPN 会话，以及 `miui-services.jar` 的最近任务清理入口。可单独查询 `home` 或 `poco` 的清理请求。再从同一 ROM 的网络共享和 Wi-Fi APEX 分别提取 `javalib/service-connectivity.jar`、`javalib/service-wifi.jar`，将两个文件放在仓库外。以下 POSIX shell 示例先逐个校验 DEX，再执行查询。
 
 ```sh
 for jar in "$CONNECTIVITY_JAR" "$WIFI_JAR"; do

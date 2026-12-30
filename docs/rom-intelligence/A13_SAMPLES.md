@@ -49,6 +49,8 @@
 - `ActivityRecord.setState(ActivityRecord.State, String)`、`RESUMED`、`getTask()`、`mState`、`packageName`、两侧的 `mUserId` 和任务的 `mTaskId` 均可定位。`ActivityTaskSupervisor.onRecentTaskRemoved` 调用 `Task.removedFromRecents()`。
 - `Vpn.updateState(NetworkInfo.DetailedState, String)` 提供重查时机。可见 `mConnection`、`mVpnRunner`、`mPackage`、`mConfig`、`mNetworkInfo`、`mAlwaysOn`、`mLockdown` 和 `mUserId`。服务调用 `startLegacyVpn(VpnProfile, Network, LinkProperties)` 和 `prepare(String, String, int)`。fuxi 的 IKEv2 路径把系统配置键写入 `VpnConfig.user`，同步保存 runner。
 
+六套 `miui-services.jar` 的 `WindowProcessUtils.removeTaskLocked` 均向 `ActivityTaskSupervisor.removeTask` 传入移除最近任务的标志。`cleanUpRemovedTaskLocked` 根据该标志调用 `RecentTasks.remove`。该列表实际移除后经 `notifyTaskRemoved` 交给任务管理器。桌面和 POCO 桌面中的 `ProcessManagerWrapper.doSwapUPClean` 仅作线索，DEX 头摘要不一致。自动断开按系统侧的任务移除回调计时，不依赖桌面动画。
+
 六套网络共享和 Wi-Fi APEX 中的 `service-connectivity.jar`、`service-wifi.jar` 均通过 DEX 检查。
 
 - fuxi、xaga 国行和 zeus 使用 `com.android.server.ConnectivityService`，xaga 印度版、veux 和 viva 的类名前多一段 `android.net.connectivity.`。两种实现的 `callCallbackForRequest` 均调用 `createWithLocationInfoSanitizedIfNecessaryWhenParceled`，再由 `retrieveRequiredRedactions` 判断需隐藏的字段。仅按网络类型匹配时，模块不请求位置相关信息。

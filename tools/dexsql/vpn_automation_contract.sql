@@ -1,5 +1,5 @@
--- Run separately on services.jar, service-connectivity.jar and service-wifi.jar
--- from one SDK 33 build. Inspect the declared overloads and decode the guards.
+-- Run on services.jar, miui-services.jar, the launcher and the two networking
+-- APEX JARs from one SDK 33 build. Decode the guards before inferring behavior.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE (m.class_descriptor='Lcom/android/server/wm/ActivityRecord;' AND m.method_name IN ('getTask','setState'))
@@ -28,6 +28,20 @@ ORDER BY field_descriptor;
 SELECT DISTINCT method, callee FROM method_calls
 WHERE (method_class='Lcom/android/server/SystemServer;'
        AND callee='Lcom/android/server/VpnManagerService;->systemReady()V')
+   OR (method_class='Lcom/android/systemui/shared/recents/system/ProcessManagerWrapper;'
+       AND ((method_name='doSwapUPClean' AND callee_name='killTaskByTaskKey')
+         OR (method_name='killTaskByTaskKey' AND callee_name IN ('setRemoveTaskNeeded','kill'))))
+   OR (method_class='Lcom/android/server/wm/WindowProcessUtils;'
+       AND ((method_name IN ('removeTask','removeAllTasks','removeTasks','removeTasksInPackages')
+             AND callee_name='removeTaskLocked')
+         OR (method_name='removeTaskLocked' AND callee_class='Lcom/android/server/wm/ActivityTaskSupervisor;'
+             AND callee_name='removeTask')))
+   OR (method_class='Lcom/android/server/wm/ActivityTaskSupervisor;'
+       AND ((method_name='removeTask' AND callee_name='cleanUpRemovedTaskLocked')
+         OR (method_name='cleanUpRemovedTaskLocked' AND callee='Lcom/android/server/wm/RecentTasks;->remove(Lcom/android/server/wm/Task;)V')))
+   OR (method_class='Lcom/android/server/wm/RecentTasks;'
+       AND ((method_name IN ('remove','removeAllVisibleTasks') AND callee_name='notifyTaskRemoved')
+         OR (method_name='notifyTaskRemoved' AND callee_name='onRecentTaskRemoved')))
    OR (method_class='Lcom/android/server/wm/ActivityTaskSupervisor;' AND method_name='onRecentTaskRemoved'
        AND callee='Lcom/android/server/wm/Task;->removedFromRecents()V')
    OR (method_class='Lcom/android/server/VpnManagerService;' AND callee_class='Lcom/android/server/connectivity/Vpn;'
