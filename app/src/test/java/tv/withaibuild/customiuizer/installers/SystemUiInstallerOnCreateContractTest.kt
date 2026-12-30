@@ -3,6 +3,8 @@ package tv.withaibuild.customiuizer.installers
 import android.os.Build
 import android.util.SparseIntArray
 import com.android.systemui.SystemUIApplication
+import com.android.systemui.statusbar.phone.StatusBarIconControllerImpl
+import com.android.systemui.statusbar.phone.StatusBarIconList
 import io.github.libxposed.api.XposedModuleInterface
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -11,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.FakeChain
 import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.FakeSharedPreferences
@@ -93,5 +96,23 @@ class SystemUiInstallerOnCreateContractTest {
         val initialized = fakesCount()
         executeSystemUiOnCreate()
         assertEquals(initialized, fakesCount())
+    }
+
+    @Test
+    fun swapAloneStartsBeforeApplicationCreationAndKeepsTheNativeSlotArray() {
+        MainModule.mPrefs["system_statusbaricons_swap_wifi_mobile"] = true
+        SystemUiInstaller.install(packageReadyParam("com.android.systemui", "com.android.systemui"))
+        val constructor = FakeXposedInterface.recordedHooks.single {
+            it.executable.declaringClass == StatusBarIconList::class.java
+        }
+        val slots = arrayOf("vpn", "mobile", "wifi")
+        val chain = FakeChain(constructor.executable, StatusBarIconControllerImpl(), listOf(slots), null, null)
+        constructor.hook.intercept(chain)
+        assertEquals(1, chain.proceedCount)
+        assertEquals(listOf("vpn", "wifi", "mobile"), (chain.proceedArgs!![0] as Array<*>).toList())
+        assertEquals(listOf("vpn", "mobile", "wifi"), slots.toList())
+        assertEquals(1, FakeXposedInterface.recordedHooks.count {
+            it.executable.declaringClass == SystemUIApplication::class.java && it.executable.name == "onCreate"
+        })
     }
 }

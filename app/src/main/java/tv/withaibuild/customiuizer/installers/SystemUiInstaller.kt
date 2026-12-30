@@ -8,6 +8,7 @@ import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.Controls
 import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.mods.LockScreenAlarm
+import tv.withaibuild.customiuizer.mods.StatusBarIconPlacement
 import tv.withaibuild.customiuizer.mods.SystemAudioAndVisualAndMoreHooks
 import tv.withaibuild.customiuizer.mods.SystemDisplayAndWindowHooks
 import tv.withaibuild.customiuizer.mods.SystemFreeformAndMultiWindowHooks
@@ -160,26 +161,7 @@ object SystemUiInstaller {
             || (prefs.getBoolean("system_statusbar_mobiletype_single") &&
                 prefs.getString("system_statusbar_mobile_showname", "").isNotEmpty())
         ) SystemStatusBarMoreHooks.MobileNetworkTypeHook(lpparam)
-        val moveRight = prefs.getBoolean("system_statusbar_netspeed_atright")
-            || prefs.getBoolean("system_statusbar_alarm_atright")
-            || prefs.getBoolean("system_statusbar_sound_atright")
-            || prefs.getBoolean("system_statusbar_dnd_atright")
-            || prefs.getBoolean("system_statusbar_nfc_atright")
-            || prefs.getBoolean("system_statusbar_btbattery_atright")
-            || prefs.getBoolean("system_statusbar_headset_atright")
-            || prefs.getBoolean("system_statusbar_vpn_atright")
-        val moveLeft = prefs.getBoolean("system_statusbar_alarm_atleft")
-            || prefs.getBoolean("system_statusbar_sound_atleft")
-            || prefs.getBoolean("system_statusbar_dnd_atleft")
-            || prefs.getBoolean("system_statusbar_gps_atleft")
-        if (moveRight || moveLeft
-            || prefs.getBoolean("system_statusbar_netspeed_atleft")
-            || (prefs.getBoolean("system_statusbar_dualrows") && prefs.getBoolean("system_statusbar_netspeed_atsecondrow"))
-            || prefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")
-            || prefs.getBoolean("system_statusbaricons_swap_wifi_mobile")
-        ) {
-            SystemUIStatusBarHooks.StatusBarIconsPositionAdjustHook(lpparam, moveRight, moveLeft)
-        }
+        if (hasIconPlacement(prefs)) StatusBarIconPlacement.install(lpparam.classLoader, prefs)
         if (prefs.getStringAsInt("system_statusbar_clock_position", 1) > 1 && !prefs.getBoolean("system_statusbar_dualrows")) {
             SystemUIStatusBarHooks.StatusBarClockPositionHook(lpparam)
         }
@@ -387,7 +369,7 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_disableanynotif")) return true
         if (prefs.getBoolean("system_lockscreenshortcuts")) return true
         if (prefs.getBoolean("system_4gtolte") || (prefs.getBoolean("system_statusbar_mobiletype_single") && prefs.getString("system_statusbar_mobile_showname", "").isNotEmpty())) return true
-        if ((prefs.getBoolean("system_statusbar_netspeed_atright") || prefs.getBoolean("system_statusbar_alarm_atright") || prefs.getBoolean("system_statusbar_sound_atright") || prefs.getBoolean("system_statusbar_dnd_atright") || prefs.getBoolean("system_statusbar_nfc_atright") || prefs.getBoolean("system_statusbar_btbattery_atright") || prefs.getBoolean("system_statusbar_headset_atright") || prefs.getBoolean("system_statusbar_vpn_atright")) || (prefs.getBoolean("system_statusbar_alarm_atleft") || prefs.getBoolean("system_statusbar_sound_atleft") || prefs.getBoolean("system_statusbar_dnd_atleft") || prefs.getBoolean("system_statusbar_gps_atleft")) || prefs.getBoolean("system_statusbar_netspeed_atleft") || (prefs.getBoolean("system_statusbar_dualrows") && prefs.getBoolean("system_statusbar_netspeed_atsecondrow")) || prefs.getBoolean("system_statusbaricons_wifi_mobile_atleft") || prefs.getBoolean("system_statusbaricons_swap_wifi_mobile")) return true
+        if (hasIconPlacement(prefs)) return true
         if (prefs.getStringAsInt("system_statusbar_clock_position", 1) > 1 && !prefs.getBoolean("system_statusbar_dualrows")) return true
         if (prefs.getBoolean("system_statusbar_batterystyle") || prefs.getBoolean("system_statusbar_duo")) return true
         if (prefs.getBoolean("system_statusbar_batterytempandcurrent") || prefs.getBoolean("system_statusbar_showdevicetemperature")) return true
@@ -461,7 +443,6 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_cc_tile_roundedrect")) return true
         if ((prefs.getInt("system_statusbar_iconsize", 6)) > 6) return true
         if (prefs.getBoolean("system_cc_show_stepcount")) return true
-        if ((prefs.getBoolean("system_statusbaricons_swap_wifi_mobile")) || (prefs.getBoolean("system_statusbaricons_wifi_mobile_atleft"))) return true
         if (prefs.getBoolean("system_screenshot_overlay")) return true
         if (prefs.getBoolean("system_hidestatusbar_whenscreenshot")) return true
         if (prefs.getBoolean("system_statusbar_clocktweak") ||
@@ -471,6 +452,26 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_hidemoreicon")) return true
         if (prefs.getBoolean("system_batteryindicator")) return true
         return false
+    }
+
+    private fun hasIconPlacement(prefs: PrefMap<String, Any>): Boolean {
+        val moveRight = prefs.getBoolean("system_statusbar_netspeed_atright")
+            || prefs.getBoolean("system_statusbar_alarm_atright")
+            || prefs.getBoolean("system_statusbar_sound_atright")
+            || prefs.getBoolean("system_statusbar_dnd_atright")
+            || prefs.getBoolean("system_statusbar_nfc_atright")
+            || prefs.getBoolean("system_statusbar_btbattery_atright")
+            || prefs.getBoolean("system_statusbar_headset_atright")
+            || prefs.getBoolean("system_statusbar_vpn_atright")
+        val moveLeft = prefs.getBoolean("system_statusbar_alarm_atleft")
+            || prefs.getBoolean("system_statusbar_sound_atleft")
+            || prefs.getBoolean("system_statusbar_dnd_atleft")
+            || prefs.getBoolean("system_statusbar_gps_atleft")
+        return moveRight || moveLeft
+            || prefs.getBoolean("system_statusbar_netspeed_atleft")
+            || (prefs.getBoolean("system_statusbar_dualrows") && prefs.getBoolean("system_statusbar_netspeed_atsecondrow"))
+            || prefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")
+            || prefs.getBoolean("system_statusbaricons_swap_wifi_mobile")
     }
 
     private fun hasAnyGlobalAction(prefs: PrefMap<String, Any>): Boolean {

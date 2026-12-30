@@ -61,7 +61,6 @@ object SystemUIStatusBarHooks {
     private val netSpeedStyleStateTag = ResourceHooks.getFakeResId("net_speed_style_state")
     private val netSpeedViewHolderTag = ResourceHooks.getFakeResId("net_speed_view_holder")
     private val netSpeedStyleAppliedTag = ResourceHooks.getFakeResId("net_speed_style_applied")
-    private var statusbarIconList: List<String>? = null
     private val mStatusbarTextIcons = ArrayList<WeakReference<View>>()
 
     private var netSpeedStyleHookLogged = false
@@ -137,13 +136,6 @@ object SystemUIStatusBarHooks {
         }
         if (MainModule.mPrefs.getBoolean("system_cc_show_stepcount")) {
             StepCounterController.initContext(mContext)
-        }
-
-        val swapWifiSignal = MainModule.mPrefs.getBoolean("system_statusbaricons_swap_wifi_mobile")
-        val moveSignalLeft = MainModule.mPrefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")
-        if (swapWifiSignal || moveSignalLeft) {
-            val resIconsId = mContext.resources.getIdentifier("config_statusBarIcons", "array", "com.android.systemui")
-            statusbarIconList = mContext.resources.getStringArray(resIconsId).asList()
         }
     }
 
@@ -731,10 +723,9 @@ object SystemUIStatusBarHooks {
         val recolor = XposedHelpers.findMethodExactIfExists(viewClass, "updateImageDrawable")?.takeIf {
             it.returnType == Void.TYPE
         } ?: return
-        val moveSignalLeft = MainModule.mPrefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")
-        val controller = if (moveSignalLeft) "MiuiDripLeftStatusBarIconControllerImpl" else "StatusBarIconControllerImpl"
+        // Projection precedes optional left-side forwarding on the ordinary controller.
         val setIcons = XposedHelpers.findMethodExactIfExists(
-            "com.android.systemui.statusbar.phone.$controller", loader, "setMobileIcons", String::class.java, List::class.java
+            StatusBarIconPlacement.RIGHT, loader, "setMobileIcons", String::class.java, List::class.java
         )?.takeIf { it.returnType == Void.TYPE } ?: return
         val appCreate = XposedHelpers.findMethodExactIfExists(
             "com.android.systemui.SystemUIApplication", loader, "onCreate"
@@ -920,219 +911,6 @@ object SystemUIStatusBarHooks {
     }
 
     private class DualSignalResources(val nativeLevels: SparseIntArray, val drawables: Array<IntArray>)
-
-    @JvmStatic
-    fun StatusBarIconsPositionAdjustHook(lpparam: PackageReadyParam, moveRight: Boolean, moveLeft: Boolean) {
-        val dualRows = MainModule.mPrefs.getBoolean("system_statusbar_dualrows")
-        val swapWifiSignal = MainModule.mPrefs.getBoolean("system_statusbaricons_swap_wifi_mobile")
-        val moveSignalLeft = MainModule.mPrefs.getBoolean("system_statusbaricons_wifi_mobile_atleft")
-        val netspeedAtRow2 = dualRows && MainModule.mPrefs.getBoolean("system_statusbar_netspeed_atsecondrow")
-        val netspeedRight = !netspeedAtRow2 && MainModule.mPrefs.getBoolean("system_statusbar_netspeed_atright")
-        val netspeedLeft = !netspeedAtRow2 && MainModule.mPrefs.getBoolean("system_statusbar_netspeed_atleft")
-        val DripLeftController = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.phone.MiuiDripLeftStatusBarIconControllerImpl", lpparam.classLoader)
-
-        val rightOnly2LeftIcons = ArrayList<String>()
-        if (MainModule.mPrefs.getBoolean("system_statusbar_gps_atleft")) {
-            rightOnly2LeftIcons.add("location")
-        }
-
-        val signalRelatedIcons = if (!swapWifiSignal) {
-            listOf("no_sim", "hd", "mobile", "demo_mobile", "airplane", "hotspot", "slave_wifi", "wifi", "demo_wifi")
-        } else {
-            listOf("hotspot", "slave_wifi", "wifi", "demo_wifi", "no_sim", "hd", "mobile", "demo_mobile", "airplane")
-        }
-
-        if (moveLeft) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.StatusBarIconControllerImpl", lpparam.classLoader, "setIconVisibility", String::class.java, Boolean::class.javaPrimitiveType, object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    val slot = param.getArg(0) as? String ?: return
-                    if (
-                        ("alarm_clock" == slot && MainModule.mPrefs.getBoolean("system_statusbar_alarm_atleft")) ||
-                        ("volume" == slot && MainModule.mPrefs.getBoolean("system_statusbar_sound_atleft")) ||
-                        ("zen" == slot && MainModule.mPrefs.getBoolean("system_statusbar_dnd_atleft")) ||
-                        ("nfc" == slot && MainModule.mPrefs.getBoolean("system_statusbar_nfc_atleft")) ||
-                        ("headset" == slot && MainModule.mPrefs.getBoolean("system_statusbar_headset_atleft"))
-                    ) {
-                        param.args[1] = false
-                    }
-                }
-            })
-        }
-        if (moveRight) {
-            ModuleHelper.findAndHookMethodSilently("com.android.systemui.statusbar.phone.MiuiDripLeftStatusBarIconControllerImpl", lpparam.classLoader, "setIconVisibility", String::class.java, Boolean::class.javaPrimitiveType, object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    val slot = param.getArg(0) as? String ?: return
-                    if (
-                        ("alarm_clock" == slot && MainModule.mPrefs.getBoolean("system_statusbar_alarm_atright")) ||
-                        ("volume" == slot && MainModule.mPrefs.getBoolean("system_statusbar_sound_atright")) ||
-                        ("zen" == slot && MainModule.mPrefs.getBoolean("system_statusbar_dnd_atright")) ||
-                        ("nfc" == slot && MainModule.mPrefs.getBoolean("system_statusbar_nfc_atright")) ||
-                        ("headset" == slot && MainModule.mPrefs.getBoolean("system_statusbar_headset_atright"))
-                    ) {
-                        param.args[1] = false
-                    }
-                }
-            })
-        }
-        if (moveRight || netspeedRight) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.SystemUIApplication", lpparam.classLoader, "onCreate", object : MethodHook() {
-                private var isHooked = false
-
-                override fun after(param: AfterHookCallback) {
-                    if (!isHooked) {
-                        isHooked = true
-                        val MiuiEndIconManager = if (DripLeftController != null) {
-                            XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiEndIconManager", lpparam.classLoader)
-                        } else {
-                            XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiIconManagerUtils", lpparam.classLoader)
-                        }
-                        val blockList = ModuleHelper.getStaticObjectFieldSilently(MiuiEndIconManager, "RIGHT_BLOCK_LIST")
-                        val rightBlockList = blockList as? ArrayList<*> ?: return
-                        if (netspeedRight) rightBlockList.remove("network_speed")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_alarm_atright")) rightBlockList.remove("alarm_clock")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_sound_atright")) rightBlockList.remove("volume")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_dnd_atright")) rightBlockList.remove("zen")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_btbattery_atright")) rightBlockList.remove("bluetooth_handsfree_battery")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_nfc_atright")) rightBlockList.remove("nfc")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_headset_atright")) rightBlockList.remove("headset")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_vpn_atright")) rightBlockList.remove("vpn")
-                    }
-                }
-            })
-        }
-        val dripLeftIcons = LinkedHashSet<String>()
-        if (swapWifiSignal || moveSignalLeft || moveLeft) {
-            ModuleHelper.findAndHookConstructor("com.android.systemui.statusbar.phone.StatusBarIconList", lpparam.classLoader, Array<String>::class.java, object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    val isRightController = "StatusBarIconControllerImpl" == (param.thisObject ?: return).javaClass.simpleName
-                    if (isRightController) {
-                        if (swapWifiSignal || moveSignalLeft) {
-                            val allStatusIcons = Array<String>::class.java.cast(param.getArg(0))?.toMutableList() ?: return
-                            allStatusIcons.removeAll(signalRelatedIcons)
-                            if (swapWifiSignal) {
-                                for (slotName in signalRelatedIcons) {
-                                    if (statusbarIconList?.contains(slotName) == true) {
-                                        allStatusIcons.add(slotName)
-                                    }
-                                }
-                            }
-                            param.args[0] = allStatusIcons.toTypedArray()
-                        }
-                    } else if (moveSignalLeft || moveLeft) {
-                        val allStatusIcons = Array<String>::class.java.cast(param.getArg(0))?.toMutableList() ?: return
-                        allStatusIcons.addAll(rightOnly2LeftIcons)
-                        dripLeftIcons.addAll(allStatusIcons)
-                        if (moveSignalLeft) {
-                            for (i in signalRelatedIcons.size - 1 downTo 0) {
-                                val slotName = signalRelatedIcons[i]
-                                if (statusbarIconList?.contains(slotName) == true) {
-                                    allStatusIcons.add(0, slotName)
-                                }
-                            }
-                        }
-                        param.args[0] = allStatusIcons.toTypedArray()
-                    }
-                }
-            })
-        }
-
-        val rightOnly2LeftWithSignal = ArrayList<String>(rightOnly2LeftIcons)
-        if (moveSignalLeft && DripLeftController != null) {
-            rightOnly2LeftWithSignal.add("slave_wifi")
-            rightOnly2LeftWithSignal.add("hotspot")
-            ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.phone.StatusBarSignalPolicy", lpparam.classLoader, object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val dripLeftController = XposedHelpers.callStaticMethod(XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader), "get", DripLeftController)
-                    XposedHelpers.setObjectField(param.thisObject, "mIconController", dripLeftController)
-                }
-            })
-        }
-        if (rightOnly2LeftWithSignal.isNotEmpty() && DripLeftController != null) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.StatusBarIconControllerImpl", lpparam.classLoader, "setIcon", String::class.java, Int::class.javaPrimitiveType, CharSequence::class.java, object : MethodHook(XposedInterface.PRIORITY_HIGHEST) {
-                override fun before(param: BeforeHookCallback) {
-                    val slot = param.getArg(0) as? String ?: return
-                    if (rightOnly2LeftWithSignal.contains(slot)) {
-                        val dripLeftController = XposedHelpers.callStaticMethod(XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader), "get", DripLeftController)
-                        XposedHelpers.callMethod(dripLeftController, "setIcon", param.getArg(0), param.getArg(1), param.getArg(2))
-                        param.returnAndSkip(null)
-                    }
-                }
-            })
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.StatusBarIconControllerImpl", lpparam.classLoader, "setIconVisibility", String::class.java, Boolean::class.javaPrimitiveType, object : MethodHook(XposedInterface.PRIORITY_HIGHEST) {
-                override fun before(param: BeforeHookCallback) {
-                    val slot = param.getArg(0) as? String ?: return
-                    if (rightOnly2LeftWithSignal.contains(slot)) {
-                        val dripLeftController = XposedHelpers.callStaticMethod(XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader), "get", DripLeftController)
-                        XposedHelpers.callMethod(dripLeftController, "setIconVisibility", param.getArg(0), param.getArg(1))
-                        param.returnAndSkip(null)
-                    }
-                }
-            })
-        }
-        if (DripLeftController != null && (moveSignalLeft || moveLeft)) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader, "initMiuiViewsOnViewCreated", View::class.java, object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mStatusBar = XposedHelpers.getObjectField(param.thisObject, "mStatusBar") ?: return
-                    val mCurrentStatusBarType = XposedHelpers.getIntField(mStatusBar, "mCurrentStatusBarType")
-                    if (mCurrentStatusBarType != 1) {
-                        val mDripIconManager = XposedHelpers.getObjectField(param.thisObject, "mDripLeftDarkIconManager")
-                        val blockList = ArrayList(dripLeftIcons)
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_alarm_atleft")) blockList.remove("alarm_clock")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_sound_atleft")) blockList.remove("volume")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_dnd_atleft")) blockList.remove("zen")
-                        if (MainModule.mPrefs.getBoolean("system_statusbar_gps_atleft")) blockList.remove("location")
-                        XposedHelpers.callMethod(mDripIconManager, "setBlockList", blockList)
-                    }
-                }
-            })
-        }
-        if (DripLeftController != null) {
-            ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "updateCutoutLocation", object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val mCurrentStatusBarType = XposedHelpers.getObjectField(param.thisObject, "mCurrentStatusBarType") as? Int ?: return
-                    if (mCurrentStatusBarType == 1) {
-                        if (netspeedRight) {
-                            val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.thisObject, "mDripNetworkSpeedView")
-                            XposedHelpers.callMethod(mDripNetworkSpeedView, "setBlocked", true)
-                        }
-                    } else {
-                        if (moveSignalLeft || moveLeft) {
-                            val mDripStatusBarLeftStatusIconArea = XposedHelpers.getObjectField(param.thisObject, "mDripStatusBarLeftStatusIconArea") as? View ?: return
-                            mDripStatusBarLeftStatusIconArea.visibility = View.VISIBLE
-                        }
-                        if (netspeedLeft || netspeedAtRow2) {
-                            val mDripNetworkSpeedView = XposedHelpers.getObjectField(param.thisObject, "mDripNetworkSpeedView")
-                            XposedHelpers.callMethod(mDripNetworkSpeedView, "setBlocked", false)
-                        }
-                    }
-                }
-            })
-        }
-
-        if (netspeedRight && DripLeftController != null) {
-            ModuleHelper.hookAllMethods("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, "setDripNetworkSpeedView", object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    param.args[0] = null
-                }
-            })
-        }
-        if (netspeedLeft || netspeedAtRow2) {
-            ModuleHelper.hookAllMethods("com.android.systemui.statusbar.views.NetworkSpeedView", lpparam.classLoader, "setVisibilityByController", object : MethodHook() {
-                private var leftViewId = 0
-
-                override fun before(param: BeforeHookCallback) {
-                    val meter = param.thisObject as? TextView ?: return
-                    val slot = XposedHelpers.callMethod(param.thisObject, "getSlot") as? String ?: return
-                    if (leftViewId == 0) {
-                        leftViewId = meter.resources.getIdentifier("drip_network_speed_view", "id", lpparam.packageName)
-                    }
-                    if ("network_speed" == slot && meter.id != leftViewId) {
-                        param.args[0] = false
-                    }
-                }
-            })
-        }
-    }
 
     @JvmStatic
     fun StatusBarClockPositionHook(lpparam: PackageReadyParam) {

@@ -197,7 +197,7 @@ Lcom/android/systemui/statusbar/MiuiStatusBarIconViewHelper;->transformResId(IZZ
 
 `initViewState` 和 `updateState` 把原生 `strengthId` 用作 drawable ID。两个控制器都反转输入列表，再由 holder 和 `StatusBarIconController$IconManager` 将状态交给 `applyMobileState`。该入口内部复制状态，且原生状态相等时可跳过更新。`onDarkChanged` 在颜色变化时调用 `updateImageDrawable` 重画原生图标。
 
-A13 在控制器处复制两个状态，使用私有的可变列表。双排等级与原生资源 ID 分开，视图更新完成后绘制第二排。原生状态更新前恢复视图的 drawable 和可见性，以支持单卡、隐藏、飞行模式和漫游回退。veux 的右控制器与视图命中来自 CRC 失败的 `classes2.dex`，左右控制器与视图绑定均待验。
+A13 在控制器处复制两个状态，使用私有的可变列表。双排等级与原生资源 ID 分开，视图更新完成后绘制第二排。原生状态更新前恢复视图的 drawable 和可见性，以支持单卡、隐藏、飞行模式和漫游回退。本次复核的 veux SystemUI 三个 DEX 均通过完整性校验，已确认普通控制器和视图入口。实机图标绑定和双卡切换仍待验证。见[状态栏图标位置](#状态栏图标位置)。
 
 **扩展电源菜单（#14）**。r13.14.1 资源表缺少过去存在的 `raw/extended_power_menu`。报告日志出现资源 ID 0 和原生电源菜单。xaga `MiuiSystemUI.apk!classes.dex` 的 `MiuiGlobalActions` 构造函数调用 `Lcom/miui/maml/util/ZipResourceLoader;-><init>(Ljava/lang/String;)V`，后者定义在 `classes2.dex`。`Lcom/android/systemui/plugins/PluginEnablerImpl;->isEnabled(Landroid/content/ComponentName;)Z` 定义在 `classes.dex`。veux 的有效 `classes.dex` 可确认这两个入口声明，调用和 ClassLoader 待验证。`ExtendedPowerMenuHook` 使用直接资源引用和完整文件检查，SystemUI 重建后的原生菜单交接仍待确认。
 
@@ -305,6 +305,21 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 - [侧边栏采样查询](../../tools/dexsql/maintenance_targets.sql)在国行 xaga 和 zeus 中定位到 `j6.g` 持有的 `RegionSamplingHelper`。`j6.g.c()` 调用 `j(Rect)` 开始采样。fuxi 安全中心的 DEX 头摘要不一致，仅作线索。
 - 印度版 xaga 的 `v5.f` 持有 `m1.b`，印尼版 veux、viva 的 `x5.f` 持有 `l1.b`。这三套的侧边栏控件都直接继承 `ImageView`，采样器同时监听视图挂载和布局变化。控件构造时将自身传入采样器，随后调用 `j(Rect)`。同名短类在其他构建中可能用于不同功能。
 - 找不到完整类名时，只接受唯一匹配的控件及监听器，核对采样器持有的视图和采样方法。仅暂停当前侧边栏的采样，旧实例退出不注销新实例的广播。实机待核对锁屏点击、侧边栏重建、保留侧滑和手势展开。
+
+## 状态栏图标位置
+
+[图标位置查询](../../tools/dexsql/alarm_statusbar_contract.sql)与 DexSQL 0.2.0 解码覆盖六份 Android 13 SystemUI，每份三个 DEX 均通过校验。AAPT2 核对了 `config_statusBarIcons` 和 `status_bar.xml`。
+
+| 样本 | 控制器与布局 |
+| --- | --- |
+| MIUI 14 的 fuxi、两份 xaga、zeus | 普通控制器和 `MiuiDripLeftStatusBarIconControllerImpl` 分别传入不同的数组。左侧有 7 个原生槽位。右侧 fuxi 有 33 个，缺少 `hd`，其余三份有 34 个。左侧图标组由折叠状态栏在视图初始化时添加，销毁时移除。 |
+| HyperOS 1 的 veux、viva | 右侧有 41 个槽位，缺少 `slave_wifi`。未见左侧控制器和对应布局。状态栏把 `RIGHT_BLOCK_LIST` 交给 `setIgnoredSlots`，锁屏和控制中心还使用 `setBlockList`。 |
+
+两类控制器的 `setMobileIcons` 均会反转列表。模块在普通入口处理双排信号，再按槽位转交更新和移除请求。`StatusBarSignalPolicy` 同时更新 VPN 和以太网，因此保留原控制器。交换顺序只采用传入数组中已有的信号槽位。
+
+MIUI 14 的非开孔布局中，zeus 向 `setBlockList` 传入 `Collections.EMPTY_LIST`，另外三份传入 `SIMPLIFY_BLOCK_LIST`。fuxi 直接刷新子视图，xaga 和 zeus 由绑定的控制器刷新。模块只更新当前左侧容器对应的图标组。左右位置同时勾选时优先固定在右侧。启用双排状态栏且指定网速在第二行时，网速优先使用第二行。
+
+实机待验包括开孔与横屏切换、状态栏重建、双卡变更、飞行模式、热点与副 Wi-Fi、网速位置、闹钟与勿扰，以及 VPN 和以太网图标独立更新。
 
 ## 闹钟和状态栏图标
 

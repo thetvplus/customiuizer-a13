@@ -18,6 +18,7 @@
 ### Status bar, notifications and lock screen
 
 - Fixed Wi-Fi 7 appearing as 8 in the status bar when the Wi-Fi standard is shown.
+- Swapping the mobile signal and Wi-Fi icons preserves the system’s icon list. On devices without a left icon area, choosing the left side keeps the original placement and still allows dual-row signals. On MIUI 14, moving the signal icons leaves VPN and Ethernet in place.
 - Fixed the missing alarm when notifications appear on MIUI 14's vertical and large top-left lock screen clocks. Added support for standard HyperOS 1 lock screen clocks. Dual clocks show the alarm under the local date only.
 - Fixed text colors on collapsed notifications on some HyperOS 1 devices. Custom layouts keep their original styling. Compact notifications avoid redundant button layout updates when rebound.
 
