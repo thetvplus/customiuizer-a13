@@ -43,13 +43,18 @@
 
 ## VPN 自动开关
 
-[六套 SDK 33 样本](#当前六套样本)的 `services.jar` 均有以下 `DEX_STATIC` 命中。应用和任务来自 `com.android.server.wm`，VPN 服务为 `com.android.server.VpnManagerService`，单用户连接由 `com.android.server.connectivity.Vpn` 持有。
+[自动 VPN 查询](../../tools/dexsql/vpn_automation_contract.sql)分别核对[六套 SDK 33 样本](#当前六套样本)。`services.jar` 均有以下 `DEX_STATIC` 命中。应用和任务来自 `com.android.server.wm`，VPN 服务为 `com.android.server.VpnManagerService`，单用户连接由 `com.android.server.connectivity.Vpn` 持有。
 
 - `SystemServer` 调用 `VpnManagerService.systemReady()`。服务持有 `mContext`、`mHandler`、`mVpns`、`mLockdownEnabled` 和 `mVpnProfileStore`。
 - `ActivityRecord.setState(ActivityRecord.State, String)`、`RESUMED`、`getTask()`、`mState`、`packageName`、两侧的 `mUserId` 和任务的 `mTaskId` 均可定位。`ActivityTaskSupervisor.onRecentTaskRemoved` 调用 `Task.removedFromRecents()`。
 - `Vpn.updateState(NetworkInfo.DetailedState, String)` 提供重查时机。可见 `mConnection`、`mVpnRunner`、`mPackage`、`mConfig`、`mNetworkInfo`、`mAlwaysOn`、`mLockdown` 和 `mUserId`。服务调用 `startLegacyVpn(VpnProfile, Network, LinkProperties)` 和 `prepare(String, String, int)`。fuxi 的 IKEv2 路径把系统配置键写入 `VpnConfig.user`，同步保存 runner。
 
-六套网络共享 APEX 的 `service-connectivity.jar` 通过 DEX 检查。网络回调按权限处理位置相关字段。`framework.jar` 中的用户查询和配置解码仅有头摘要不一致的线索。SDK 33 的 Robolectric 可验证网络类型、已提供或已隐藏的 SSID、同名接入点、切网和迟到回调。实机仍需核对首次重启、位置关闭时回调提供的字段、客户端后台启动、系统配置连接和手动接管。
+六套网络共享和 Wi-Fi APEX 中的 `service-connectivity.jar`、`service-wifi.jar` 均通过 DEX 检查。
+
+- fuxi、xaga 国行和 zeus 使用 `com.android.server.ConnectivityService`，xaga 印度版、veux 和 viva 的类名前多一段 `android.net.connectivity.`。两种实现的 `callCallbackForRequest` 均调用 `createWithLocationInfoSanitizedIfNecessaryWhenParceled`，再由 `retrieveRequiredRedactions` 判断需隐藏的字段。仅按网络类型匹配时，模块不请求位置相关信息。
+- 设置页添加当前网络走 `WifiServiceImpl.getConnectionInfo`。六套均可见 `enforceCanAccessScanResults` 和 `makeCopy` 调用。应用读取当前网络和系统服务接收网络回调是两条独立路径，不能用其中一条的返回值证明另一条也能获取名称。
+
+`framework.jar` 中的用户查询和配置解码仅有头摘要不一致的线索。SDK 33 的 Robolectric 可验证网络类型、已提供或已隐藏的 SSID、同名接入点、切网和迟到回调。实机仍需核对首次重启、位置关闭时回调提供的字段、客户端后台启动、系统配置连接和手动接管。
 
 ## 全局动作
 

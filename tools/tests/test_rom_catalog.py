@@ -317,6 +317,31 @@ class RomCatalogTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Expected 2"):
             rom_index.tables("| dex_row |", 2)
 
+    def test_vpn_automation_matches_both_sdk33_connectivity_owners(self):
+        sql = (catalog.SQL / "vpn_automation_contract.sql").read_text(encoding="utf-8")
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE dex_files(file_id,entry_name);
+            INSERT INTO dex_files VALUES (1,'classes2.dex');
+            CREATE TABLE class_methods(file_id,class_descriptor,method_name,method_descriptor);
+            CREATE TABLE class_fields(class_descriptor,field_name,field_descriptor);
+            CREATE TABLE method_calls(method_class,method_name,method,callee_class,callee_name,callee);
+        """)
+        owners = ("Lcom/android/server/ConnectivityService;",
+                  "Landroid/net/connectivity/com/android/server/ConnectivityService;",
+                  "Lexample/ConnectivityService;")
+        name = "callCallbackForRequest"
+        callee = "createWithLocationInfoSanitizedIfNecessaryWhenParceled"
+        for owner in owners:
+            db.execute("INSERT INTO class_methods VALUES (1,?,?,?)", (owner, name, owner + name))
+            db.execute("INSERT INTO method_calls VALUES (?,?,?,?,?,?)",
+                       (owner, name, owner + name, owner, callee, owner + callee))
+        methods, fields, calls = [db.execute(query).fetchall() for query in catalog.statements(sql)]
+        self.assertCountEqual([("classes2.dex", owner + name) for owner in owners[:2]], methods)
+        self.assertEqual([], fields)
+        self.assertCountEqual([(owner + name, owner + callee) for owner in owners[:2]], calls)
+
     def test_bundled_queries_are_complete(self):
         for name in catalog.QUERIES:
             sql = (catalog.SQL / f"{name}.sql").read_text(encoding="utf-8")
