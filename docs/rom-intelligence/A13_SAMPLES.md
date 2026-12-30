@@ -35,6 +35,12 @@
 
 以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
 
+### 停用通知中心亮度滑块
+
+- 六套 SystemUI 的[调用链](../../tools/dexsql/maintenance_targets.sql)显示，通知中心、独立亮度对话框和镜像窗口共用滑块工厂。`BrightnessSliderView.dispatchTouchEvent` 先向镜像转发，再向子控件分发。仅拦截子控件触摸会漏掉镜像，按滑块类型全局拦截则会影响对话框。
+- AAPT2 核对六套 `qs_content.xml`，滑块位于 `QSContent` 内的 `LinearLayout` 下，由 `MiuiQSContainer.addQSContent` 绑定。另一条路径由 `QSPanel` 直接添加滑块，并在添加和刷新资源时重写上下边距。隐藏模式在宿主完成这些操作后将高度和下边距归零，保留 2 dp 上边距。
+- SDK 33 主机测试覆盖两种布局、独立对话框和内容重建。实机仍需核对旋转后间距、镜像触摸和对话框调节。
+
 ### 亮度和音量百分比
 
 - 六套 SystemUI 的[亮度回调](../../tools/dexsql/maintenance_targets.sql)均显示，`BrightnessSliderController$2` 和 `MiuiBrightnessSlider$2` 在 `onStartTrackingTouch` 中先通知亮度变化，随后调用 `showMirror`。前者传三个参数，后者传五个。首次显示和后续更新读取对应滑杆的进度与上限。控制中心使用 `MiuiBrightnessController.onStart(I)`、`onChanged` 和 `onStop(I)`，首次拖动再读取 `GAMMA_SPACE_MAX`。

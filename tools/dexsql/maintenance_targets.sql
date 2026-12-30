@@ -253,6 +253,26 @@ WHERE method LIKE 'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessCont
                  'Landroid/hardware/display/DisplayManager;->setBrightness(IF)V')
 ORDER BY method, callee;
 
+-- Shade ownership: the dialog and mirror use the same factory. QSPanel reapplies margins.
+SELECT d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE m.method_descriptor IN (
+    'Lcom/android/systemui/qs/MiuiQSContainer;->addQSContent()V',
+    'Lcom/android/systemui/qs/MiuiQSContainer;->getBrightnessView()Lcom/android/systemui/settings/brightness/BrightnessSliderView;',
+    'Lcom/android/systemui/qs/QSPanel;->getBrightnessView()Landroid/view/View;',
+    'Lcom/android/systemui/qs/QSPanel;->setBrightnessViewMargin()V',
+    'Lcom/android/systemui/settings/brightness/BrightnessSliderView;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z'
+) ORDER BY m.method_descriptor;
+
+SELECT d.entry_name, c.method, c.ordinal, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE c.callee = 'Lcom/android/systemui/qs/QSPanel;->setBrightnessViewMargin()V'
+   OR (c.callee_class = 'Lcom/android/systemui/settings/brightness/BrightnessSliderController$Factory;'
+       AND c.callee_name = 'create')
+   OR (c.method = 'Lcom/android/systemui/settings/brightness/BrightnessSliderView;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z'
+       AND c.callee_name IN ('onDispatchTouchEvent', 'dispatchTouchEvent'))
+ORDER BY c.method, c.ordinal;
+
 -- Both shade sliders report the first value before showing their mirror.
 SELECT d.entry_name, c.method, c.ordinal, c.callee
 FROM method_calls c JOIN dex_files d USING (file_id)

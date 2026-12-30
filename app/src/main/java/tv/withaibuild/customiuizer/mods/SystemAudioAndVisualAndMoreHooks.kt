@@ -29,8 +29,6 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.widget.AbsListView
 import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.SeekBar.OnSeekBarChangeListener
 import androidx.core.content.res.ResourcesCompat
 import androidx.recyclerview.widget.RecyclerView
 import io.github.libxposed.api.XposedInterface
@@ -362,27 +360,57 @@ object SystemAudioAndVisualAndMoreHooks {
 
     @JvmStatic
     fun InactiveBrightnessSliderHook(lpparam: PackageReadyParam) {
-        val hook = object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
-                when (MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)) {
-                    2 -> {
-                        // ToggleSeekBar re-enables itself on touch. Consume touches without invoking a click.
-                        val slider = XposedHelpers.getObjectField(param.thisObject, "mSlider") as? SeekBar ?: return
-                        slider.setOnTouchListener { _, _ -> true }
+        val mode = MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)
+        if (mode !in 2..3) return
+        val loader = lpparam.classLoader
+        val slider = XposedHelpers.findClassIfExists(
+            "com.android.systemui.settings.brightness.BrightnessSliderView", loader
+        ) ?: return
+        val panel = XposedHelpers.findClassIfExists("com.android.systemui.qs.QSPanel", loader)
+        when (mode) {
+            2 -> {
+                // The same slider is used by the standalone dialog and the mirror. Only the shade owns this gesture.
+                val content = XposedHelpers.findClassIfExists("com.android.systemui.qs.QSContent", loader)
+                if (content == null && panel == null) return
+                val dispatch = XposedHelpers.findMethodExactIfExists(slider, "dispatchTouchEvent", MotionEvent::class.java) ?: return
+                // Exact lookups can reach ViewGroup on an unknown ROM. Never hook the inherited method.
+                if (dispatch.declaringClass !== slider || dispatch.returnType != Boolean::class.javaPrimitiveType) return
+                ModuleHelper.hookMethod(dispatch, object : MethodHook() {
+                    override fun before(param: BeforeHookCallback) {
+                        val parent = (param.thisObject as? View)?.parent ?: return
+                        if (panel?.isInstance(parent) == true || content?.isInstance(parent.parent) == true) {
+                            param.returnAndSkip(true)
+                        }
                     }
-                    3 -> {
-                        val view = param.thisObject as? View ?: return
-                        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-                        lp.height = 0
-                        lp.topMargin = Math.round(2 * view.resources.displayMetrics.density)
-                        lp.bottomMargin = 0
-                        view.layoutParams = lp
-                    }
+                })
+            }
+            3 -> {
+                fun hideAfter(owner: Class<*>?, name: String) {
+                    if (owner == null) return
+                    val update = XposedHelpers.findMethodExactIfExists(owner, name) ?: return
+                    val getter = XposedHelpers.findMethodExactIfExists(owner, "getBrightnessView") ?: return
+                    if (update.declaringClass !== owner || update.returnType != Void.TYPE) return
+                    if (!View::class.java.isAssignableFrom(getter.returnType)) return
+                    ModuleHelper.hookMethod(update, object : MethodHook() {
+                        override fun after(param: AfterHookCallback) {
+                            if (param.throwable != null || param.isSkipped) return
+                            val view = getter.invoke(param.thisObject) as? View ?: return
+                            if (!slider.isInstance(view)) return
+                            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                            val top = Math.round(2 * view.resources.displayMetrics.density)
+                            if (lp.height == 0 && lp.topMargin == top && lp.bottomMargin == 0) return
+                            lp.height = 0
+                            lp.topMargin = top
+                            lp.bottomMargin = 0
+                            view.layoutParams = lp
+                        }
+                    })
                 }
+                // QSPanel rewrites the margins on insertion and resource changes, after inflation.
+                hideAfter(panel, "setBrightnessViewMargin")
+                hideAfter(XposedHelpers.findClassIfExists("com.android.systemui.qs.MiuiQSContainer", loader), "addQSContent")
             }
         }
-        ModuleHelper.findAndHookMethod("com.android.systemui.settings.brightness.BrightnessSliderView", lpparam.classLoader, "onFinishInflate", hook)
     }
 
     // MIUI can forward the same gesture through both intercept and touch callbacks.
