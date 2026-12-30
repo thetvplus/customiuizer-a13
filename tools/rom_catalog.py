@@ -49,6 +49,7 @@ QUERIES = (
     "notification_click_contract", "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
     "duo_statusbar_contract", "alarm_statusbar_contract", "systemui_interactions", "ios_volume_style_contract",
     "launcher_appearance_contract", "ui_rendering_contract", "vpn_automation_contract",
+    "radio_actions", "system_toggles",
 )
 
 # Full descriptors keep overloads, reference-only IDs and lookalike names distinct.

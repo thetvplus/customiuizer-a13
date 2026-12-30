@@ -111,6 +111,13 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 - 六份系统界面的 `DataUsageController` 按订阅创建 `TelephonyManager`。六份 TeleService 的 `ITelephony.Stub` 实现都有按订阅和原因读写移动数据的方法，viva 的类名已混淆。框架中默认订阅与数据订阅的取值差异因 DEX 头摘要不符仅作线索。米客 A13 只对当前默认数据卡的用户开关发出请求，读取后换卡则取消。
 - 主机测试覆盖系统拒绝、缺少适配器、切换中重复操作、默认数据卡变动和接收器替换。实机仍需核对双卡切换、系统授权弹窗、飞行模式和热点限制，以及操作后的实际状态。
 
+[显示与声音开关查询](../../tools/dexsql/system_toggles.sql)覆盖六套样本中通过 DEX 校验的 services、miui-services、系统界面和设置。
+
+- 四份 MIUI 14 的 `AutoBrightnessTile` 按 `mCurrentUserId` 读写。两份 HyperOS 1 将操作交给 `AutoBrightnessController`。六份 `DisplayPowerControllerImpl` 都按当前用户读取自动亮度和颜色反转。六份设置的颜色反转页在存在效果冲突时，开启前设置屏幕效果 15，关闭后再解除。
+- 六份 `MiuiRotationLockTile` 都向 `setRotationLockedAtAngle` 传入角度 `-1`。窗口服务检查权限后交给默认显示器，`DisplayRotation.freezeRotation(-1)` 使用当前角度。锁定状态来自当前用户的设置。
+- 六份 `AudioService` 都检查勿扰权限。固定音量或单一音量设备可能忽略请求，无振动器时振动模式会转成静音。米客在这类设备上从静音直接切回响铃。
+- 主机测试覆盖执行期间切换用户、拒绝写入、读回不符和颜色反转失败后的效果恢复。仍需实机核对多用户、旋转角度、屏幕效果和勿扰策略下的声音反馈。
+
 窗口策略和发送权限也核对了上述六套样本。
 
 - [窗口策略查询](../../tools/dexsql/maintenance_targets.sql)覆盖六份 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。fuxi、zeus 和两份 xaga 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。

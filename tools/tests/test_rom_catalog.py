@@ -376,6 +376,40 @@ class RomCatalogTest(unittest.TestCase):
         self.assertEqual([], fields)
         self.assertCountEqual([(o + m, target + "->" + n) for o, m, target, n in reads], calls)
 
+    def test_toggle_queries_share_one_verified_input_and_keep_service_owners(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"example"))
+        with patch.object(catalog, "run_queries", return_value=0) as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(0, catalog.main([str(self.root), "services", "--query", "radio_actions",
+                                              "--query", "system_toggles", "--query", "radio_actions"]))
+        run.assert_called_once()
+        command, queries = run.call_args.args
+        self.assertEqual(1, command.count("--input"))
+        radio = list(catalog.statements((catalog.SQL / "radio_actions.sql").read_text(encoding="utf-8")))
+        self.assertEqual(radio, queries[:len(radio)])
+        methods, calls, fields = queries[len(radio):]
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE dex_files(file_id,entry_name);
+            INSERT INTO dex_files VALUES (1,'classes.dex');
+            CREATE TABLE class_methods(file_id,class_descriptor,method_name,method_descriptor);
+            CREATE TABLE method_calls(method_class,method_name,method,callee_name,callee);
+            CREATE TABLE method_field_accesses(method_class,method_name,method,field_name,field,using_type);
+        """)
+        rotation = "Lcom/android/server/wm/DisplayRotation;"
+        for owner in (rotation, "Lexample/DisplayRotation;"):
+            name = owner + "->freezeRotation(I)V"
+            db.execute("INSERT INTO class_methods VALUES (1,?,'freezeRotation',?)", (owner, name))
+            db.execute("INSERT INTO method_calls VALUES (?,'freezeRotation',?,'setUserRotation',?)",
+                       (owner, name, owner + "->setUserRotation(II)V"))
+            db.execute("INSERT INTO method_field_accesses VALUES (?,'freezeRotation',?,'mRotation',?,'read')",
+                       (owner, name, owner + "->mRotation:I"))
+        method = rotation + "->freezeRotation(I)V"
+        self.assertEqual([("classes.dex", method)], db.execute(methods).fetchall())
+        self.assertEqual([(method, rotation + "->setUserRotation(II)V")], db.execute(calls).fetchall())
+        self.assertEqual([(method, "read", rotation + "->mRotation:I")], db.execute(fields).fetchall())
+
     def test_bundled_queries_are_complete(self):
         for name in catalog.QUERIES:
             sql = (catalog.SQL / f"{name}.sql").read_text(encoding="utf-8")

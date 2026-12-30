@@ -716,8 +716,8 @@
     <string name="array_global_actions_clear_notifs">通知を消去</string>
     <string name="array_global_toggle_bt">Bluetooth</string>
     <string name="array_global_toggle_sound">サウンドプロファイル</string>
-    <string name="array_global_toggle_brightness">自動明るさ調整</string>
-    <string name="array_global_toggle_rotation">自動回転</string>
+    <string name="array_global_toggle_brightness">明るさの自動調節</string>
+    <string name="array_global_toggle_rotation">画面の自動回転</string>
     <string name="array_global_toggle_torch">懐中電灯</string>
     <string name="array_global_toggle_mobiledata">モバイルデータ</string>
     <string name="array_screen_anim_none">なし</string>
@@ -826,10 +826,10 @@
     <string name="toggle_sound_normal">サウンドプロファイル: 通常</string>
     <string name="toggle_sound_silent">サウンドプロファイル: サイレント</string>
     <string name="toggle_sound_vibrate">サウンドプロファイル: バイブレーション</string>
-    <string name="toggle_autobright_on">自動明るさ調整を有効</string>
-    <string name="toggle_autobright_off">自動明るさ調整を無効</string>
-    <string name="toggle_autorotate_on">画面の自動回転を有効</string>
-    <string name="toggle_autorotate_off">画面の自動回転を無効</string>
+    <string name="toggle_autobright_on">明るさの自動調節をオンにしました</string>
+    <string name="toggle_autobright_off">明るさの自動調節をオフにしました</string>
+    <string name="toggle_autorotate_on">画面の自動回転をオンにしました</string>
+    <string name="toggle_autorotate_off">画面の自動回転をオフにしました</string>
     <string name="toggle_mobiledata_on">モバイルデータをオンにしています…</string>
     <string name="toggle_mobiledata_off">モバイルデータをオフにしています…</string>
     <string name="qs_toggle_autorotate">方向をロック</string>

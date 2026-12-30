@@ -2,22 +2,17 @@ package tv.withaibuild.customiuizer.mods
 
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
-import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -29,16 +24,9 @@ import org.robolectric.shadows.ShadowSubscriptionManager
 import org.robolectric.shadows.ShadowTelephonyManager
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowWifiManager
-import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
-import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
-import tv.withaibuild.customiuizer.mods.utils.modulePackageContext
 import tv.withaibuild.customiuizer.utils.AppHelper
-import tv.withaibuild.customiuizer.utils.FakeXposedInterface as Hooks
-import tv.withaibuild.customiuizer.utils.PrefMap
-import java.lang.reflect.Constructor
-import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -46,10 +34,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, shadows = [GlobalRadioTest.Wifi::class,
     GlobalRadioTest.Bluetooth::class, GlobalRadioTest.Nfc::class, GlobalRadioTest.Data::class])
-class GlobalRadioTest {
-    private val app = RuntimeEnvironment.getApplication()
-    private val previous = AppHelper.appPrefs
-    private val prefs = PrefMap<String, Any>()
+class GlobalRadioTest : GlobalToggleTestBase() {
     private val key = "system_lockscreenshortcuts_right"
 
     companion object {
@@ -126,12 +111,7 @@ class GlobalRadioTest {
         }
     }
 
-    @Before fun install() {
-        Hooks.reset()
-        XposedHelpers.moduleInst = Hooks.create()
-        MainModule.mPrefs = prefs
-        AppHelper.appPrefs = AppHelper.getSharedPrefs(app)
-        modulePackageContext = app
+    @Before fun resetRadios() {
         mainThread = Thread.currentThread()
         enabled = false
         transitioning = false
@@ -146,59 +126,10 @@ class GlobalRadioTest {
         boundSubscriptions.clear()
         dataReasons.clear()
         ShadowSubscriptionManager.setDefaultDataSubscriptionId(9)
-        shadowOf(app).grantPermissions(GlobalActions.STATUS_BAR_PERMISSION)
-        val loader = javaClass.classLoader!!
-        val type = SystemServerStartingParam::class.java
-        val param = Proxy.newProxyInstance(loader, arrayOf(type)) { _, method, _ ->
-            if (method.name == "getClassLoader") loader else null
-        } as SystemServerStartingParam
-        GlobalActions.setupGlobalActions(param)
-        construct()
     }
 
-    @After fun clear() {
-        ModuleHelper.unregisterModuleReceiver("system.globalActions")
-        ModuleHelper.unregisterModuleReceiver("system.previewActivity")
-        Hooks.reset()
-        XposedHelpers.moduleInst = null
-        modulePackageContext = null
-        MainModule.mPrefs = PrefMap()
-        AppHelper.appPrefs = previous
+    @After fun clearRadioCallback() {
         onRead = null
-    }
-
-    private fun construct(failure: Throwable? = null) {
-        val hook = Hooks.recordedHooks.single {
-            it.executable is Constructor<*> && it.executable.declaringClass.simpleName == "AccessibilityManagerService" &&
-                it.executable.parameterTypes.contentEquals(arrayOf(Context::class.java))
-        }
-        val chain = FakeChain(hook.executable, null, listOf(app), null, failure)
-        try { hook.hook.intercept(chain) } finally { assertEquals(1, chain.proceedCount) }
-    }
-
-    private fun intent(name: String) = Intent(GlobalActions.ACTION_PREFIX + "Toggle" + name)
-    private fun registration(action: String) = shadowOf(app).registeredReceivers.single {
-        it.intentFilter.hasAction(action)
-    }
-
-    private fun await(condition: () -> Boolean) {
-        val stop = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (!condition() && System.nanoTime() < stop) {
-            shadowOf(app.mainLooper).idle()
-            TimeUnit.MILLISECONDS.sleep(1)
-        }
-        assertTrue("calls=$calls, last toast=${ShadowToast.getTextOfLatestToast()}", condition())
-    }
-
-    private fun send(name: String): String? {
-        ShadowToast.reset()
-        val results = mutableListOf<Int>()
-        app.sendOrderedBroadcast(intent(name), null, object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) { results.add(resultCode) }
-        }, null, 42, null, null)
-        await { results.isNotEmpty() }
-        assertEquals(listOf(42), results)
-        return ShadowToast.getTextOfLatestToast()
     }
 
     @Test fun settingsAndLockScreenUseEveryChoiceFromTheEditor() {
