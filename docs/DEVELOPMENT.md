@@ -15,7 +15,9 @@ AGP 使用内置 Kotlin。根构建脚本指定编译器版本。Java 和 Kotlin
 
 CI 通过 [Android CLI](../tools/ci_install_android_sdk.sh) 安装固定平台与构建工具。ASM 约束仅作用于 `androidLintTool`，确保 Lint 能读取 JVM 27 的类文件，不改变 APK 依赖。
 
-设置端直接声明 AndroidX Core KTX 1.20.0 和 Lifecycle Runtime Compose 2.11.1，使用 Compose BOM 2026.12.00，Compose 编译器与 Kotlin 同版。CI 使用 [.python-version](../.python-version) 指定的 Python 3.15.3。本地构建支持 Python 3.12 及以上，默认执行 `python`，可通过 `PYTHON` 指定可执行文件。Gradle 的 `:app:generateSettings` 自动调用 [tools.generate_settings](../tools/generate_settings.py)，生成目录位于 `app/build/generated/source/settings`。只修改 XML 和路由源文件即可。
+设置端使用 AndroidX Core KTX 1.20.0、Lifecycle Runtime Compose 2.11.1 和 Compose BOM 2026.12.00，Compose 编译器与 Kotlin 同版。AndroidX Annotation 和 RecyclerView 在[版本目录](../gradle/libs.versions.toml)中直接声明。设置页用 RecyclerView 的 AdapterDataObserver 监听 PreferenceGroupAdapter，界面仍由 Compose 绘制。
+
+CI 使用 [.python-version](../.python-version) 指定的 Python 3.15.3。本地构建支持 Python 3.12 及以上，默认执行 `python`，可通过 `PYTHON` 指定可执行文件。Gradle 的 `:app:generateSettings` 自动调用 [tools.generate_settings](../tools/generate_settings.py)，生成目录位于 `app/build/generated/source/settings`。只修改 XML 和路由源文件即可。
 
 本地使用仓库 Gradle Wrapper 与 JDK 27.0.1.1，将 `ANDROID_HOME` 指向含所需 SDK 的目录。
 构建配置、版本目录和 [CI 安装脚本](../tools/ci_install_android_sdk.sh) 是版本与 SDK 包标识的依据。

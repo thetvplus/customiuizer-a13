@@ -30,7 +30,6 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.AbsListView
 import android.widget.LinearLayout
 import androidx.core.content.res.ResourcesCompat
-import androidx.recyclerview.widget.RecyclerView
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
