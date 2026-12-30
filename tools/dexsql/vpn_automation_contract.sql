@@ -13,7 +13,12 @@ WHERE (m.class_descriptor='Lcom/android/server/wm/ActivityRecord;' AND m.method_
        AND m.method_name IN ('callCallbackForRequest','createWithLocationInfoSanitizedIfNecessaryWhenParceled',
                              'retrieveRequiredRedactions'))
    OR (m.class_descriptor='Lcom/android/server/wifi/WifiServiceImpl;'
-       AND m.method_name IN ('getConnectionInfo','getScanResults','startScan'))
+       AND m.method_name IN ('getWifiEnabledState','getConnectionInfo','getScanResults','startScan'))
+   OR (m.class_descriptor='Lcom/android/server/wifi/ActiveModeWarden;' AND m.method_name='getWifiState')
+   OR (m.class_descriptor='Lcom/android/server/wifi/WifiThreadRunner;'
+       AND m.method_name IN ('call','runWithScissors'))
+   OR (m.class_descriptor='Lcom/android/server/wifi/WifiThreadRunner$BlockingRunnable;'
+       AND m.method_name='postAndWait')
    OR (m.class_descriptor='Lcom/android/server/wifi/util/WifiPermissionsUtil;'
        AND m.method_name IN ('enforceCanAccessScanResults','isLocationModeEnabled','checkCallersLocationPermission'))
 ORDER BY m.method_descriptor, d.entry_name;
@@ -77,6 +82,18 @@ WHERE (method_class='Lcom/android/server/SystemServer;'
        AND method_name IN ('getConnectionInfo','getScanResults','startScan')
        AND callee_name IN ('enforceAccessPermission','enforceChangePermission','enforceCanAccessScanResults',
                            'getApplicableRedactions','makeCopy'))
+   OR (method_class='Lcom/android/server/wifi/WifiServiceImpl;' AND method_name='getWifiEnabledState'
+       AND callee='Lcom/android/server/wifi/ActiveModeWarden;->getWifiState()I')
+   OR (method_class='Lcom/android/server/wifi/ActiveModeWarden;' AND method_name='getWifiState'
+       AND callee='Ljava/util/concurrent/atomic/AtomicInteger;->get()I')
+   OR (method_class='Lcom/android/server/wifi/WifiServiceImpl;'
+       AND method_name IN ('getConnectionInfo','getScanResults','startScan')
+       AND callee_class='Lcom/android/server/wifi/WifiThreadRunner;' AND callee_name='call')
+   OR (method_class='Lcom/android/server/wifi/WifiThreadRunner;'
+       AND ((method_name='call' AND callee_name='runWithScissors')
+         OR (method_name='runWithScissors' AND callee_name IN ('myLooper','getLooper','currentThread','postAndWait'))))
+   OR (method_class='Lcom/android/server/wifi/WifiThreadRunner$BlockingRunnable;' AND method_name='postAndWait'
+       AND callee_name IN ('post','uptimeMillis','wait'))
    OR (method_class='Lcom/android/server/wifi/util/WifiPermissionsUtil;' AND method_name='enforceCanAccessScanResults'
        AND callee_name IN ('isLocationModeEnabled','checkCallersLocationPermission'))
 ORDER BY method, callee;

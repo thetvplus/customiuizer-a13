@@ -34,6 +34,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBluetoothAdapter
 import org.robolectric.shadows.ShadowBluetoothDevice
+import org.robolectric.shadows.ShadowSystemClock
 import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.settings.networkSelectionRows
 import tv.withaibuild.customiuizer.subs.BTList
@@ -234,6 +235,7 @@ class TrustedNetworkSettingsTest {
             wifiService.setScanResults(listOf(result(first), result(first.lowercase()),
                 result("02:00:00:00:00:00"), result("00:00:00:00:00:00")))
             open(activity, wifi, setOf(other))
+            awaitRow(first)
             compose.onNodeWithTag("network.available:$first").assertIsDisplayed()
             compose.onNodeWithTag("network.available:" + first.lowercase()).assertDoesNotExist()
             compose.onNodeWithTag("network.available:02:00:00:00:00:00").assertDoesNotExist()
@@ -287,6 +289,7 @@ class TrustedNetworkSettingsTest {
             controller.pause()
             prefs.edit().putStringSet(wifi, setOf(other)).apply()
             controller.resume().visible()
+            awaitRow(first.lowercase())
             compose.onNodeWithTag("network.available:" + first.lowercase()).assertIsDisplayed()
             controller.pause()
             shadowOf(app).denyPermissions(ACCESS_FINE_LOCATION)
@@ -314,6 +317,213 @@ class TrustedNetworkSettingsTest {
             compose.onNodeWithTag("network.loading").assertDoesNotExist()
             compose.onNodeWithTag("network.selected:$second").assertIsDisplayed()
             assertEquals(before + 1, requests(app))
+        }
+    }
+
+    private fun scanService(app: Application): ObservedWifiManager {
+        shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+        connect(app)
+        shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(true)
+        return Shadow.extract(app.getSystemService(WifiManager::class.java))
+    }
+
+    private fun scanned(address: String) = ScanResult().apply {
+        BSSID = address
+        timestamp = SystemClock.elapsedRealtime() * 1000
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun manualScanCanReceiveResultsBeforeTheServiceReturns() {
+        // Move beyond the per-process cooldown left by an earlier page.
+        ShadowSystemClock.advanceBy(45, TimeUnit.SECONDS)
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val service = scanService(app)
+            service.setScanResults(listOf(scanned(first)))
+            open(activity, wifi, setOf(other), search = true)
+            awaitRow(first)
+            assertFalse(service.onMain)
+            assertEquals(0, service.scans)
+            val reads = service.connections
+            compose.onNodeWithTag("network.selected:$second").performClick()
+            assertFalse(AppHelper.getSharedPrefs(app).contains(wifi))
+            assertEquals(reads, service.connections)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.scan = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+                true
+            }
+            try {
+                compose.onNodeWithTag("network.refresh").performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("network.loading").fetchSemanticsNodes().isNotEmpty() && entered.count == 0L
+                }
+                compose.onNodeWithTag("network.loading").assertIsDisplayed()
+                service.setScanResults(listOf(scanned(second)))
+                app.sendBroadcast(Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
+                compose.waitForIdle()
+                compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            } finally {
+                release.countDown()
+            }
+            awaitRow(second)
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            assertEquals(1, service.scans)
+            assertFalse(service.onMain)
+            compose.onNodeWithTag("network.available:$second").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.selected:$second").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(AppHelper.getSharedPrefs(app).contains(wifi))
+            compose.onNodeWithTag("network.selected:$second").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun revokedAccessDuringScanReadDropsNamesAndPreventsAnotherScan() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val service = scanService(app)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.setScanResults(listOf(scanned(first)))
+            service.onResults = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            try {
+                open(activity, wifi, setOf(other))
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                compose.onNodeWithTag("network.selected:$second").assertIsDisplayed()
+                shadowOf(app).denyPermissions(ACCESS_FINE_LOCATION)
+            } finally {
+                release.countDown()
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(app.getString(R.string.permission_wifi)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("network.available:$first").assertDoesNotExist()
+            compose.onNodeWithTag("network.available:" + first.lowercase()).assertDoesNotExist()
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            assertEquals(0, service.scans)
+            compose.onNodeWithTag("network.selected:$second").performClick()
+            assertFalse(AppHelper.getSharedPrefs(app).contains(wifi))
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun anUnavailableScanDoesNotHideTheConnectedAccessPointOrRetryOnItsOwn() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val service = scanService(activity.application)
+            service.onResults = { throw IllegalStateException("scan results unavailable") }
+            service.scan = { throw IllegalStateException("scan unavailable") }
+            open(activity, wifi, setOf(other))
+            awaitRow(first.lowercase())
+            compose.waitUntil(5_000) { service.scans > 0 }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.loading").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("network.refresh").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.loading").fetchSemanticsNodes().isEmpty() && service.connections > 1
+            }
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            assertEquals(1, service.scans)
+            assertFalse(service.onMain)
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun turningLocationOffDuringCacheReadKeepsOnlyTheCurrentAccessPoint() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val service = scanService(app)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.setScanResults(listOf(scanned(second)))
+            service.onResults = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            try {
+                open(activity, wifi, emptySet())
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+            } finally {
+                release.countDown()
+            }
+            awaitRow(first.lowercase())
+            compose.onNodeWithTag("network.available:$second").assertDoesNotExist()
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            assertEquals(0, service.scans)
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun radioOffCancelsASlowReadAndResumeLoadsOnlyTheNewConnection() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val service = scanService(app)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            try {
+                open(activity, wifi, emptySet())
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                app.sendBroadcast(Intent(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                    .putExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_DISABLED))
+                compose.waitForIdle()
+                controller.pause()
+                service.onConnection = {}
+                connect(app, second)
+            } finally {
+                release.countDown()
+            }
+            controller.resume().visible()
+            awaitRow(second.lowercase())
+            compose.onNodeWithTag("network.available:" + first.lowercase()).assertDoesNotExist()
+            assertEquals(0, service.results)
+            assertEquals(0, service.scans)
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun disabledWifiOnlyQueriesRadioStateAndStillAllowsRemoval() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val service = scanService(app)
+            @Suppress("DEPRECATION")
+            app.getSystemService(WifiManager::class.java).setWifiEnabled(false)
+            val before = service.states
+            open(activity, wifi, setOf(other))
+            compose.waitUntil(5_000) { service.states > before }
+            compose.onNodeWithTag("network.selected:$second").assertIsDisplayed().performClick()
+            assertFalse(AppHelper.getSharedPrefs(app).contains(wifi))
+            assertEquals(before + 1, service.states)
+            assertEquals(0, service.connections)
+            assertEquals(0, service.results)
+            assertEquals(0, service.scans)
+            assertFalse(service.onMain)
         }
     }
 

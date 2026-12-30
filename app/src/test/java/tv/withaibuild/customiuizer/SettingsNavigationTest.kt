@@ -35,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
 import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 import tv.withaibuild.customiuizer.settings.searchIndex
 import tv.withaibuild.customiuizer.subs.ActivitySelector
@@ -54,6 +55,8 @@ import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings
 import tv.withaibuild.customiuizer.utils.matching
 import tv.withaibuild.customiuizer.utils.searchTerms
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w411dp-h891dp")
@@ -461,6 +464,134 @@ class SettingsNavigationTest {
         shadowOf(manager).setConnectionInfo(info)
     }
 
+    private fun openVpn(activity: MainActivity) {
+        val key = VpnAutoSwitchSettings.STORAGE
+        compose.runOnIdle {
+            val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+            val page = SettingsPages.details.single { it.entry == key + "cat" }
+            home.openSubFragment(page.create(), null, Helpers.SettingsType.Preference,
+                Helpers.ActionBarType.HomeUp, R.string.system_vpnauto_title, page.xml)
+        }
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "current"))
+    }
+
+    private fun awaitWifiEditor() = compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("vpn.ssid").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun delayedCurrentWifiCannotReplaceAManualVpnDraft() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            val service = Shadow.extract<ObservedWifiManager>(app.getSystemService(WifiManager::class.java))
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val finished = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+                finished.countDown()
+            }
+            openVpn(activity)
+            try {
+                compose.onNodeWithTag(key + "current").performClick()
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                compose.onNodeWithTag(key + "current").performClick()
+                compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "add"))
+                compose.onNodeWithTag(key + "add").performClick()
+                compose.onNodeWithTag("vpn.ssid").performTextInput("Office")
+            } finally {
+                release.countDown()
+            }
+            assertTrue(finished.await(3, TimeUnit.SECONDS))
+            compose.onNodeWithTag("vpn.ssid").assertTextContains("Office")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle {
+                assertEquals(setOf("|Office"), AppHelper.getSharedPrefs(app).getStringSet(key + "exclude_networks", null))
+                assertEquals(1, service.connections)
+                assertEquals(0, service.results)
+                assertEquals(0, service.scans)
+            }
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun currentWifiFallsBackToManualInputAfterRevocationDuringLookup() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            val service = Shadow.extract<ObservedWifiManager>(app.getSystemService(WifiManager::class.java))
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            openVpn(activity)
+            try {
+                compose.onNodeWithTag(key + "current").performClick()
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                shadowOf(app).denyPermissions(ACCESS_FINE_LOCATION)
+            } finally {
+                release.countDown()
+            }
+            awaitWifiEditor()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("Cafe")
+            compose.onNodeWithTag("vpn.bssid").performImeAction()
+            compose.runOnIdle {
+                assertEquals(setOf("|Cafe"), AppHelper.getSharedPrefs(app).getStringSet(key + "exclude_networks", null))
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun leavingVpnSettingsCancelsTheLookupAndServiceFailureAllowsManualInput() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            val service = Shadow.extract<ObservedWifiManager>(app.getSystemService(WifiManager::class.java))
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            openVpn(activity)
+            try {
+                compose.onNodeWithTag(key + "current").performClick()
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                controller.pause()
+                service.onConnection = { throw IllegalStateException("Wi-Fi unavailable") }
+            } finally {
+                release.countDown()
+            }
+            controller.resume().visible()
+            compose.onNodeWithTag(key + "current").performClick()
+            awaitWifiEditor()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            assertEquals(2, service.connections)
+            assertFalse(AppHelper.getSharedPrefs(app).contains(key + "exclude_networks"))
+        }
+    }
+
     @Test fun addCurrentWifiWithLocationOffDefaultsToTheWholeMesh() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
@@ -468,14 +599,9 @@ class SettingsNavigationTest {
             val key = "pref_key_system_vpnauto_"
             shadowOf(activity.application).grantPermissions(ACCESS_FINE_LOCATION)
             setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
-            compose.runOnIdle {
-                val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
-                val page = SettingsPages.details.single { it.entry == key + "cat" }
-                home.openSubFragment(page.create(), null, Helpers.SettingsType.Preference,
-                    Helpers.ActionBarType.HomeUp, R.string.system_vpnauto_title, page.xml)
-            }
-            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "current"))
+            openVpn(activity)
             compose.onNodeWithTag(key + "current").performClick()
+            awaitWifiEditor()
             compose.onNodeWithTag("vpn.ssid").assertTextContains("HomeMesh")
             compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
             compose.runOnIdle {
@@ -484,6 +610,7 @@ class SettingsNavigationTest {
                 setConnectedWifi(activity, "02:00:00:00:00:00", WifiManager.UNKNOWN_SSID)
             }
             compose.onNodeWithTag(key + "current").performClick()
+            awaitWifiEditor()
             compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
             compose.onNodeWithTag("vpn.ssid").performTextInput("Office")
             compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
@@ -520,11 +647,17 @@ class SettingsNavigationTest {
             compose.runOnIdle {
                 assertTrue(activity.supportFragmentManager.findFragmentById(R.id.fragment_container) is WiFiList)
             }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.available:aa:bb:cc:dd:ee:ff").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("network.available:aa:bb:cc:dd:ee:ff").assertIsDisplayed()
             compose.onNodeWithTag("network.refresh").performClick()
             compose.onNodeWithTag("network.loading").assertDoesNotExist()
             setConnectedWifi(activity, "02:00:00:00:00:00")
             compose.onNodeWithTag("network.refresh").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.available:aa:bb:cc:dd:ee:ff").fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithTag("network.available:aa:bb:cc:dd:ee:ff").assertDoesNotExist()
             compose.onNodeWithTag("network.available:02:00:00:00:00:00").assertDoesNotExist()
         }

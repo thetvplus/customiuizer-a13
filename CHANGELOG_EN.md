@@ -8,7 +8,8 @@
 
 - Added Automatic VPN under System → Other. Open a selected app to connect a VPN client or a saved IKEv2 profile. Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Restart the device after first enabling the feature.
 - With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. Manual, always-on and lockdown VPN connections are preserved.
-- With Location off, the trusted Wi-Fi list can show the current access point when the system identifies it. Nearby scans still require Location.
+- Adding the current Wi-Fi network and refreshing the trusted Wi-Fi list now run in the background. Late results no longer overwrite a VPN rule you are editing manually.
+- Trusted Wi-Fi uses the access point address (BSSID) to distinguish networks with the same name. With Location off, you can still select the current access point if the system identifies it. Nearby scans require Location.
 
 ### Calls and sound
 
@@ -25,7 +26,7 @@
 - Fixed missing units in the two-line speed display and the option to hide B/s on HyperOS 1. Upload and download rates reset when switching networks. The speed display keeps its style after system font size changes.
 - Fixed Wi-Fi 7 appearing as 8 in the status bar when the Wi-Fi standard is shown.
 - Swapping the mobile signal and Wi-Fi icons preserves the system’s icon list. On devices without a left icon area, choosing the left side keeps the original placement and still allows dual-row signals. On MIUI 14, moving the signal icons leaves VPN and Ethernet in place.
-- The trusted Bluetooth list now loads paired devices in the background without waiting for SystemUI. The lock screen checks pairing and connection status only for selected devices.
+- The trusted Bluetooth list now loads paired devices in the background without waiting for SystemUI. A ● marks paired devices in the available list. The lock screen checks pairing and connection status only for selected devices.
 - You can remove saved trusted Wi-Fi networks and Bluetooth devices without granting location or nearby devices access. Names for the same address share one entry and are removed together. Revoking access clears the list of available devices.
 - Fixed clock styling and spanning both status bar rows on HyperOS 1. First-row margins now scale with screen density. Hiding system icons preserves the clock and notification visibility settings.
 - Fixed duplicate or delayed temperature and battery readings after the status bar is recreated.

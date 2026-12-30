@@ -317,7 +317,7 @@ class RomCatalogTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Expected 2"):
             rom_index.tables("| dex_row |", 2)
 
-    def test_vpn_automation_matches_both_sdk33_connectivity_owners(self):
+    def vpn_automation_db(self):
         sql = (catalog.SQL / "vpn_automation_contract.sql").read_text(encoding="utf-8")
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -328,6 +328,10 @@ class RomCatalogTest(unittest.TestCase):
             CREATE TABLE class_fields(class_descriptor,field_name,field_descriptor);
             CREATE TABLE method_calls(method_class,method_name,method,callee_class,callee_name,callee);
         """)
+        return db, list(catalog.statements(sql))
+
+    def test_vpn_automation_matches_both_sdk33_connectivity_owners(self):
+        db, queries = self.vpn_automation_db()
         owners = ("Lcom/android/server/ConnectivityService;",
                   "Landroid/net/connectivity/com/android/server/ConnectivityService;",
                   "Lexample/ConnectivityService;")
@@ -337,10 +341,40 @@ class RomCatalogTest(unittest.TestCase):
             db.execute("INSERT INTO class_methods VALUES (1,?,?,?)", (owner, name, owner + name))
             db.execute("INSERT INTO method_calls VALUES (?,?,?,?,?,?)",
                        (owner, name, owner + name, owner, callee, owner + callee))
-        methods, fields, calls = [db.execute(query).fetchall() for query in catalog.statements(sql)]
+        methods, fields, calls = [db.execute(query).fetchall() for query in queries]
         self.assertCountEqual([("classes2.dex", owner + name) for owner in owners[:2]], methods)
         self.assertEqual([], fields)
         self.assertCountEqual([(owner + name, owner + callee) for owner in owners[:2]], calls)
+
+    def test_wifi_state_reads_and_worker_waits_have_distinct_owners(self):
+        db, queries = self.vpn_automation_db()
+        service = "Lcom/android/server/wifi/WifiServiceImpl;"
+        runner = "Lcom/android/server/wifi/WifiThreadRunner;"
+        block = "Lcom/android/server/wifi/WifiThreadRunner$BlockingRunnable;"
+        warden = "Lcom/android/server/wifi/ActiveModeWarden;"
+        reads = (
+            (service, "getWifiEnabledState", warden, "getWifiState()I"),
+            (warden, "getWifiState", "Ljava/util/concurrent/atomic/AtomicInteger;", "get()I"),
+            (service, "getConnectionInfo", runner, "call"),
+            (service, "getScanResults", runner, "call"),
+            (service, "startScan", runner, "call"),
+            (runner, "call", runner, "runWithScissors"),
+            (runner, "runWithScissors", block, "postAndWait"),
+            (block, "postAndWait", "Ljava/lang/Object;", "wait(J)V"),
+        )
+        unrelated = (
+            ("Lexample/WifiServiceImpl;", "startScan", runner, "call"),
+            (service, "doSomethingElse", runner, "call"),
+            (runner, "post", "Landroid/os/Handler;", "post"),
+        )
+        for owner, method, target, name in reads + unrelated:
+            db.execute("INSERT INTO class_methods VALUES (1,?,?,?)", (owner, method, owner + method))
+            db.execute("INSERT INTO method_calls VALUES (?,?,?,?,?,?)",
+                       (owner, method, owner + method, target, name.split("(")[0], target + "->" + name))
+        methods, fields, calls = [db.execute(query).fetchall() for query in queries]
+        self.assertCountEqual([("classes2.dex", owner + method) for owner, method, _, _ in reads], methods)
+        self.assertEqual([], fields)
+        self.assertCountEqual([(o + m, target + "->" + n) for o, m, target, n in reads], calls)
 
     def test_bundled_queries_are_complete(self):
         for name in catalog.QUERIES:

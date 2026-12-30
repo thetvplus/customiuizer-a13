@@ -28,11 +28,15 @@ internal data class WifiIdentity(val ssid: String, val bssid: String? = null, va
     }
 }
 
-/** Read only the connected access point. Never scan or treat a masked BSSID as a trusted device. */
+/** Only a completed connection can identify an access point. Never scan here. */
 @Suppress("DEPRECATION")
+private fun WifiManager.completedConnection(): WifiInfo? =
+    connectionInfo?.takeIf { it.supplicantState == SupplicantState.COMPLETED }
+
 internal fun WifiManager.connectedInfo(): WifiInfo? = try {
-    if (!isWifiEnabled) null else connectionInfo?.takeIf { it.supplicantState == SupplicantState.COMPLETED }
+    if (isWifiEnabled) completedConnection() else null
 } catch (_: SecurityException) { null }
 
-internal fun WifiManager.connectedWifi(): WifiIdentity? =
-    connectedInfo()?.let { WifiIdentity.from(it.ssid, it.bssid) }
+// The trusted network picker also needs the radio state to decide whether it may scan.
+internal fun WifiManager.connectedWifi(enabled: Boolean = isWifiEnabled): WifiIdentity? =
+    if (!enabled) null else completedConnection()?.let { WifiIdentity.from(it.ssid, it.bssid) }

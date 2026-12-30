@@ -32,6 +32,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.TwoStatePreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tv.withaibuild.customiuizer.R
@@ -51,6 +52,7 @@ class System_VpnAutoSwitch : SubFragment() {
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
     private var optionsTask: Runnable? = null
+    private var wifiLookup: Job? = null
     private var editor by mutableStateOf<String?>(null)
     private var editingSaved = false
     private val permission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -131,6 +133,7 @@ class System_VpnAutoSwitch : SubFragment() {
     }
 
     override fun onPause() {
+        wifiLookup?.cancel()
         cancelOptions()
         super.onPause()
     }
@@ -177,16 +180,31 @@ class System_VpnAutoSwitch : SubFragment() {
     }
 
     private fun addCurrentWifi() {
+        val current = row<Preference>("current")
+        if (!current.isEnabled || editor != null || wifiLookup?.isActive == true) return
         val ctx = requireContext().applicationContext
-        val network = if (ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            // An SSID covers a whole mesh unless the user explicitly supplies a BSSID.
-            ctx.getSystemService(WifiManager::class.java).connectedWifi()?.copy(bssid = null)
-        } else null
-        if (network == null) Toast.makeText(ctx, R.string.system_vpnauto_wifi_unavailable, Toast.LENGTH_LONG).show()
-        edit(network)
+        fun canRead() = ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        wifiLookup = viewLifecycleOwner.lifecycleScope.launch {
+            val wifi = withContext(wifiIo) {
+                if (!canRead()) return@withContext null
+                try {
+                    ctx.getSystemService(WifiManager::class.java)?.connectedWifi()
+                } catch (_: RuntimeException) {
+                    null
+                }
+            }
+            wifiLookup = null
+            if (!current.isEnabled || parentFragmentManager.isStateSaved) return@launch
+            // An SSID covers the whole mesh unless the user explicitly supplies a BSSID.
+            val network = if (canRead()) wifi?.copy(bssid = null) else null
+            if (network == null) Toast.makeText(ctx, R.string.system_vpnauto_wifi_unavailable, Toast.LENGTH_LONG).show()
+            edit(network)
+        }
     }
 
     private fun edit(network: WifiIdentity?, existing: Boolean = false) {
+        // A manual draft or saved rule takes precedence over a pending network lookup.
+        wifiLookup?.cancel()
         editingSaved = existing
         editor = network?.let(NetworkRules::encode).orEmpty()
     }
