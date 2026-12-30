@@ -4,6 +4,8 @@ import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_DENIED
@@ -13,6 +15,7 @@ import android.net.wifi.SupplicantState
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.SystemClock
+import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import org.junit.After
@@ -26,6 +29,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowBluetoothAdapter
+import org.robolectric.shadows.ShadowBluetoothDevice
 import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.settings.networkSelectionRows
 import tv.withaibuild.customiuizer.subs.BTList
@@ -34,6 +42,8 @@ import tv.withaibuild.customiuizer.subs.WiFiList
 import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.Helpers
 import tv.withaibuild.customiuizer.utils.PrefPair
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w411dp-h891dp")
@@ -66,9 +76,9 @@ class TrustedNetworkSettingsTest {
         AppHelper.getSharedPrefs(activity).edit().putBoolean(mode + "_act", true)
             .putString(mode, "3").putStringSet(key, entries).apply()
         if (search) {
-            val title = activity.getString(R.string.system_noscreenlock_wifi_title)
+            val title = activity.getString(if (key == wifi) R.string.system_noscreenlock_wifi_title else R.string.system_noscreenlock_bt_title)
             compose.onNodeWithTag("search.expand").performClick()
-            compose.onNodeWithTag("home.search").performTextInput("Trusted Wi-Fi")
+            compose.onNodeWithTag("home.search").performTextInput(if (key == wifi) "Trusted Wi-Fi" else "Trusted Bluetooth")
             compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(title).performClick()
         } else {
@@ -245,14 +255,10 @@ class TrustedNetworkSettingsTest {
             val adapter = app.getSystemService(BluetoothManager::class.java).adapter
             shadowOf(adapter).setEnabled(true)
             val device = adapter.getRemoteDevice(first)
-            fun update() {
-                val response = Intent(GlobalActions.EVENT_PREFIX + "CACHEDDEVICESUPDATE")
-                response.putExtra("device_list", arrayListOf(device))
-                app.sendBroadcast(response)
-                compose.waitForIdle()
-            }
+            fun update() = sendDevices(app, device)
             open(activity, bluetooth, setOf(other))
             update()
+            awaitRow(first)
             compose.onNodeWithTag("network.available:$first").assertIsDisplayed()
             shadowOf(app).denyPermissions(BLUETOOTH_CONNECT)
             compose.onNodeWithTag("network.available:$first").performClick()
@@ -308,6 +314,158 @@ class TrustedNetworkSettingsTest {
             compose.onNodeWithTag("network.loading").assertDoesNotExist()
             compose.onNodeWithTag("network.selected:$second").assertIsDisplayed()
             assertEquals(before + 1, requests(app))
+        }
+    }
+
+    @Implements(BluetoothAdapter::class)
+    class ObservedAdapter : ShadowBluetoothAdapter() {
+        @Volatile var onMain = false
+        @Volatile var reads = 0
+        @Implementation override fun getBondedDevices(): Set<BluetoothDevice> {
+            if (ArchTaskExecutor.getInstance().isMainThread) onMain = true
+            reads++
+            return super.getBondedDevices().orEmpty()
+        }
+    }
+
+    @Implements(BluetoothDevice::class)
+    class ObservedDevice : ShadowBluetoothDevice() {
+        @Volatile var onMain = false
+        @Volatile var names = 0
+        val entered = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        var hold: CountDownLatch? = null
+        @Implementation override fun getName(): String? {
+            names++
+            entered.countDown()
+            if (ArchTaskExecutor.getInstance().isMainThread) onMain = true
+            else hold?.await(5, TimeUnit.SECONDS)
+            return super.getName().also { finished.countDown() }
+        }
+    }
+
+    private fun awaitRow(address: String) = compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("network.available:$address").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun sendDevices(app: Application, vararg devices: BluetoothDevice) {
+        val response = Intent(GlobalActions.EVENT_PREFIX + "CACHEDDEVICESUPDATE")
+        response.putExtra("device_list", arrayListOf(*devices))
+        app.sendBroadcast(response)
+        compose.waitForIdle()
+    }
+
+    @Test
+    @Config(shadows = [ObservedAdapter::class, ObservedDevice::class])
+    fun pairedDevicesAreSelectableBeforeSystemUiRespondsAndSurviveEmptyReplies() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            shadowOf(app).grantPermissions(BLUETOOTH_CONNECT, GlobalActions.STATUS_BAR_PERMISSION)
+            val adapter = app.getSystemService(BluetoothManager::class.java).adapter
+            val radio = Shadow.extract<ObservedAdapter>(adapter)
+            radio.setEnabled(true)
+            val paired = adapter.getRemoteDevice(first)
+            val name = Shadow.extract<ObservedDevice>(paired).apply { setName("Paired headphones") }
+            radio.setBondedDevices(setOf(paired))
+            val before = requests(app)
+            open(activity, bluetooth, emptySet(), search = true)
+            awaitRow(first)
+            compose.onNodeWithText("Paired headphones").assertIsDisplayed()
+            assertEquals(before + 1, requests(app))
+            assertFalse(radio.onMain)
+            assertFalse(name.onMain)
+            val reads = radio.reads
+            compose.onNodeWithTag("network.available:$first").performClick()
+            compose.onNodeWithTag("network.selected:$first").assertIsDisplayed()
+            compose.onNodeWithTag("network.selected:$first").performClick()
+            assertEquals(reads, radio.reads)
+            val names = name.names
+            sendDevices(app, paired, paired, adapter.getRemoteDevice(second))
+            awaitRow(second)
+            assertEquals(names + 1, name.names)
+            compose.onAllNodesWithTag("network.available:$first").assertCountEquals(1)
+            sendDevices(app)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.available:$second").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("network.available:$first").assertIsDisplayed()
+            assertFalse(radio.onMain)
+            assertFalse(name.onMain)
+            assertEquals(before + 1, requests(app))
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedDevice::class])
+    fun aBondChangeDuringCacheReadKeepsTheReplyAndPausedReadsCannotRepopulateRows() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            shadowOf(app).grantPermissions(BLUETOOTH_CONNECT, GlobalActions.STATUS_BAR_PERMISSION)
+            val adapter = app.getSystemService(BluetoothManager::class.java).adapter
+            shadowOf(adapter).setEnabled(true)
+            val cached = adapter.getRemoteDevice(first)
+            val paired = adapter.getRemoteDevice(second)
+            val release = CountDownLatch(1)
+            val pending = Shadow.extract<ObservedDevice>(cached).apply { hold = release }
+            open(activity, bluetooth, emptySet())
+            try {
+                sendDevices(app, cached)
+                assertTrue(pending.entered.await(3, TimeUnit.SECONDS))
+                assertFalse(pending.onMain)
+                shadowOf(adapter).setBondedDevices(setOf(paired))
+                app.sendBroadcast(Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+                compose.waitForIdle()
+            } finally {
+                release.countDown()
+            }
+            awaitRow(first)
+            awaitRow(second)
+            val old = adapter.getRemoteDevice("AA:BB:CC:DD:EE:03")
+            val finish = CountDownLatch(1)
+            val late = Shadow.extract<ObservedDevice>(old).apply { hold = finish }
+            try {
+                sendDevices(app, old)
+                assertTrue(late.entered.await(3, TimeUnit.SECONDS))
+                controller.pause()
+            } finally {
+                finish.countDown()
+            }
+            assertTrue(late.finished.await(3, TimeUnit.SECONDS))
+            controller.resume().visible()
+            awaitRow(second)
+            compose.onNodeWithTag("network.available:" + old.address).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedDevice::class])
+    fun permissionRevokedDuringNameReadKeepsOnlySavedRows() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            shadowOf(app).grantPermissions(BLUETOOTH_CONNECT, GlobalActions.STATUS_BAR_PERMISSION)
+            val adapter = app.getSystemService(BluetoothManager::class.java).adapter
+            shadowOf(adapter).setEnabled(true)
+            val device = adapter.getRemoteDevice(first)
+            val release = CountDownLatch(1)
+            val pending = Shadow.extract<ObservedDevice>(device).apply { hold = release }
+            open(activity, bluetooth, setOf(other))
+            try {
+                sendDevices(app, device)
+                assertTrue(pending.entered.await(3, TimeUnit.SECONDS))
+                shadowOf(app).denyPermissions(BLUETOOTH_CONNECT)
+            } finally {
+                release.countDown()
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(app.getString(R.string.permission_bluetooth)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("network.available:$first").assertDoesNotExist()
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            compose.onNodeWithTag("network.selected:$second").performClick()
+            compose.runOnIdle { assertFalse(AppHelper.getSharedPrefs(activity).contains(bluetooth)) }
         }
     }
 }

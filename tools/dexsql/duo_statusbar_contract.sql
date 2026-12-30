@@ -85,3 +85,30 @@ WHERE (method_class = 'Lcom/android/systemui/statusbar/policy/BluetoothControlle
    OR (method_class = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDevice;'
        AND method_name = 'isConnected' AND callee_name = 'getProfileConnectionState')
 ORDER BY method, callee;
+
+-- The cache is a copy. Bonded devices enter through the adapter, independently of profile updates.
+SELECT file_id, method_descriptor FROM class_methods
+WHERE (class_descriptor = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDevice;'
+       AND method_name IN ('getDevice', 'getAddress', 'getBondState', 'getProfileConnectionState'))
+   OR (class_descriptor = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDeviceManager;'
+       AND method_name = 'getCachedDevicesCopy')
+   OR (class_descriptor = 'Lcom/android/settingslib/bluetooth/BluetoothEventManager;'
+       AND method_name = 'readPairedDevices')
+   OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;'
+       AND method_name = 'getConnectedDevices')
+   OR (class_descriptor = 'Lcom/android/systemui/keyguard/KeyguardViewMediator;'
+       AND method_name = 'setupLocked')
+ORDER BY method_descriptor, file_id;
+
+SELECT DISTINCT file_id, method, callee FROM method_calls
+WHERE (method_class = 'Lcom/android/settingslib/bluetooth/BluetoothEventManager;'
+       AND method_name = 'readPairedDevices' AND callee_name IN ('getBondedDevices', 'findDevice', 'addDevice'))
+   OR (method_class = 'Lcom/android/settingslib/bluetooth/LocalBluetoothAdapter;'
+       AND method_name = 'getBondedDevices' AND callee = 'Landroid/bluetooth/BluetoothAdapter;->getBondedDevices()Ljava/util/Set;')
+   OR (method_class IN ('Lcom/android/settingslib/bluetooth/LocalBluetoothManager;',
+                        'Lcom/android/settingslib/bluetooth/LocalBluetoothProfileManager;')
+       AND callee = 'Lcom/android/settingslib/bluetooth/BluetoothEventManager;->readPairedDevices()Z')
+   OR (method_class = 'Lcom/android/settingslib/bluetooth/CachedBluetoothDevice;'
+       AND method_name IN ('getAddress', 'getBondState', 'getProfileConnectionState')
+       AND callee_name IN ('getAddress', 'getBondState', 'getConnectionStatus'))
+ORDER BY method, callee, file_id;

@@ -311,9 +311,10 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 [蓝牙缓存查询](../../tools/dexsql/duo_statusbar_contract.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux、viva 的 Android 13 SystemUI。六份各三个 DEX 都通过校验。
 
 - 六份 `BluetoothControllerImpl.getDevices()` 都从设备管理器获取缓存副本。没有 `mLocalBluetoothManager` 时返回空引用。`updateConnected()` 另行检查 `CachedBluetoothDevice.isConnected()`，后者读取配置文件连接状态。缓存中出现的设备不能据此认定已连接。
+- 六份 `BluetoothEventManager.readPairedDevices` 均通过 `LocalBluetoothAdapter` 从 `BluetoothAdapter.getBondedDevices` 读取配对列表，查找设备并补入缓存。设置页单独在后台读取配对列表和设备名称，按地址与系统界面返回的缓存合并。缓存未返回时已配对项也可选。锁屏判断先匹配已选地址，再核对配对和实时连接。
 - 同一批 ROM 的 Wi-Fi APEX 中，六份 `service-wifi.jar` 的 DEX 均通过校验。[Wi-Fi 服务查询](../../tools/dexsql/vpn_automation_contract.sql)显示，`startScan`、`getScanResults` 和 `getConnectionInfo` 都有调用 `enforceCanAccessScanResults` 的路径。该方法检查定位开关和调用方权限。仅管理已保存项时无需扫描。自动 VPN 只判断网络类型时也不调用这些方法。
 - 米客 A13 的设置页按地址合并重复项，保留原有名称与地址写法。移除时忽略地址大小写，删除所有匹配项。已保存项来自本地设置，撤销信任不依赖定位或附近设备权限。
-- Robolectric 覆盖设置与搜索入口、权限回调、旋转、返回、撤销权限后点击旧列表与延迟广播。实机仍需检查各 ROM 的权限页面、蓝牙缓存刷新和 Wi-Fi 扫描限制。
+- Robolectric 覆盖设置与搜索入口、权限回调、旋转、返回、撤销权限后点击旧列表、蓝牙名称读取期间暂停或撤权、配对变化和接收器替换。实机仍需检查各 ROM 的权限页面、蓝牙缓存刷新、Wi-Fi 扫描限制、锁屏状态通知和自动化插件回调。
 
 ## 状态栏图标位置
 

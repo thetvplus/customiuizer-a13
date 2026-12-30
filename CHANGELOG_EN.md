@@ -25,6 +25,7 @@
 - Fixed missing units in the two-line speed display and the option to hide B/s on HyperOS 1. Upload and download rates reset when switching networks. The speed display keeps its style after system font size changes.
 - Fixed Wi-Fi 7 appearing as 8 in the status bar when the Wi-Fi standard is shown.
 - Swapping the mobile signal and Wi-Fi icons preserves the system’s icon list. On devices without a left icon area, choosing the left side keeps the original placement and still allows dual-row signals. On MIUI 14, moving the signal icons leaves VPN and Ethernet in place.
+- The trusted Bluetooth list now loads paired devices in the background without waiting for SystemUI. The lock screen checks pairing and connection status only for selected devices.
 - You can remove saved trusted Wi-Fi networks and Bluetooth devices without granting location or nearby devices access. Names for the same address share one entry and are removed together. Revoking access clears the list of available devices.
 - Fixed clock styling and spanning both status bar rows on HyperOS 1. First-row margins now scale with screen density. Hiding system icons preserves the clock and notification visibility settings.
 - Fixed duplicate or delayed temperature and battery readings after the status bar is recreated.

@@ -455,6 +455,10 @@ object ModuleHelper {
         false
     }
 
+    // A queued event can outlive replacement, even if unregistration succeeded.
+    internal fun isCurrentModuleReceiver(key: String, receiver: BroadcastReceiver): Boolean =
+        moduleReceivers[key]?.receiver === receiver
+
     @JvmStatic
     fun unregisterModuleReceiver(key: String) {
         synchronized(moduleReceivers) {

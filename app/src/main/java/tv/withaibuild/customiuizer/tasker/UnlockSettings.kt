@@ -23,7 +23,7 @@ import tv.withaibuild.customiuizer.settings.SettingsTheme
 class UnlockSettings : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val key = "system_noscreenlock_force"
+        val key = Constants.EXTRA_FORCE
         val initial = intent.getBundleExtra(Constants.EXTRA_BUNDLE)?.getInt(key, -1) ?: -1
         val labels = mapOf(
             0 to R.string.system_noscreenlock_force_locked,
