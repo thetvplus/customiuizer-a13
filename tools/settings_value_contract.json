@@ -14,6 +14,7 @@
     "prefs_controls": "c9d93ff7106ad00b0fa0ca3ed09a49cdefb55a2b6bcddc5da6342c798498b34f",
     "prefs_launcher": "38374a152000c5824f53c4587ec64c486c7a0f2478e2ccd381899e87a829f7d3",
     "prefs_main": "3c4d617ceab2534e2361f3c17ee7850b314e021e47927522efa5a669b5e72db6",
+    "prefs_system_vpnauto": "e65cb658021deaa2da90d5ae83b6a491674539c62764336f532b3319bb773693",
     "prefs_system": "f4d7c14adc537a96a64fbe56fef14a65176db798b38cc6943b76d92f405f8afc",
     "prefs_system_airplanemode": "7e1f2a5885a866cbc287c2ff526ff4885357b533c1fb37a21603c9d23954cf3f",
     "prefs_system_alarmonlock": "4bdd077a8665c460481bb57a64ab7a4d29cc983d48f064419f0c95e62625ac0e",
@@ -44,6 +45,7 @@
     "prefs_controls_cat": "c3af7989a2c6f6fa7bb67526ea3bd6d299aaa6a9ba9f73b3f41794f7220aa3ff"
   },
   "added_navigation_keys": [
+    "pref_key_system_vpnauto_cat",
     "pref_key_launcher_cat_layout",
     "about_repository",
     "about_donate",

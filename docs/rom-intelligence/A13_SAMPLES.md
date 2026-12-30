@@ -41,6 +41,16 @@
 
 四套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。miui-framework 的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
 
+## VPN 自动开关
+
+[六套 SDK 33 样本](#当前六套样本)的 `services.jar` 均有以下 `DEX_STATIC` 命中。应用和任务来自 `com.android.server.wm`，VPN 服务为 `com.android.server.VpnManagerService`，单用户连接由 `com.android.server.connectivity.Vpn` 持有。
+
+- `SystemServer` 调用 `VpnManagerService.systemReady()`。服务持有 `mContext`、`mHandler`、`mVpns`、`mLockdownEnabled` 和 `mVpnProfileStore`。
+- `ActivityRecord.setState(ActivityRecord.State, String)`、`RESUMED`、`getTask()`、`mState`、`packageName`、两侧的 `mUserId` 和任务的 `mTaskId` 均可定位。`ActivityTaskSupervisor.onRecentTaskRemoved` 调用 `Task.removedFromRecents()`。
+- `Vpn.updateState(NetworkInfo.DetailedState, String)` 提供重查时机。可见 `mConnection`、`mVpnRunner`、`mPackage`、`mConfig`、`mNetworkInfo`、`mAlwaysOn`、`mLockdown` 和 `mUserId`。服务调用 `startLegacyVpn(VpnProfile, Network, LinkProperties)` 和 `prepare(String, String, int)`。fuxi 的 IKEv2 路径把系统配置键写入 `VpnConfig.user`，同步保存 runner。
+
+六套网络共享 APEX 的 `service-connectivity.jar` 通过 DEX 检查。网络回调按权限处理位置相关字段。`framework.jar` 中的用户查询和配置解码仅有头摘要不一致的线索。SDK 33 的 Robolectric 可验证网络类型、已提供或已隐藏的 SSID、同名接入点、切网和迟到回调。实机仍需核对首次重启、位置关闭时回调提供的字段、客户端后台启动、系统配置连接和手动接管。
+
 ## 全局动作
 
 - `systemui_interactions.sql` 和 `Dependency` 反汇编显示，四套样本都注册了 `LocationController`，定位磁贴调用 `isLocationEnabled()Z` 和 `setLocationEnabled(Z)Z`。xaga、fuxi 还能确认控制器声明与 `CentralSurfacesImpl.start()V`。veux、viva 的系统界面仅核对 `classes.dex`，不能由调用点推断其他分卷完整。

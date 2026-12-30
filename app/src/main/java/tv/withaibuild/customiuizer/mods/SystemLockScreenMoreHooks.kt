@@ -23,6 +23,8 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.HookUtils
+import tv.withaibuild.customiuizer.utils.WifiIdentity
+import tv.withaibuild.customiuizer.utils.connectedInfo
 
 object SystemLockScreenMoreHooks {
 
@@ -163,10 +165,11 @@ object SystemLockScreenMoreHooks {
     }
 
     private fun isTrustedWiFi(mContext: Context): Boolean {
-        val wifiManager = mContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
-        if (!wifiManager.isWifiEnabled) return false
         val trustedNetworks = MainModule.mPrefs.getStringSet("system_noscreenlock_wifi")
-        return HookUtils.containsStringPair(trustedNetworks, wifiManager.connectionInfo?.bssid)
+        if (trustedNetworks.isEmpty()) return false
+        val wifi = mContext.getSystemService(WifiManager::class.java)
+        val address = WifiIdentity.normalizedBssid(wifi.connectedInfo()?.bssid) ?: return false
+        return HookUtils.containsStringPair(trustedNetworks, address)
     }
 
     @SuppressLint("MissingPermission")

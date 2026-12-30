@@ -9,7 +9,9 @@ import tv.withaibuild.customiuizer.mods.SystemSettingsMoreHooks
 import tv.withaibuild.customiuizer.mods.SystemStatusBarAndClockHooks
 import tv.withaibuild.customiuizer.mods.Various
 import tv.withaibuild.customiuizer.mods.catalog.FeatureDispatcher
+import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
+import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchHooks
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.volumeMediaPlayers
 import tv.withaibuild.customiuizer.prefs.hasVolumeMediaAction
@@ -25,6 +27,9 @@ object SystemServerInstaller {
         FeatureDispatcher.installById("packagePermissions", serverRuntime)
         SystemStatusBarAndClockHooks.StatusBarHeightSystemHook(lpparam)
         if (needGlobalActions()) GlobalActions.setupGlobalActions(lpparam)
+        if (prefs.getBoolean("system_vpnauto_enabled")) {
+            ModuleHelper.guarded("VPN.install") { VpnAutoSwitchHooks().install(lpparam.classLoader) }
+        }
 
         if (prefs.getBoolean("system_screenshot_overlay")) {
             FeatureDispatcher.installById("tempHideOverlayApp", serverRuntime)

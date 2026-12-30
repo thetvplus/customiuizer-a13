@@ -9,6 +9,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import android.graphics.Insets
+import android.location.LocationManager
+import android.net.wifi.SupplicantState
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
@@ -210,12 +214,130 @@ class SettingsNavigationTest {
         }
     }
 
+    @Test fun vpnNetworkTypesAreEditableWithoutRequestingLocation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_system_vpnauto_"
+            shadowOf(activity.application).denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            fun click(tag: String) {
+                compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            compose.onNodeWithTag("pref_key_system").performClick()
+            click("pref_key_system_cat_other")
+            click(key + "cat")
+            click(key + "network_mode")
+            compose.onNodeWithText(activity.getString(R.string.system_vpnauto_network_include)).performClick()
+            click(key + "exclude_mobile")
+            click(key + "exclude_wifi")
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "add"))
+            compose.onNodeWithTag(key + "add").assertIsNotEnabled()
+            click(key + "exclude_wifi")
+            compose.runOnIdle {
+                assertEquals("include", prefs.getString(key + "network_mode", null))
+                assertTrue(prefs.getBoolean(key + "exclude_mobile", false))
+                assertFalse(prefs.getBoolean(key + "exclude_wifi", true))
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+            click(key + "current")
+            compose.runOnIdle {
+                val request = requireNotNull(shadowOf(activity).lastRequestedPermission)
+                assertEquals(setOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION), request.requestedPermissions.toSet())
+            }
+        }
+    }
+
+    @Test fun vpnWifiSearchPreservesDraftAndOnlySavesOnConfirmation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_system_vpnauto_exclude_networks"
+            shadowOf(activity.application).denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("VPN BSSID")
+            val title = activity.getString(R.string.system_vpnauto_add_wifi)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag("pref_key_system_vpnauto_add").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("Home|Router")
+            compose.onNodeWithTag("vpn.bssid").performTextInput("02:00:00:00:00:00")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            compose.runOnIdle {
+                assertTrue(prefs.getStringSet(key, emptySet()).isNullOrEmpty())
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+            controller.recreate()
+            compose.onNodeWithTag("vpn.ssid").assertTextContains("Home|Router")
+            compose.onNodeWithTag("vpn.bssid").performTextReplacement("AA:BB:CC:DD:EE:FF")
+            compose.onNodeWithTag("vpn.bssid").performImeAction()
+            compose.runOnIdle { assertEquals(setOf("aa:bb:cc:dd:ee:ff|Home|Router"), prefs.getStringSet(key, null)) }
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasText("Home|Router"))
+            compose.onNodeWithText("Home|Router").performClick()
+            compose.onNodeWithTag("vpn.bssid").performTextClearance()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle { assertEquals(setOf("|Home|Router"), prefs.getStringSet(key, null)) }
+            compose.onNodeWithText("Home|Router").performClick()
+            compose.onNodeWithText(activity.getString(R.string.system_vpnauto_delete)).performClick()
+            compose.runOnIdle {
+                assertTrue(prefs.getStringSet(key, emptySet()).isNullOrEmpty())
+                controller.get().onBackPressedDispatcher.onBackPressed()
+            }
+            compose.onNodeWithTag("pref_key_system").assertIsDisplayed()
+        }
+    }
+
+    private fun setConnectedWifi(activity: Activity, address: String, name: String = "HomeMesh") {
+        val app = activity.application
+        shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        val manager = app.getSystemService(WifiManager::class.java)
+        @Suppress("DEPRECATION")
+        manager.setWifiEnabled(true)
+        val info = WifiInfo.Builder().setSsid(name.toByteArray()).setBssid(address).build()
+        shadowOf(info).setSupplicantState(SupplicantState.COMPLETED)
+        shadowOf(manager).setConnectionInfo(info)
+    }
+
+    @Test fun addCurrentWifiWithLocationOffDefaultsToTheWholeMesh() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_system_vpnauto_"
+            shadowOf(activity.application).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            compose.runOnIdle {
+                val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+                val page = SettingsPages.details.single { it.entry == key + "cat" }
+                home.openSubFragment(page.create(), null, Helpers.SettingsType.Preference,
+                    Helpers.ActionBarType.HomeUp, R.string.system_vpnauto_title, page.xml)
+            }
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "current"))
+            compose.onNodeWithTag(key + "current").performClick()
+            compose.onNodeWithTag("vpn.ssid").assertTextContains("HomeMesh")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle {
+                assertEquals(setOf("|HomeMesh"), prefs.getStringSet(key + "exclude_networks", null))
+                assertFalse(activity.getSystemService(LocationManager::class.java).isLocationEnabled)
+                setConnectedWifi(activity, "02:00:00:00:00:00", WifiManager.UNKNOWN_SSID)
+            }
+            compose.onNodeWithTag(key + "current").performClick()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("Office")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle {
+                assertEquals(setOf("|HomeMesh", "|Office"), prefs.getStringSet(key + "exclude_networks", null))
+                assertFalse(activity.getSystemService(LocationManager::class.java).isLocationEnabled)
+            }
+        }
+    }
+
     @Test fun trustedWifiOpensAfterLocationPermissionIsGranted() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             val prefs = AppHelper.getSharedPrefs(activity)
             val key = "pref_key_system_noscreenlock"
-            prefs.edit().putBoolean("${key}_act", true).putString(key, "3").apply()
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            prefs.edit().putBoolean(key + "_act", true).putString(key, "3").apply()
             val application = shadowOf(activity.application)
             application.denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
             compose.runOnIdle {
@@ -235,6 +357,13 @@ class SettingsNavigationTest {
             compose.runOnIdle {
                 assertTrue(activity.supportFragmentManager.findFragmentById(R.id.fragment_container) is WiFiList)
             }
+            compose.onNodeWithTag("network.available:aa:bb:cc:dd:ee:ff").assertIsDisplayed()
+            compose.onNodeWithTag("network.refresh").performClick()
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            setConnectedWifi(activity, "02:00:00:00:00:00")
+            compose.onNodeWithTag("network.refresh").performClick()
+            compose.onNodeWithTag("network.available:aa:bb:cc:dd:ee:ff").assertDoesNotExist()
+            compose.onNodeWithTag("network.available:02:00:00:00:00:00").assertDoesNotExist()
         }
     }
 
@@ -476,6 +605,8 @@ class SettingsNavigationTest {
             for (query in terms) assertEquals(query, target, index.matching(searchTerms(query)).single().key)
         }
         check("zh-CN", "pref_key_system_volume_ios_style", "中央音量框", "侧边音量条")
+        check("zh-CN", "pref_key_system_vpnauto_network_mode", "仅限所选网络", "排除所选网络")
+        check("zh-CN", "pref_key_system_vpnauto_add", "VPN BSSID")
         check("zh-CN", "pref_key_launcher_mods", "启动器", "POCO")
         check("zh-CN", "pref_key_system_recents_ios18_deck_size_auto", "Deck 自动")
         check("ar", "pref_key_system_volume_ios_style", "لوحة الصَّوت في الوسط", "iOS ١٢", "iOS۱۸")
@@ -485,7 +616,9 @@ class SettingsNavigationTest {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             val index = searchIndex(activity::getString)
-            assertEquals(4, index.matching(searchTerms(Helpers.NEW_MODS_SEARCH_QUERY)).size)
+            val newItems = index.matching(searchTerms(Helpers.NEW_MODS_SEARCH_QUERY))
+            assertEquals(5, newItems.size)
+            assertTrue(newItems.any { it.key == "pref_key_system_vpnauto_cat" })
             val duo = index.matching(searchTerms("Duo headset Bluetooth"))
             assertEquals(listOf("pref_key_system_statusbar_duo_btbattery"), duo.map { it.key })
             val keyboards = index.matching(searchTerms("Gboard")).map { it.key }

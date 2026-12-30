@@ -1240,6 +1240,10 @@
 		<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
 			android:title="@string/prefs_group_devices" />
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="pref_key_system_vpnauto_cat"
+			android:title="@string/system_vpnauto_title"
+			android:summary="@string/system_vpnauto_summary" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_system_airplanemodeconfig"
 			android:title="@string/system_airplanemodeconfig_title"
 			android:summary="@string/system_airplanemodeconfig_summ" />

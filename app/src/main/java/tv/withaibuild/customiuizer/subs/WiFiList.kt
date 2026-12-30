@@ -29,6 +29,7 @@ import android.widget.Toast
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.SubFragment
 import tv.withaibuild.customiuizer.utils.AppHelper
+import tv.withaibuild.customiuizer.utils.connectedWifi
 
 class WiFiList : SubFragment() {
 
@@ -68,9 +69,11 @@ class WiFiList : SubFragment() {
         wifiManager = requireContext().applicationContext.getSystemService(WifiManager::class.java)
     }
 
-    private fun canScan(): Boolean = wifiManager.isWifiEnabled &&
-        requireContext().getSystemService(LocationManager::class.java).isLocationEnabled &&
+    private fun hasLocationAccess() =
         requireContext().checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun canScan(): Boolean = wifiManager.isWifiEnabled && hasLocationAccess() &&
+        requireContext().getSystemService(LocationManager::class.java).isLocationEnabled
 
     private fun hasRecentResults(): Boolean {
         val newest = wifiList.maxOfOrNull { it.timestamp } ?: return false
@@ -94,6 +97,11 @@ class WiFiList : SubFragment() {
     private fun requestScan(manual: Boolean = true) {
         if (!receiverRegistered || loading) return
         if (!canScan()) {
+            if (!manual) return
+            if (wifiManager.isWifiEnabled && hasLocationAccess()) {
+                readResults()
+                return
+            }
             Toast.makeText(requireContext(), if (wifiManager.isWifiEnabled) R.string.request_location else R.string.request_wifi,
                 Toast.LENGTH_LONG).show()
             return
@@ -145,13 +153,14 @@ class WiFiList : SubFragment() {
             refresh = { requestScan() })
     }
 
-    @SuppressLint("MissingPermission")
     private fun refreshRows() {
-        // One-shot identity read; a separate NetworkCallback would duplicate the broadcast owner.
-        @Suppress("DEPRECATION")
-        val current = try { wifiManager.connectionInfo?.bssid } catch (_: SecurityException) { null }
-        rows = networkSelectionRows(bssids, wifiList, { it.BSSID },
-            { it.wifiSsid?.toString().orEmpty().removeSurrounding("\"") }, { it == current })
+        val connected = if (hasLocationAccess()) wifiManager.connectedWifi() else null
+        val address = connected?.bssid
+        val available = networkSelectionRows(bssids, wifiList, { it.BSSID },
+            { it.wifiSsid?.toString().orEmpty().removeSurrounding("\"") }, { it == address })
+        // Location can be off while the platform still identifies the connected access point.
+        rows = if (address == null || available.any { it.current }) available
+            else available + NetworkSelectionRow(address, connected.ssid, current = true)
     }
 
     private fun toggleNetwork(row: NetworkSelectionRow) {

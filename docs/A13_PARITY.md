@@ -35,7 +35,7 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 | 系统与应用 Hook | 来电过滤、通知渠道、熄屏动画、Toast、焦点及安全中心电池温度为 `A13_COMPAT_VARIANT`。按应用振动、即时音量、Dock 取消及滑杆保持 `UPSTREAM_INTENT_EQUIVALENT`。振幅 / 定时调整为 `DEAD_UPSTREAM_PATH`，限两份 services 样本，旧备份仍兼容。 |
 | 点击通知时以小窗打开 | `A13_COMPAT_VARIANT`。参考 [A14 的点击范围](https://github.com/thetvplus/customiuizer-a14/tree/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/NotificationClickOptionsHook.kt)。A13 在七参 `startNotificationIntent` 内补充宿主的小窗选项。锁屏、跨用户、全屏和非 Activity 通知沿用系统处理。两份 A13 样本的代发包名由 `ExpandedNotification` 提供。[ROM 证据](rom-intelligence/A13_SAMPLES.md#点击通知时以小窗打开) |
 | 状态栏高度 | `A13_COMPAT_VARIANT`。参考 [A14 状态栏高度](https://github.com/thetvplus/customiuizer-a14/tree/06ba61e7040b4f275af9c678c82fa62793acaadf/app/src/main/java/tv/withaibuild/customiuizer/mods/statusbarheight) 对齐可见栏与系统窗口几何的行为。A13 以自己的 DisplayPolicy ABI 更新系统窗口配置，复用原生实时 Insets 链。保留 19 默认值和 20–80 dp，重启设备应用。[ROM 证据](rom-intelligence/A13_SAMPLES.md#状态栏窗口与系统高度) |
-| 设置与搜索 | `A13_COMPAT_VARIANT`。参考 [A14 设置生成与 Compose](https://github.com/thetvplus/customiuizer-a14/tree/9ebc06c85a1916ae05186561c65eda9893714d99/app)，32 份偏好定义由 Compose 展示，搜索索引从 XML 与页面路由生成。保留四个首页入口、旧偏好、Fragment 返回栈和 A13 详情控制器。首页管理语言和重启。各级设置共用窗口安全区，详情分组与搜索路径同源。应用分组、选择与编辑页沿用 A13 的用户编号、快捷方式结果与 SystemUI 广播。宿主不加载 Compose。 |
+| 设置与搜索 | `A13_COMPAT_VARIANT`。参考 [A14 设置生成与 Compose](https://github.com/thetvplus/customiuizer-a14/tree/9ebc06c85a1916ae05186561c65eda9893714d99/app)，偏好定义由 Compose 展示，搜索索引从 XML 与页面路由生成。保留四个首页入口、旧偏好、Fragment 返回栈和 A13 详情控制器。首页管理语言和重启。各级设置共用窗口安全区，详情分组与搜索路径同源。应用分组、选择与编辑页沿用 A13 的用户编号、快捷方式结果与 SystemUI 广播。宿主不加载 Compose。 |
 | DexSQL 与发行 | 参考[同版 A14 工具](https://github.com/thetvplus/customiuizer-a14/tree/29b42e6e63a2a53339761a38d7b79efeaedf58fc/tools)的离线查询与发布分工。使用独立的 Android 13 样本、查询、包名、证书与版本序列。 |
 | 电源菜单与双排信号 | `A13_COMPAT_VARIANT`。保留 A13 MAML 和目标 SystemUI 视图链。样本与未确认的目标见 [ROM 记录](rom-intelligence/A13_SAMPLES.md)。 |
 | 工程治理 | 参考 [A14 当时主线](https://github.com/thetvplus/customiuizer-a14/tree/87118e5d76833ae43a239b5832b0194ec014649f) 的工程判断、只读 Review 和按影响选测。运行时与正式发行边界由 A13 维护。 |
@@ -46,6 +46,7 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 
 | 位置 | 分类 | A13 所有者与回退 |
 | --- | --- | --- |
+| 系统 → 其他 → VPN 自动开关 | A14_NEW_FEATURE | 参考 [A14 网络规则开发分支](https://github.com/thetvplus/customiuizer-a14/tree/60a35464f9d47c4d7443b13703ff931c34d390e5/app/src/main/java/tv/withaibuild/customiuizer/mods/vpn)。A13 在系统 VPN 服务就绪后绑定其原生实例。应用、来源、网络规则与断开延迟由 XML 和 PrefMap 提供。网络类型判断不读取名称，单独选择 Wi-Fi 时按系统回调匹配。名称或所需的接入点地址不可读时等待。仅在设置页主动添加当前网络时申请前台精确位置。首次启用需重启设备。[ROM 检查与待验项](rom-intelligence/A13_SAMPLES.md#vpn-自动开关) |
 | 系统 → 状态栏 → 电量图标样式 → Duo | A13_COMPAT_VARIANT | SystemUI 复用电量、网络、耳机状态和原生图标生命周期。MIUI 14 的蓝牙状态从 `updateConnected` 和 `updateActive` 读取，有线独立走 `updateHeadsetPlug`。可选提示不可用时保留电量和网络。 |
 | 桌面布局 → iOS Dock | A13_COMPAT_VARIANT | 由 MIUI Home 的 HotSeats 管理图标范围、全宽背景和编辑态。原生模糊不可用时退回半透明面板。 |
 | 系统 → 最近任务 → iOS Deck | A13_COMPAT_VARIANT | 最近任务须设为横向排列，重启桌面后生效。使用 MIUI 14 的 TaskViewTransform。保留原生滑动和任务操作，纵向布局不变。 |

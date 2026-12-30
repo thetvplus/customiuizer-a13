@@ -925,7 +925,7 @@
     <string name="search_input_description">Search mods</string>
     <string name="wifi_networks">Wi-Fi networks</string>
     <string name="wifi_location_title">Location settings</string>
-    <string name="wifi_location_summ">Location access is required for apps to get a list of Wi-Fi networks on Android Pie</string>
+    <string name="wifi_location_summ">With Location off, you can select the connected access point if available. Turn on Location to scan nearby networks.</string>
     <string name="wifi_category1">Trusted networks</string>
     <string name="wifi_category2">Available networks</string>
     <string name="bt_fetch_devices_title">Fetch device list</string>
@@ -1202,4 +1202,56 @@
     <string name="settings_keywords_ios_volume" translatable="false">iOS12 iOS18 HUD</string>
     <string name="settings_home_grid">Home screen grid</string>
     <string name="settings_page_indicator">Page indicator</string>
+
+    <string name="system_vpnauto_title">Automatic VPN</string>
+    <string name="system_vpnauto_summary">Connect one VPN when any selected app opens</string>
+    <string name="system_vpnauto_enable_summary">Restart the device after first enabling. Rules can then be changed without restarting.</string>
+    <string name="system_vpnauto_target">VPN connection</string>
+    <string name="system_vpnauto_source">VPN source</string>
+    <string name="system_vpnauto_client">VPN app</string>
+    <string name="system_vpnauto_client_summary">Select one app. Configure it and connect manually once first. Requires background connection support. Some clients briefly show their connection screen.</string>
+    <string name="system_vpnauto_profile">System VPN profile</string>
+    <string name="system_vpnauto_profile_summary">Select one IKEv2 profile already saved in system VPN settings</string>
+    <string name="system_vpnauto_rules">App rules</string>
+    <string name="system_vpnauto_apps">Trigger apps</string>
+    <string name="system_vpnauto_apps_summary">Select multiple apps. Returning home or switching apps keeps the VPN connected.</string>
+    <string name="system_vpnauto_close">Disconnect after apps exit</string>
+    <string name="system_vpnauto_close_summary">Wait until all selected apps are removed from recents, then disconnect after the configured delay. Only close a connection started by this feature.</string>
+    <string name="system_vpnauto_status">Current status</string>
+    <string name="system_vpnauto_loading">Reading system VPN options…</string>
+    <string name="system_vpnauto_no_profiles">No supported saved profile. Add an IKEv2 profile in system VPN settings first.</string>
+    <string name="system_vpnauto_protection">Connection protection</string>
+    <string name="system_vpnauto_protection_summary">Primary user only. Existing connections, always-on VPN and lockdown take priority. A manual disconnect pauses automatic reconnection until all trigger apps exit and one is reopened. Does not wait for the VPN before launching an app.</string>
+    <string name="system_vpnauto_ready">Waiting for a selected app</string>
+    <string name="system_vpnauto_connecting">Connection requested. Waiting for the VPN</string>
+    <string name="system_vpnauto_owned">Connected by this feature</string>
+    <string name="system_vpnauto_existing">Existing VPN preserved</string>
+    <string name="system_vpnauto_protected">System always-on or lockdown VPN preserved</string>
+    <string name="system_vpnauto_paused">Manual change preserved. Reopen a trigger app after all trigger apps exit</string>
+    <string name="system_vpnauto_failed">Could not connect. Check the selected profile, client setup and background connection support.</string>
+    <string name="system_vpnauto_disabled">Automatic VPN is off</string>
+    <string name="system_vpnauto_unavailable">Unavailable. Check module activation and restart after first enabling.</string>
+    <string name="system_vpnauto_configure">Select a VPN target and between 1 and 256 trigger apps.</string>
+    <string name="system_vpnauto_delay">Disconnect delay</string>
+    <string name="system_vpnauto_delay_summary">The default delay is 3 seconds. 0 disconnects immediately. Reopening a trigger app cancels the countdown. Delay changes include time already waited.</string>
+    <string name="system_vpnauto_networks">Network rules</string>
+    <string name="system_vpnauto_network_mode">Apply automatic VPN to</string>
+    <string name="system_vpnauto_network_exclude">All except selected networks</string>
+    <string name="system_vpnauto_network_include">Selected networks only</string>
+    <string name="system_vpnauto_networks_summary">In “Selected networks only” mode, selecting nothing pauses automatic connections. On leaving an allowed network, automatic disconnection immediately closes only a VPN started by this feature. Returning reconnects if a trigger app is still in Recents.</string>
+    <string name="system_vpnauto_mobile">Mobile data</string>
+    <string name="system_vpnauto_all_wifi">All Wi-Fi networks</string>
+    <string name="system_vpnauto_add_wifi">Add Wi-Fi manually</string>
+    <string name="system_vpnauto_wifi_summary">The Wi-Fi name must match exactly. Leave BSSID blank to include all access points with that name.</string>
+    <string name="system_vpnauto_wifi_list">Selected Wi-Fi networks</string>
+    <string name="system_vpnauto_hex_ssid" translatable="false">%1$s (HEX)</string>
+    <string name="system_vpnauto_excluded">Automatic connection paused on this excluded network</string>
+    <string name="system_vpnauto_waiting_network">Waiting for a network or for Wi-Fi details. Automatic connection is paused.</string>
+    <string name="system_vpnauto_current">Add connected network</string>
+    <string name="system_vpnauto_ssid">SSID</string>
+    <string name="system_vpnauto_bssid">BSSID (optional)</string>
+    <string name="system_vpnauto_edit">Edit network rule</string>
+    <string name="system_vpnauto_delete">Delete rule</string>
+    <string name="system_vpnauto_invalid">Check this value</string>
+    <string name="system_vpnauto_wifi_unavailable">Cannot read this Wi-Fi name. Enter it manually or allow precise location and try again.</string>
 </resources>

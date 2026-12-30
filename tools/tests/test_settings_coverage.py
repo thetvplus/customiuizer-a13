@@ -24,11 +24,14 @@ class SettingsCoverageTest(unittest.TestCase):
     def test_current_pages_are_complete_and_keep_saved_values(self):
         errors, counts = coverage.audit()
         self.assertEqual([], errors)
-        self.assertEqual(32, counts["pages"])
-        self.assertEqual(23, counts["detail_routes"])
+        self.assertEqual(33, counts["pages"])
+        self.assertEqual(24, counts["detail_routes"])
         index = generate(coverage.ROOT)
         self.assertEqual(counts["searchable_entries"], index.count("add(ModData("))
         self.assertIn('ModData("pref_key_launcher_mods"', index)
+        self.assertIn('ModData("pref_key_system_vpnauto_network_mode"', index)
+        self.assertNotIn('ModData("pref_key_system_vpnauto_exclude_networks"', index)
+        self.assertIn('"pref_key_system_vpnauto_exclude_networks" -> value is Set<*>', index)
 
     def test_headings_do_not_cross_group_boundaries_or_expose_hidden_descendants(self):
         group = ET.fromstring('''<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
