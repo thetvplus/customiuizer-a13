@@ -245,7 +245,12 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 ## 闹钟和状态栏图标
 
-[闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)在 xaga 和 fuxi 上使用同一 ROM 的 services 与 SystemUI。veux 仅核实完整 services 的闹钟入口。viva 可单独验证的 DEX 未覆盖这条链，不判断其他条目缺失。
+[闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)覆盖六套 SDK 33 样本。以下锁屏时钟结论来自 DexSQL 0.2.0 的分卷解码和布局复核。
+
+- 四套 MIUI 14 的 `MiuiKeyguardCenterVerticalClock` 和 `MiuiKeyguardLeftTopLargeClock` 先调用 `MiuiKeyguardSingleClock.updateTime()`，再分别刷新 `mMiuiCenterHorizontalClock` 和 `mMiuiNoticationStateClock`。两种样式在外层调用返回后一起处理两个日期，其他单时钟保留基类入口。
+- veux 和 viva 的 HyperOS 1 由 `KeyguardClockContainer` 把自身交给 `MiuiClockController`。`addClockView` 将标准布局根视图直接加到这个容器。仅处理该容器下的居中横排、左上、左上大时钟、竖排和双时钟。双时钟只改本地日期。预览、息屏和第三方主题需在设备上复核。
+
+早期闹钟服务和图标策略的解码范围为 xaga、fuxi 和 veux 的 services，以及 xaga、fuxi 的 SystemUI。
 
 - 三份 services 的 `AlarmManagerService$5.getNextAlarmClock(int)` 先调用 `handleIncomingUser`，再将用户编号交给 `getNextAlarmClockImpl(int)`。兼容逻辑仅在主用户应用查询主用户时使用系统服务上下文的时钟设置。缺失、解析失败或宿主抛错时保留原结果。
 - 两套 MIUI 14 的 `MiuiNextAlarmControllerImpl` 按当前用户检查 `next_alarm_clock_formatted`。策略回调先更新 `mHasAlarm`，再由 `onMiuiAlarmChanged()` 同步两侧图标。基类 `updateAlarm()` 是空方法，不能用它代替可见性回调。

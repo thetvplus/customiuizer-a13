@@ -6,7 +6,15 @@ WHERE (m.class_descriptor='Lcom/android/server/alarm/AlarmManagerService;' AND m
    OR (m.class_descriptor='Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarPolicy;'
        AND m.method_name IN ('onMiuiAlarmChanged','updateBluetooth'))
    OR (m.class_descriptor IN ('Lcom/android/keyguard/clock/MiuiKeyguardSingleClock;',
-                               'Lcom/android/keyguard/clock/MiuiKeyguardDualClock;') AND m.method_name='updateTime')
+                               'Lcom/android/keyguard/clock/MiuiKeyguardCenterVerticalClock;',
+                               'Lcom/android/keyguard/clock/MiuiKeyguardLeftTopLargeClock;',
+                               'Lcom/android/keyguard/clock/MiuiKeyguardDualClock;',
+                               'Lcom/miui/clock/MiuiBaseClock;', 'Lcom/miui/clock/MiuiCenterHorizontalClock;',
+                               'Lcom/miui/clock/MiuiLeftTopClock;', 'Lcom/miui/clock/MiuiLeftTopLargeClock;',
+                               'Lcom/miui/clock/MiuiVerticalClock;', 'Lcom/miui/clock/MiuiDualClock;')
+       AND m.method_descriptor LIKE '%->updateTime()V')
+   OR (m.class_descriptor IN ('Lcom/android/keyguard/clock/KeyguardClockContainer;',
+                               'Lcom/miui/clock/MiuiClockController;') AND m.method_name='addClockView')
    OR (m.class_descriptor='Lcom/android/systemui/statusbar/views/MiuiBatteryMeterView;'
        AND m.method_name IN ('initMiuiView','updateChargeAndText'))
    OR (m.class_descriptor='Lcom/android/systemui/statusbar/connectivity/MobileSignalController;' AND m.method_name='getMobileTypeName')
@@ -28,6 +36,11 @@ WHERE (class_descriptor='Lcom/android/systemui/statusbar/phone/PhoneStatusBarPol
        AND field_name IN ('wifiStandard','showWifiStandard'))
    OR (class_descriptor='Lcom/android/systemui/statusbar/views/MiuiBatteryMeterView;'
        AND field_name IN ('mBatteryPercentMarkView','mBatteryPercentView','mBatteryChargingView','mBatteryChargingInView'))
+   OR (class_descriptor LIKE 'Lcom/android/keyguard/clock/MiuiKeyguard%Clock;'
+       AND field_name IN ('mMiuiBaseClock','mMiuiDualClock','mMiuiCenterHorizontalClock','mMiuiNoticationStateClock'))
+   OR (class_descriptor LIKE 'Lcom/miui/clock/Miui%Clock;'
+       AND field_name IN ('mCurrentDate','mCurrentDateLarge','mLocalDate','mResidentDate'))
+   OR (class_descriptor='Lcom/miui/clock/MiuiClockController;' AND field_name='mContainer')
 ORDER BY field_descriptor;
 
 SELECT DISTINCT method, callee FROM method_calls
@@ -39,6 +52,10 @@ WHERE (method_class LIKE 'Lcom/android/server/alarm/AlarmManagerService$%;'
        AND method_name IN ('onMiuiAlarmChanged','updateBluetooth') AND callee_name='setIconVisibility')
    OR (method_class='Lcom/android/systemui/statusbar/StatusBarWifiView;'
        AND method_name='applyWifiState' AND callee_name IN ('copy','equals','initViewState','updateState'))
+   OR (method_class LIKE 'Lcom/android/keyguard/clock/MiuiKeyguard%Clock;'
+       AND method_name='updateTime' AND callee_name='updateTime')
+   OR (method_class IN ('Lcom/android/keyguard/clock/KeyguardClockContainer;', 'Lcom/miui/clock/MiuiClockController;')
+       AND method_name='addClockView' AND callee_name IN ('<init>','addView','inflate'))
 ORDER BY method, callee;
 
 SELECT DISTINCT method, value FROM method_strings
