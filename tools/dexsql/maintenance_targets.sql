@@ -253,6 +253,23 @@ WHERE method LIKE 'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessCont
                  'Landroid/hardware/display/DisplayManager;->setBrightness(IF)V')
 ORDER BY method, callee;
 
+-- Both shade sliders report the first value before showing their mirror.
+SELECT d.entry_name, c.method, c.ordinal, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE c.method_class IN ('Lcom/android/systemui/settings/brightness/BrightnessSliderController$2;',
+                         'Lcom/android/systemui/settings/brightness/MiuiBrightnessSlider$2;')
+  AND c.method_name IN ('onStartTrackingTouch', 'onProgressChanged', 'onStopTrackingTouch')
+  AND c.callee_name IN ('onChanged', 'showMirror', 'hideMirror')
+ORDER BY c.method, c.ordinal;
+
+SELECT d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor = 'Lcom/android/systemui/controlcenter/policy/MiuiBrightnessController;'
+       AND m.method_name IN ('onStart', 'onChanged', 'onStop'))
+   OR (m.class_descriptor = 'Lcom/android/systemui/statusbar/policy/BrightnessMirrorController;'
+       AND m.method_name IN ('showMirror', 'hideMirror'))
+ORDER BY m.method_descriptor;
+
 -- Host SystemUI APK: confirm the factory declaration and its real caller.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)

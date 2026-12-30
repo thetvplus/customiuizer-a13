@@ -35,6 +35,12 @@
 
 以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
 
+### 亮度和音量百分比
+
+- 六套 SystemUI 的[亮度回调](../../tools/dexsql/maintenance_targets.sql)均显示，`BrightnessSliderController$2` 和 `MiuiBrightnessSlider$2` 在 `onStartTrackingTouch` 中先通知亮度变化，随后调用 `showMirror`。前者传三个参数，后者传五个。首次显示和后续更新读取对应滑杆的进度与上限。控制中心使用 `MiuiBrightnessController.onStart(I)`、`onChanged` 和 `onStop(I)`，首次拖动再读取 `GAMMA_SPACE_MAX`。
+- 六套 SystemUI 均声明 `StreamState.level`、`levelMin` 和 `levelMax`。六份[音量插件](../../tools/dexsql/ios_volume_style_contract.sql)的 DEX 头摘要不一致，以下仅为线索。`showVolumeDialogH` 和 `onStateChangedH` 使用当前音频流，`dismissH` 可以提前返回，实际关闭由 `dismissDialog` 改写 `mShowing`。
+- SDK 33 主机测试覆盖首次显示、音频流切换、拖动与动画交错、原生方法失败和旧窗口迟到回调。实机仍需验证两种通知栏滑杆、控制中心、展开音量面板、蓝牙切换及旋转重建。
+
 ## 历史取证范围
 
 下文中的“四套”与未标地区的 xaga 指早期复核，xaga 为国行 `TLOCNXM`，veux 为印尼 `V816.0.9.0.TKCIDXM`。旧的分卷缺口只描述当时输入，不能套用到新解包。旧样本未覆盖 zeus、印度 xaga 或新版 veux 的运行时行为。

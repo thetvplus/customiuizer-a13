@@ -53,6 +53,8 @@ import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.ResourceHooks
 import tv.withaibuild.customiuizer.mods.utils.StepCounterController
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findField
+import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
 import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
@@ -743,7 +745,16 @@ object SystemUIControlCenterHooks {
         private var last = -1
         val visible: Boolean get() = label?.get()?.parent != null
 
-        fun attach(container: ViewGroup, owner: Any?) {
+        fun owns(owner: Any): Boolean {
+            val text = label?.get() ?: return false
+            return text.parent != null && text.tag === owner
+        }
+
+        fun hide() {
+            label?.get()?.visibility = View.GONE
+        }
+
+        fun attach(container: ViewGroup, owner: Any) {
             val previous = label?.get()
             if (previous?.parent === container && previous.tag === owner) return
             if (previous != null) (previous.parent as? ViewGroup)?.removeView(previous)
@@ -755,7 +766,7 @@ object SystemUIControlCenterHooks {
             text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
             text.gravity = Gravity.CENTER
             val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = Math.round(MainModule.mPrefs.getInt("system_showpct_top", 28) * density)
+            lp.topMargin = Math.round(MainModule.mPrefs.getInt("system_showpct_top", 26) * density)
             lp.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
             text.setPadding(Math.round(20 * density), Math.round(10 * density), Math.round(18 * density), Math.round(12 * density))
             ModuleHelper.guarded {
@@ -778,122 +789,207 @@ object SystemUIControlCenterHooks {
         @SuppressLint("SetTextI18n")
         fun update(value: Int, max: Int) {
             val text = label?.get() ?: return
-            if (max <= 0) return
+            if (max <= 0) return hide()
             val percent = (value.coerceIn(0, max).toLong() * 100 / max).toInt()
-            if (percent == last) return
-            last = percent
-            text.text = "$percent%"
-            text.visibility = View.VISIBLE
+            if (percent != last) {
+                last = percent
+                text.text = "$percent%"
+            }
+            if (text.visibility != View.VISIBLE) text.visibility = View.VISIBLE
         }
     }
 
     @JvmStatic
     fun BrightnessPctHook(lpparam: PackageReadyParam) {
-        val brightness = XposedHelpers.findClassIfExists("com.android.systemui.controlcenter.policy.BrightnessUtils", lpparam.classLoader) ?: return
-        val gamma = XposedHelpers.findFieldIfExists(brightness, "GAMMA_SPACE_MAX") ?: return
+        val loader = lpparam.classLoader
         val percentage = Percentage()
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "showMirror", object : MethodHook() {
+        ModuleHelper.guarded("brightness mirror percentage") { installMirrorPercentage(loader, percentage) }
+        ModuleHelper.guarded("control center brightness percentage") { installPanelPercentage(loader, percentage) }
+    }
+
+    private fun installMirrorPercentage(loader: ClassLoader, percentage: Percentage) {
+        val mirror = XposedHelpers.findClass("com.android.systemui.statusbar.policy.BrightnessMirrorController", loader)
+        val window = findField(mirror, "mStatusBarWindow")
+        val show = mirror.getDeclaredMethod("showMirror")
+        val hide = mirror.getDeclaredMethod("hideMirror")
+        val lifecycle = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mStatusBarWindow = XposedHelpers.getObjectField(param.thisObject, "mStatusBarWindow") as? ViewGroup ?: run {
-                    XposedHelpers.log("BrightnessPctHook", "mStatusBarWindow is null")
-                    return
+                if (param.throwable != null || param.isSkipped) return
+                val owner = param.thisObject ?: return
+                if (param.member == hide) return percentage.remove(owner)
+                percentage.attach(window.get(owner) as? ViewGroup ?: return, owner)
+            }
+        }
+        val hooks = mutableListOf<Pair<Method, MethodHook>>()
+        for (name in listOf("BrightnessSliderController", "MiuiBrightnessSlider")) {
+            val slider = "com.android.systemui.settings.brightness.$name"
+            val listener = XposedHelpers.findClassIfExists("$slider\$2", loader) ?: continue
+            val outer = XposedHelpers.findFieldIfExists(listener, "this\$0") ?: continue
+            if (outer.type.name != slider) continue
+            val controller = XposedHelpers.findFieldIfExists(outer.type, "mMirrorController") ?: continue
+            if (controller.type != mirror) continue
+            val start = XposedHelpers.findMethodExactIfExists(listener, "onStartTrackingTouch", SeekBar::class.java) ?: continue
+            val change = XposedHelpers.findMethodExactIfExists(listener, "onProgressChanged",
+                SeekBar::class.java, Integer.TYPE, java.lang.Boolean.TYPE) ?: continue
+            // Both sliders notify their listeners before showing the mirror. Read the bar after that call.
+            val update = object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped || !percentage.visible) return
+                    val owner = controller.get(outer.get(param.thisObject)) ?: return
+                    if (!percentage.owns(owner)) return
+                    val bar = param.getArg(0) as? SeekBar ?: return
+                    percentage.update(bar.progress, bar.max)
                 }
-                percentage.attach(mStatusBarWindow, param.thisObject)
             }
-        })
+            hooks += start to update
+            hooks += change to update
+        }
+        if (hooks.isEmpty()) return
+        hooks += hide to lifecycle
+        hooks += show to lifecycle
+        installHookGroup(hooks)
+    }
 
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BrightnessMirrorController", lpparam.classLoader, "hideMirror", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                percentage.remove(param.thisObject)
-            }
-        })
-
-        ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStart", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val mMirror = XposedHelpers.getObjectField(param.thisObject, "mControl")
-                val controlCenterWindowViewController = XposedHelpers.getObjectField(mMirror, "controlCenterWindowViewController")
-                var resolvedController = controlCenterWindowViewController
-                if (resolvedController?.javaClass?.simpleName != "ControlCenterWindowViewController") {
-                    resolvedController = XposedHelpers.callMethod(resolvedController, "get")
-                }
-                val windowView = XposedHelpers.callMethod(resolvedController, "getView") as? ViewGroup ?: run {
-                    XposedHelpers.log("BrightnessPctHook", "mControlPanelContentView is null")
-                    return
-                }
-                percentage.attach(windowView, param.thisObject)
-            }
-        })
-
-        ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onStop", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                percentage.remove(param.thisObject)
-            }
-        })
-
-        ModuleHelper.hookAllMethods("com.android.systemui.controlcenter.policy.MiuiBrightnessController", lpparam.classLoader, "onChanged", object : MethodHook() {
+    private fun installPanelPercentage(loader: ClassLoader, percentage: Percentage) {
+        val policy = "com.android.systemui.controlcenter.policy."
+        val controller = XposedHelpers.findClass(policy + "MiuiBrightnessController", loader)
+        val gamma = findField(XposedHelpers.findClass(policy + "BrightnessUtils", loader), "GAMMA_SPACE_MAX")
+        val control = findField(controller, "mControl")
+        val start = findMethodExact(controller, "onStart", Integer.TYPE)
+        val stop = findMethodExact(controller, "onStop", Integer.TYPE)
+        val bool = java.lang.Boolean.TYPE
+        val change = findMethodExact(controller, "onChanged", control.type, bool, bool, Integer.TYPE, bool)
+        val hook = object : MethodHook() {
             private var maximum = 0
 
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null || !percentage.visible) return
-                val current = param.getArg(3) as? Int ?: return
-                // Reading static state during package binding initializes SystemUI before its Application.
+                val owner = param.thisObject ?: return
+                if (param.member == stop) return percentage.remove(owner)
+                if (param.throwable != null || param.isSkipped) return
+                if (param.member == change) {
+                    if (percentage.owns(owner)) percentage.update(param.getArg(3) as Int, maximum)
+                    return
+                }
+                val slider = control.get(owner) ?: return
+                val field = XposedHelpers.findFieldIfExists(slider.javaClass, "controlCenterWindowViewController") ?: return
+                val reference = field.get(slider) ?: return
+                val get = XposedHelpers.findMethodExactIfExists(reference.javaClass, "get")
+                val panel = if (get == null) reference else get.invoke(reference) ?: return
+                val container = XposedHelpers.callMethod(panel, "getView") as? ViewGroup ?: return
+                // Reading the static value during package binding initializes SystemUI too early.
                 if (maximum <= 0) maximum = gamma.getInt(null)
-                percentage.update(current, maximum)
+                if (maximum <= 0) return
+                percentage.attach(container, owner)
+                percentage.update(param.getArg(0) as Int, maximum)
             }
-        })
+        }
+        installHookGroup(listOf(stop to hook, change to hook, start to hook))
     }
 
     @JvmStatic
     fun ShowVolumePctHook(pluginLoader: ClassLoader) {
-        val percentage = Percentage()
-        val MiuiVolumeDialogImpl = XposedHelpers.findClassIfExists("com.android.systemui.miui.volume.MiuiVolumeDialogImpl", pluginLoader) ?: return
-        ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "showVolumeDialogH", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mDialogView = XposedHelpers.getObjectField(param.thisObject, "mDialogView") as? View ?: return
-                val windowView = mDialogView.parent as? FrameLayout ?: return
-                percentage.attach(windowView, param.thisObject)
-            }
-        })
+        val name = "com.android.systemui.miui.volume.MiuiVolumeDialogImpl"
+        ModuleHelper.guarded("volume percentage") {
+            val dialog = XposedHelpers.findClass(name, pluginLoader)
+            val listener = XposedHelpers.findClass("$name\$VolumeSeekBarChangeListener", pluginLoader)
+            VolumePercentage(dialog, listener).install()
+        }
+    }
 
-        ModuleHelper.findAndHookMethod(MiuiVolumeDialogImpl, "dismissH", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                percentage.remove(param.thisObject)
-            }
-        })
+    private class VolumePercentage(private val dialog: Class<*>, private val listener: Class<*>) : MethodHook() {
+        private val percentage = Percentage()
+        private val panel = findField(dialog, "mDialogView")
+        private val showing = findField(dialog, "mShowing")
+        private val active = findField(dialog, "mActiveStream")
+        private val columns = findField(dialog, "mColumns")
+        private val owner = findField(listener, "this\$0")
+        private val column = findField(listener, "mColumn")
+        private val stream = findField(column.type, "stream")
+        private val slider = findField(column.type, "slider")
+        private val tracking = findField(column.type, "tracking")
+        private val animation = findField(column.type, "anim")
+        private val target = findField(column.type, "animTargetProgress")
+        private val state = findField(column.type, "ss")
+        private val level = findField(state.type, "level")
+        private val minimum = findField(state.type, "levelMin")
+        private val maximum = findField(state.type, "levelMax")
+        private var dragged: WeakReference<Any>? = null
 
-        ModuleHelper.hookAllMethods("com.android.systemui.miui.volume.MiuiVolumeDialogImpl\$VolumeSeekBarChangeListener", pluginLoader, "onProgressChanged", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null || !percentage.visible) return
-                val argLevel = param.getArg(1) as? Int ?: return
-                val mColumn = XposedHelpers.getObjectField(param.thisObject, "mColumn")
-                val ss = XposedHelpers.getObjectField(mColumn, "ss")
-                if (ss == null) return
-                if (XposedHelpers.getIntField(mColumn, "stream") == 10) return
-
-                val fromUser = param.getArg(2) as? Boolean ?: false
-                var currentLevel: Int
-                if (fromUser) {
-                    currentLevel = argLevel
-                } else {
-                    val anim = XposedHelpers.getObjectField(mColumn, "anim") as? ObjectAnimator
-                    if (anim == null || !anim.isRunning) return
-                    currentLevel = XposedHelpers.getIntField(mColumn, "animTargetProgress")
+        fun install() {
+            check(owner.type == dialog)
+            val show = findMethodExact(dialog, "showVolumeDialogH", Integer.TYPE)
+            val dismiss = findMethodExact(dialog, "dismissH", Integer.TYPE)
+            val destroy = dialog.getDeclaredMethod("destroy")
+            val changed = findMethodExact(dialog, "onStateChangedH", findField(dialog, "mState").type)
+            val progress = findMethodExact(listener, "onProgressChanged", SeekBar::class.java, Integer.TYPE, java.lang.Boolean.TYPE)
+            val window = object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    val host = param.thisObject ?: return
+                    if (param.member == destroy) return remove(host)
+                    if (param.throwable != null || param.isSkipped) return
+                    if (!showing.getBoolean(host)) return remove(host)
+                    // The plugin may decline a dismissal during its opening animation.
+                    if (param.member == dismiss) return
+                    if (param.member == show) {
+                        val view = panel.get(host) as? View ?: return
+                        val parent = view.parent as? ViewGroup ?: return
+                        if (!percentage.owns(host)) dragged = null
+                        percentage.attach(parent, host)
+                    }
+                    if (percentage.owns(host) && !dragging()) refresh(host)
                 }
-                val levelMin = XposedHelpers.getIntField(ss, "levelMin")
-                if (levelMin > 0 && currentLevel < levelMin * 1000) {
-                    currentLevel = levelMin * 1000
-                }
-                val seekBar = param.getArg(0) as? SeekBar ?: return
-                val max = seekBar.max
-                val maxLevel = max / 1000
-                if (maxLevel <= 0) return
-                if (currentLevel != 0) {
-                    val i3 = maxLevel - 1
-                    currentLevel = if (currentLevel == max) maxLevel else (currentLevel * i3 / max) + 1
-                }
-                percentage.update(currentLevel, maxLevel)
             }
-        })
+            installHookGroup(listOf(destroy to window, dismiss to window, changed to window, progress to this, show to window))
+        }
+
+        private fun remove(host: Any) {
+            if (!percentage.owns(host)) return
+            dragged = null
+            percentage.remove(host)
+        }
+
+        private fun dragging() = dragged?.get()?.let { tracking.getBoolean(it) } == true
+
+        // A show or an active stream change need not move the SeekBar.
+        private fun refresh(host: Any) {
+            val id = active.getInt(host)
+            if (id == AudioManager.STREAM_ACCESSIBILITY) return percentage.hide()
+            val rows = columns.get(host) as? List<*> ?: return percentage.hide()
+            val row = rows.firstOrNull { it != null && stream.getInt(it) == id } ?: return percentage.hide()
+            val ss = state.get(row) ?: return percentage.hide()
+            val max = maximum.getInt(ss)
+            percentage.update(level.getInt(ss).coerceAtLeast(minimum.getInt(ss)), max)
+        }
+
+        override fun after(param: AfterHookCallback) {
+            if (param.throwable != null || param.isSkipped) return
+            val source = param.thisObject ?: return
+            val host = owner.get(source) ?: return
+            if (!percentage.owns(host)) return
+            val row = column.get(source) ?: return
+            val bar = param.getArg(0) as? SeekBar ?: return
+            if (slider.get(row) !== bar) return
+            val id = stream.getInt(row)
+            if (id == AudioManager.STREAM_ACCESSIBILITY) return
+            val progress = if (param.getArg(2) == true) {
+                if (dragged?.get() !== row && tracking.getBoolean(row)) dragged = WeakReference(row)
+                param.getArg(1) as Int
+            } else {
+                if (dragging() || id != active.getInt(host) || (animation.get(row) as? ObjectAnimator)?.isRunning != true) return
+                target.getInt(row)
+            }
+            val ss = state.get(row) ?: return percentage.hide()
+            val max = bar.max
+            val levels = max / 1000
+            if (levels <= 0 || maximum.getInt(ss) <= 0) return percentage.hide()
+            val value = progress.coerceIn(minimum.getInt(ss).coerceIn(0, levels) * 1000, max)
+            val implied = when (value) {
+                0 -> 0
+                max -> levels
+                else -> (value.toFloat() / max * (levels - 1)).toInt() + 1
+            }
+            percentage.update(implied, levels)
+        }
     }
 
     @JvmStatic

@@ -52,6 +52,7 @@ FEATURE PARITY != CODE PARITY；禁止整文件盲拷或混用 ROM target。
 | 系统 → 最近任务 → iOS Deck | A13_COMPAT_VARIANT | 最近任务须设为横向排列，重启桌面后生效。使用 MIUI 14 的 TaskViewTransform。保留原生滑动和任务操作，纵向布局不变。 |
 | 系统 → 截图 → 截图配置 | A13_COMPAT_VARIANT | 对照 [A14 r2612.10](https://github.com/thetvplus/customiuizer-a14/commit/9ebc06c85a1916ae05186561c65eda9893714d99) 的截图格式和质量修复。xaga 的 MIUIScreenshot 10400034 通过 v3 校验，DEX 头摘要不匹配，目录工具仍拒绝输入。单独用 [DexSQL](../tools/dexsql/screenshot_candidates.sql) 定位 `x0.e$a.a`，保存方法同步对传入的位图执行 `compress`。仅在匹配保存方法时成组安装，关闭时沿用系统保存行为。veux 的 10400113 未通过签名校验，不能证明设备兼容。 |
 | 系统 → 状态栏 → 手势控制 | A13_COMPAT_VARIANT | 由状态栏和控制中心各自处理手势。亮度预览与松手提交使用同一显示器，取消或回到原值时清除预览。音量和点按不查亮度控制器。 |
+| 显示亮度百分比、显示音量百分比 | A13_COMPAT_VARIANT | 参考 [A14 的百分比显示](https://github.com/thetvplus/customiuizer-a14/blob/ed7642a64db2a2746707c7744b654eba4813d58a/app/src/main/java/tv/withaibuild/customiuizer/mods/SystemUIControlCenterHooks.kt)。A13 在通知栏镜像显示后读取原滑杆，控制中心使用起始值。音量面板按当前音频流读取级别，拖动期间优先显示所调滑杆。[样本与待验项](rom-intelligence/A13_SAMPLES.md#亮度和音量百分比) |
 | 系统 → 声音 → iOS 音量 | A13_COMPAT_VARIANT | 默认沿用侧边条。中央音量框（iOS 12）参考 [A14 的定位与原生交互](https://github.com/thetvplus/customiuizer-a14/tree/9ebc06c85a1916ae05186561c65eda9893714d99/app/src/main/java/tv/withaibuild/customiuizer/mods/volume)。MIUI 14 直接使用原生音量列和滑杆，缺少独立进度视图时也可工作。多个可见音量列、展开或宿主结构不匹配时保留原生面板。 |
 
 这些功能独立关闭。[A13 宿主证据](rom-intelligence/A13_SAMPLES.md#外观与截图的宿主入口)记录方法声明、写入和重载路径。xaga、fuxi 两个 MIUI 14 样本的 SystemUI、桌面与控制中心插件已核对实际类和方法。静态结果不替代设备上的触摸、动画与生命周期验收。
