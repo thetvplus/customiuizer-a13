@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import tv.withaibuild.customiuizer.mods.utils.DeviceInfoMonitor
+import tv.withaibuild.customiuizer.mods.utils.DeviceInfoSysfsParser
+import tv.withaibuild.customiuizer.mods.utils.DeviceInfoSysfsParser.MISSING
 import tv.withaibuild.customiuizer.utils.PrefMap
 import java.util.Locale
 
@@ -199,7 +201,7 @@ class SystemUIStatusBarHooksDeviceMonitorTest {
     }
 
     @Test
-    fun buildBatteryInfoHandlesMissingSysfsKeys() {
+    fun buildBatteryInfoDisplaysGenuineZeroValues() {
         val snap = DeviceInfoMonitor.Snapshot(
             batteryInCharge = false,
             batteryContentOpt = 1,
@@ -217,7 +219,7 @@ class SystemUIStatusBarHooksDeviceMonitorTest {
 
         val text = DeviceInfoMonitor.buildBatteryInfo(snap, 0, 0, 0)
 
-        // Missing values fall back to 0 and produce a harmless string instead of crashing.
+        // Both keys are present. An idle battery can have a measured current of zero.
         assertEquals("0\u2103 0mA", text)
     }
 
@@ -311,5 +313,63 @@ class SystemUIStatusBarHooksDeviceMonitorTest {
 
         // Illegal content value falls back to mode 1 (battery + CPU)
         assertEquals("36.0\u2103 45.0\u2103", text)
+    }
+
+    @Test fun missingFieldsDoNotInventPowerCurrentOrTemperature() {
+        val settings = DeviceInfoMonitor.readSnapshot(prefs()).copy(batterySingleRow = true)
+        fun format(opt: Int, temp: Long = MISSING, current: Long = MISSING, voltage: Long = MISSING) =
+            DeviceInfoMonitor.buildBatteryInfo(settings.copy(batteryContentOpt = opt), temp, current, voltage)
+        for (mode in 1..5) assertEquals("", format(mode))
+        assertEquals("24.5℃", format(1, temp = 245))
+        assertEquals("0mA", format(1, current = 0))
+        assertEquals("", format(2, current = 2345))
+        assertEquals("", format(2, current = 0, voltage = 0))
+        assertEquals("", format(2, current = 2345, voltage = -1))
+        assertEquals("0.00W", format(2, current = 0, voltage = 4_000_000))
+        assertEquals("-500mA", format(3, current = 500_000))
+        assertEquals("2.00W", format(4, current = -500_000, voltage = 4_000_000))
+        assertEquals("0℃", format(4, temp = 0, voltage = 4_000_000))
+        assertEquals("500mA", format(5, current = -500_000))
+        assertEquals("500mA 2.00W", format(5, current = -500_000, voltage = 4_000_000))
+        assertEquals("0℃ 0mA", format(123, temp = 0, current = 0))
+    }
+
+    @Test fun unitsReversalAndCurrentCorrectionApplyOnlyToPresentValues() {
+        val snap = DeviceInfoMonitor.readSnapshot(prefs()).copy(
+            batteryContentOpt = 5, batteryReverseOrder = true, batteryHideUnit = 1,
+            batteryPositive = true, batteryFixCurrentRatio = true
+        )
+        fun format(current: Long, voltage: Long) = DeviceInfoMonitor.buildBatteryInfo(snap, MISSING, current, voltage)
+        assertEquals("5.00\n1.25", format(1250, 4_000_000))
+        assertEquals("1.25", format(-1250, MISSING))
+        assertEquals("2147483.65", format(Int.MIN_VALUE.toLong(), MISSING))
+    }
+
+    @Test fun dualTemperatureKeepsAvailableSensorAndHonorsSingleSourceSelection() {
+        val snap = DeviceInfoMonitor.readSnapshot(prefs()).copy(deviceTempReverseOrder = true)
+        fun format(temp: Long, cpu: Long, mode: Int = 1) =
+            DeviceInfoMonitor.buildDeviceInfo(snap.copy(deviceTempContentOpt = mode), temp, cpu)
+        assertEquals("", format(MISSING, MISSING))
+        assertEquals("0.0℃", format(0, MISSING))
+        assertEquals("-4.5℃", format(MISSING, -4500))
+        assertEquals("0.0℃\n0.0℃", format(0, 0))
+        assertEquals("", format(MISSING, 39000, 2))
+        assertEquals("", format(350, MISSING, 3))
+        assertEquals("0.0℃", format(MISSING, 0, 3))
+    }
+
+    @Test fun repeatedPartialParsesRestoreReadingsOnlyWhenEachKeyRecovers() {
+        val snap = DeviceInfoMonitor.readSnapshot(prefs()).copy(batteryContentOpt = 4, batteryReverseOrder = true)
+        val values = DeviceInfoSysfsParser.BatteryValues()
+        fun read(text: String): String {
+            val bytes = text.toByteArray()
+            assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(bytes, bytes.size, values))
+            return DeviceInfoMonitor.buildBatteryInfo(snap, values.temperature, values.currentNow, values.voltageNow)
+        }
+        val complete = "POWER_SUPPLY_TEMP=-35\nPOWER_SUPPLY_CURRENT_NOW=-1000000\nPOWER_SUPPLY_VOLTAGE_NOW=4200000"
+        assertEquals("4.20W\n-3.5℃", read(complete))
+        assertEquals("-3.5℃", read(complete + "\nPOWER_SUPPLY_CURRENT_NOW=bad"))
+        assertEquals("", read(""))
+        assertEquals("4.20W\n-3.5℃", read(complete))
     }
 }

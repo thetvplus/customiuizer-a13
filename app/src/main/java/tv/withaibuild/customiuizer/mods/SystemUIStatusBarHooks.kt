@@ -38,14 +38,12 @@ import tv.withaibuild.customiuizer.mods.utils.StepCounterController
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.HookUtils
-import tv.withaibuild.customiuizer.utils.PrefMap
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.ArrayList
 import java.util.Locale
-import java.util.Properties
 import java.util.concurrent.atomic.AtomicReference
 
 @Suppress("UNUSED_PARAMETER")
@@ -71,12 +69,8 @@ object SystemUIStatusBarHooks {
     private val DF_1DEC = object : ThreadLocal<DecimalFormat>() {
         override fun initialValue() = DecimalFormat("0.0", DecimalFormatSymbols.getInstance(Locale.getDefault()))
     }
-    private val DF_2DEC = object : ThreadLocal<DecimalFormat>() {
-        override fun initialValue() = DecimalFormat("0.00", DecimalFormatSymbols.getInstance(Locale.getDefault()))
-    }
 
     private fun format1(value: Float): String = DF_1DEC.get()!!.format(value)
-    private fun format2(value: Float): String = DF_2DEC.get()!!.format(value)
 
     private data class TextIcon(val atRight: Boolean, val iconType: Int)
 
@@ -144,139 +138,6 @@ object SystemUIStatusBarHooks {
             91 -> "battery_info"
             92 -> "device_temp"
             else -> ""
-        }
-    }
-
-    /**
-     * Immutable snapshot of all device-info monitor settings that the ticker must read.
-     *
-     * Fixed settings (master toggles, left/right slot, font/size/margins) are captured at
-     * hook installation and require a SystemUI restart to change. This snapshot is rebuilt
-     * once per tick so the whole pass uses a single consistent view of the dynamic settings.
-     */
-    internal data class DeviceMonitorSnapshot(
-        val batteryInCharge: Boolean,
-        val batteryContentOpt: Int,
-        val batteryTempDecimal: Boolean,
-        val batteryFixCurrentRatio: Boolean,
-        val batteryPositive: Boolean,
-        val batterySingleRow: Boolean,
-        val batteryReverseOrder: Boolean,
-        val batteryHideUnit: Int,
-        val deviceTempContentOpt: Int,
-        val deviceTempHideUnit: Boolean,
-        val deviceTempSingleRow: Boolean,
-        val deviceTempReverseOrder: Boolean
-    )
-
-    @JvmStatic
-    internal fun readDeviceMonitorSnapshot(prefs: PrefMap<String, Any>): DeviceMonitorSnapshot {
-        return DeviceMonitorSnapshot(
-            batteryInCharge = prefs.getBoolean("system_statusbar_batterytempandcurrent_incharge"),
-            batteryContentOpt = prefs.getStringAsInt("system_statusbar_batterytempandcurrent_content", 1),
-            batteryTempDecimal = prefs.getBoolean("system_statusbar_batterytempandcurrent_temp_decimal"),
-            batteryFixCurrentRatio = prefs.getBoolean("system_statusbar_batterytempandcurrent_fixcurrentratio"),
-            batteryPositive = prefs.getBoolean("system_statusbar_batterytempandcurrent_positive"),
-            batterySingleRow = prefs.getBoolean("system_statusbar_batterytempandcurrent_singlerow"),
-            batteryReverseOrder = prefs.getBoolean("system_statusbar_batterytempandcurrent_reverseorder"),
-            batteryHideUnit = prefs.getStringAsInt("system_statusbar_batterytempandcurrent_hideunit", 0),
-            deviceTempContentOpt = prefs.getStringAsInt("system_statusbar_showdevicetemperature_content", 1),
-            deviceTempHideUnit = prefs.getBoolean("system_statusbar_showdevicetemperature_hideunit"),
-            deviceTempSingleRow = prefs.getBoolean("system_statusbar_showdevicetemperature_singlerow"),
-            deviceTempReverseOrder = prefs.getBoolean("system_statusbar_showdevicetemperature_reverseorder")
-        )
-    }
-
-    private fun parseSysfsInt(raw: String?, fallback: Int = 0): Int {
-        return raw?.trim()?.toIntOrNull() ?: fallback
-    }
-
-    @JvmStatic
-    internal fun buildBatteryInfo(snap: DeviceMonitorSnapshot, props: Properties): String {
-        val opt = snap.batteryContentOpt
-        var simpleTempVal = ""
-        if (opt == 1 || opt == 4) {
-            val tempVal = parseSysfsInt(props.getProperty("POWER_SUPPLY_TEMP"))
-            simpleTempVal = if (snap.batteryTempDecimal) {
-                (tempVal / 10f).toString()
-            } else {
-                if (tempVal % 10 == 0) (tempVal / 10).toString() else (tempVal / 10f).toString()
-            }
-        }
-
-        var currVal = ""
-        var preferred = "mA"
-        var currentRatio = 1000f
-        if (snap.batteryFixCurrentRatio) currentRatio = 1f
-        var rawCurr = -1 * Math.round(parseSysfsInt(props.getProperty("POWER_SUPPLY_CURRENT_NOW")) / currentRatio)
-
-        if (opt == 1 || opt == 3 || opt == 5) {
-            if (snap.batteryPositive) rawCurr = Math.abs(rawCurr)
-            if (Math.abs(rawCurr) > 999) {
-                currVal = format2(rawCurr / 1000f)
-                preferred = "A"
-            } else {
-                currVal = rawCurr.toString()
-            }
-        }
-
-        val hideUnit = snap.batteryHideUnit
-        val tempUnit = if (hideUnit == 1 || hideUnit == 2) "" else "℃"
-        val powerUnit = if (hideUnit == 1 || hideUnit == 3) "" else "W"
-        val currUnit = if (hideUnit == 1 || hideUnit == 3) "" else preferred
-
-        var simpleWatt = ""
-        if (opt == 2 || opt == 4 || opt == 5) {
-            val voltVal = parseSysfsInt(props.getProperty("POWER_SUPPLY_VOLTAGE_NOW")) / 1000f / 1000f
-            simpleWatt = format2(Math.abs(voltVal * rawCurr) / 1000f)
-        }
-
-        val splitChar = if (snap.batterySingleRow) " " else "\n"
-        return when (opt) {
-            1 -> if (snap.batteryReverseOrder) {
-                "$currVal$currUnit$splitChar$simpleTempVal$tempUnit"
-            } else {
-                "$simpleTempVal$tempUnit$splitChar$currVal$currUnit"
-            }
-            4 -> if (snap.batteryReverseOrder) {
-                "$simpleWatt$powerUnit$splitChar$simpleTempVal$tempUnit"
-            } else {
-                "$simpleTempVal$tempUnit$splitChar$simpleWatt$powerUnit"
-            }
-            2 -> "$simpleWatt$powerUnit"
-            5 -> if (snap.batteryReverseOrder) {
-                "$simpleWatt$powerUnit$splitChar$currVal$currUnit"
-            } else {
-                "$currVal$currUnit$splitChar$simpleWatt$powerUnit"
-            }
-            else -> "$currVal$currUnit"
-        }
-    }
-
-    @JvmStatic
-    internal fun buildDeviceInfo(snap: DeviceMonitorSnapshot, batteryTemp: String?, cpuTemp: String?): String {
-        val opt = if (snap.deviceTempContentOpt in 1..3) snap.deviceTempContentOpt else 1
-        val hideUnit = snap.deviceTempHideUnit
-        val tempUnit = if (hideUnit) "" else "℃"
-        val splitChar = if (snap.deviceTempSingleRow) " " else "\n"
-        return when (opt) {
-            1 -> {
-                val simpleBatteryTemp = format1(parseSysfsInt(batteryTemp) / 10f)
-                val simpleCpuTemp = format1(parseSysfsInt(cpuTemp) / 1000f)
-                if (snap.deviceTempReverseOrder) {
-                    "$simpleCpuTemp$tempUnit$splitChar$simpleBatteryTemp$tempUnit"
-                } else {
-                    "$simpleBatteryTemp$tempUnit$splitChar$simpleCpuTemp$tempUnit"
-                }
-            }
-            2 -> {
-                val simpleBatteryTemp = format1(parseSysfsInt(batteryTemp) / 10f)
-                "$simpleBatteryTemp$tempUnit"
-            }
-            else -> {
-                val simpleCpuTemp = format1(parseSysfsInt(cpuTemp) / 1000f)
-                "$simpleCpuTemp$tempUnit"
-            }
         }
     }
 

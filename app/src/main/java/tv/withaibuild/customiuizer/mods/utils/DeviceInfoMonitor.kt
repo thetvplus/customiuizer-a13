@@ -8,13 +8,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.PowerManager
+import android.os.SystemClock
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.io.FileInputStream
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.SystemUIStatusBarHooks
+import tv.withaibuild.customiuizer.mods.utils.DeviceInfoSysfsParser.MISSING
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.utils.PrefMap
@@ -33,12 +38,13 @@ object DeviceInfoMonitor {
     }
 
     private fun format1(value: Float): String = DF_1DEC.get()!!.format(value)
-    private fun format2(value: Float): String = DF_2DEC.get()!!.format(value)
+    private fun format2(value: Double): String = DF_2DEC.get()!!.format(value)
 
     private const val MONITOR_MESSAGE = 200021
     private const val UPDATE_MESSAGE = 100021
     internal const val BASE_DELAY_MS = 2_000L
     internal const val MAX_DELAY_MS = 60_000L
+    private const val OBSERVER_KEY = "systemui.deviceInfoMonitor"
     private const val SCREEN_RECEIVER_KEY = "systemui.deviceInfoMonitorScreenReceiver"
 
     private const val BATTERY_UEVENT_PATH =
@@ -78,20 +84,16 @@ object DeviceInfoMonitor {
             private set
         var screenOn: Boolean = false
             private set
-        var consecutiveFailures: Int = 0
-            private set
 
         fun start(enabled: Boolean, interactive: Boolean): Boolean {
-            consecutiveFailures = 0
             running = enabled
             screenOn = enabled && interactive
-            return running && screenOn
+            return screenOn
         }
 
         fun stop() {
             running = false
             screenOn = false
-            consecutiveFailures = 0
         }
 
         fun onScreenOff() {
@@ -99,22 +101,37 @@ object DeviceInfoMonitor {
         }
 
         fun onScreenOn(): Boolean {
-            if (!running) return false
+            if (!running || screenOn) return false
             screenOn = true
             return true
         }
 
-        fun recordRead(success: Boolean): Long {
-            if (success) {
-                consecutiveFailures = 0
-                return BASE_DELAY_MS
-            }
-            consecutiveFailures++
-            val multiplier = 1L shl consecutiveFailures.coerceAtMost(5)
-            return (BASE_DELAY_MS * multiplier).coerceAtMost(MAX_DELAY_MS)
+        fun canSchedule(): Boolean = running && screenOn
+    }
+
+    // Keep a missing thermal zone from slowing down valid battery samples, and vice versa.
+    internal class ReadBackoff {
+        private var retryAt = 0L
+        private var delay = BASE_DELAY_MS
+
+        fun reset() {
+            retryAt = 0L
+            delay = BASE_DELAY_MS
         }
 
-        fun canSchedule(): Boolean = running && screenOn
+        fun canRead(now: Long) = now >= retryAt
+
+        fun nextDelay(now: Long, needed: Boolean, success: Boolean): Long {
+            if (!needed || success) {
+                reset()
+                return if (needed) BASE_DELAY_MS else MAX_DELAY_MS
+            }
+            if (canRead(now)) {
+                delay = (delay * 2).coerceAtMost(MAX_DELAY_MS)
+                retryAt = now + delay
+            }
+            return (retryAt - now).coerceAtLeast(BASE_DELAY_MS)
+        }
     }
 
     internal fun isCurrentTick(
@@ -129,26 +146,60 @@ object DeviceInfoMonitor {
             canSchedule
     }
 
-    private data class TextState(
-        var show: Boolean = false,
-        var text: String = ""
-    )
+    private class TextState {
+        var show = false
+        var text = ""
+        var dirty = true
+
+        fun reset() {
+            show = false
+            text = ""
+            dirty = true
+        }
+    }
+
+    private class ChargingStatus(private val status: Field, private val check: Method) {
+        fun isCharging(): Boolean {
+            return try {
+                // The controller populates this field after SystemUI starts.
+                val battery = status.get(null) ?: return false
+                check.invoke(battery) == true
+            } catch (t: Throwable) {
+                RuntimeFatality.throwIfFatal(t)
+                false
+            }
+        }
+
+        companion object {
+            fun resolve(loader: ClassLoader): ChargingStatus? {
+                return try {
+                    val utils = XposedHelpers.findClassIfExists("com.android.keyguard.charge.ChargeUtils", loader)
+                        ?: return null
+                    val status = XposedHelpers.findFieldIfExists(utils, "sBatteryStatus")
+                        ?.takeIf { Modifier.isStatic(it.modifiers) } ?: return null
+                    val check = XposedHelpers.findMethodExactIfExists(status.type, "isCharging")
+                        ?.takeIf { !Modifier.isStatic(it.modifiers) && it.returnType == Boolean::class.javaPrimitiveType }
+                        ?: return null
+                    ChargingStatus(status, check)
+                } catch (t: Throwable) {
+                    RuntimeFatality.throwIfFatal(t)
+                    null
+                }
+            }
+        }
+    }
 
     private val lock = Any()
     private val lifecycle = LifecycleState()
     private val batteryState = TextState()
     private val tempState = TextState()
-
-    @Volatile
-    private var snapshot: Snapshot? = null
-
+    private val batteryRetry = ReadBackoff()
+    private val cpuRetry = ReadBackoff()
     private var generation = 0
     private var mainHandler: Handler? = null
     private var backgroundHandler: Handler? = null
-    private var chargeUtilsClass: Class<*>? = null
-    private var classLoader: ClassLoader? = null
-    private var fixedShowBatteryDetail = false
-    private var fixedShowDeviceTemp = false
+    private var snapshot: Snapshot? = null
+    private var charging: ChargingStatus? = null
 
     @JvmStatic
     fun hook(
@@ -156,56 +207,49 @@ object DeviceInfoMonitor {
         showBatteryDetail: Boolean,
         showDeviceTemp: Boolean
     ) {
-        classLoader = lpparam.classLoader
-        fixedShowBatteryDetail = showBatteryDetail
-        fixedShowDeviceTemp = showDeviceTemp
-        snapshot = readSnapshot(
-            MainModule.mPrefs,
-            fixedShowBatteryDetail,
-            fixedShowDeviceTemp
-        )
-        if (snapshot?.enabled != true) return
-
-        resolveChargeUtilsIfNeeded(snapshot!!)
-        ModuleHelper.observePreferenceChange("systemui.deviceInfoMonitor") { key ->
-            if (key == null ||
-                key.startsWith("system_statusbar_batterytempandcurrent") ||
-                key.startsWith("system_statusbar_showdevicetemperature")
-            ) {
-                refreshConfiguration()
-            }
-        }
-
+        if (!showBatteryDetail && !showDeviceTemp) return
+        val loader = lpparam.classLoader
+        val status = lazy { ChargingStatus.resolve(loader) }
         ModuleHelper.hookAllConstructors(
             "com.android.systemui.statusbar.policy.NetworkSpeedController",
-            lpparam.classLoader,
+            loader,
             object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped || param.getArgsCount() < 2) return
                     val context = param.getArg(0) as? Context ?: return
-                    val looper = param.getArg(1) as? Looper ?: Looper.myLooper() ?: return
-                    start(context, looper)
+                    val looper = param.getArg(1) as? Looper ?: return
+                    if (looper === Looper.getMainLooper() || !looper.thread.isAlive) return
+                    start(context, looper, showBatteryDetail, showDeviceTemp, status)
                 }
             }
         )
     }
 
-    private fun start(context: Context, looper: Looper) {
-        val applicationContext = context.applicationContext ?: context
-        val currentSnapshot = snapshot ?: return
+    private fun start(
+        context: Context, looper: Looper, battery: Boolean, temperature: Boolean,
+        status: Lazy<ChargingStatus?>
+    ) {
+        val application = context.applicationContext ?: context
         synchronized(lock) {
-            stopLocked()
-            generation++
-            val activeGeneration = generation
+            if (backgroundHandler?.looper === looper && lifecycle.running) return
+            val power = application.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val activeGeneration = generation + 1
+            if (!registerScreenReceiverLocked(application, activeGeneration)) return
+            generation = activeGeneration
+            cancelUpdatesLocked()
 
             mainHandler = object : Handler(Looper.getMainLooper()) {
                 override fun handleMessage(msg: Message) {
                     ModuleHelper.guarded("DeviceInfoMonitor.updateHandler") {
-                        if (activeGeneration != generation || msg.what != UPDATE_MESSAGE) {
-                            return@guarded
-                        }
+                        if (msg.what != UPDATE_MESSAGE) return@guarded
                         val text = msg.obj as? String ?: return@guarded
                         val type = msg.arg1
                         val show = msg.arg2 != 0
+                        synchronized(lock) {
+                            val state = if (type == 91) batteryState else tempState
+                            if (activeGeneration != generation || !lifecycle.canSchedule() ||
+                                state.dirty || state.show != show || state.text != text) return@guarded
+                        }
                         SystemUIStatusBarHooks.updateDeviceInfoIcon(type, show, text)
                     }
                 }
@@ -214,26 +258,32 @@ object DeviceInfoMonitor {
             backgroundHandler = object : Handler(looper) {
                 override fun handleMessage(msg: Message) {
                     ModuleHelper.guarded("DeviceInfoMonitor.monitorHandler") {
-                        if (activeGeneration != generation || msg.what != MONITOR_MESSAGE) {
-                            return@guarded
-                        }
-                        runTick(activeGeneration)
+                        if (msg.what == MONITOR_MESSAGE) runTick(activeGeneration)
                     }
                 }
             }
 
-            val powerManager =
-                applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val runImmediately = lifecycle.start(
-                currentSnapshot.enabled,
-                powerManager?.isInteractive ?: true
-            )
-            registerScreenReceiverLocked(applicationContext, activeGeneration)
-            if (runImmediately) backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE)
+            ModuleHelper.observePreferenceChange(OBSERVER_KEY) { key ->
+                if (key == null || (battery && key.startsWith("system_statusbar_batterytempandcurrent")) ||
+                    (temperature && key.startsWith("system_statusbar_showdevicetemperature"))) {
+                    refreshConfiguration(activeGeneration, status)
+                }
+            }
+            // Subscribe before reading either state, so startup cannot miss a screen or preference change.
+            val current = readSnapshot(MainModule.mPrefs, battery, temperature)
+            configureLocked(current, status)
+            val interactive = try {
+                power?.isInteractive == true
+            } catch (t: Throwable) {
+                RuntimeFatality.throwIfFatal(t)
+                false
+            }
+            if (lifecycle.start(current.enabled, interactive) &&
+                backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE) != true) stopLocked()
         }
     }
 
-    private fun registerScreenReceiverLocked(context: Context, activeGeneration: Int) {
+    private fun registerScreenReceiverLocked(context: Context, activeGeneration: Int): Boolean {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 ModuleHelper.guarded("DeviceInfoMonitor.screenReceiver") {
@@ -241,14 +291,23 @@ object DeviceInfoMonitor {
                         if (activeGeneration != generation) return@guarded
                         when (intent.action) {
                             Intent.ACTION_SCREEN_OFF -> {
+                                if (!lifecycle.screenOn) return@guarded
                                 lifecycle.onScreenOff()
+                                // Reject an in-flight read even if the screen wakes before it finishes.
+                                snapshot = snapshot?.copy()
                                 backgroundHandler?.removeMessages(MONITOR_MESSAGE)
-                                mainHandler?.removeMessages(UPDATE_MESSAGE)
+                                if (mainHandler?.hasMessages(UPDATE_MESSAGE) == true) {
+                                    mainHandler?.removeMessages(UPDATE_MESSAGE)
+                                    batteryState.reset()
+                                    tempState.reset()
+                                }
                             }
                             Intent.ACTION_SCREEN_ON -> {
                                 if (lifecycle.onScreenOn()) {
+                                    batteryRetry.reset()
+                                    cpuRetry.reset()
                                     backgroundHandler?.removeMessages(MONITOR_MESSAGE)
-                                    backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE)
+                                    if (backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE) != true) stopLocked()
                                 }
                             }
                         }
@@ -260,151 +319,108 @@ object DeviceInfoMonitor {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }
-        ModuleHelper.registerModuleReceiver(
-            context,
-            SCREEN_RECEIVER_KEY,
-            receiver,
-            filter,
-            Context.RECEIVER_NOT_EXPORTED
+        return ModuleHelper.registerModuleReceiver(
+            context, SCREEN_RECEIVER_KEY, receiver, filter, Context.RECEIVER_NOT_EXPORTED
         )
     }
 
-    private fun refreshConfiguration() {
-        val current = readSnapshot(
-            MainModule.mPrefs,
-            fixedShowBatteryDetail,
-            fixedShowDeviceTemp
-        )
+    private fun configureLocked(current: Snapshot, status: Lazy<ChargingStatus?>) {
         snapshot = current
-        resolveChargeUtilsIfNeeded(current)
-        synchronized(lock) {
-            if (!current.enabled) {
-                stopLocked()
-                return
-            }
-            if (lifecycle.canSchedule()) {
-                backgroundHandler?.removeMessages(MONITOR_MESSAGE)
-                backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE)
-            }
-        }
+        charging = if (current.showBatteryDetail && current.batteryInCharge) status.value else null
+        batteryRetry.reset()
+        cpuRetry.reset()
     }
 
-    private fun resolveChargeUtilsIfNeeded(current: Snapshot) {
-        if (!current.showBatteryDetail || !current.batteryInCharge || chargeUtilsClass != null) {
-            return
+    private fun refreshConfiguration(activeGeneration: Int, status: Lazy<ChargingStatus?>) {
+        synchronized(lock) {
+            if (activeGeneration != generation) return
+            val previous = snapshot ?: return
+            val current = readSnapshot(MainModule.mPrefs, previous.showBatteryDetail, previous.showDeviceTemp)
+            if (current == previous) return
+            cancelUpdatesLocked()
+            configureLocked(current, status)
+            if (lifecycle.canSchedule() && backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE) != true) stopLocked()
         }
-        chargeUtilsClass = XposedHelpers.findClassIfExists(
-            "com.android.keyguard.charge.ChargeUtils",
-            classLoader
-        )
     }
 
     private fun runTick(activeGeneration: Int) {
-        val current = snapshot ?: return
-        if (!current.enabled) {
-            synchronized(lock) { stopLocked() }
-            return
+        val current: Snapshot
+        val status: ChargingStatus?
+        synchronized(lock) {
+            current = snapshot ?: return
+            if (!isCurrentTick(activeGeneration, generation, current, snapshot, lifecycle.canSchedule())) return
+            status = charging
+        }
+
+        val delay = try {
+            sampleAndPublish(activeGeneration, current, status)
+        } catch (t: Throwable) {
+            RuntimeFatality.throwIfFatal(t)
+            MAX_DELAY_MS
         }
 
         synchronized(lock) {
-            if (!isCurrentTick(
-                    activeGeneration,
-                    generation,
-                    current,
-                    snapshot,
-                    lifecycle.canSchedule()
-                )
-            ) {
-                return
-            }
-        }
-
-        val complete = sampleAndPublish(activeGeneration, current)
-
-        synchronized(lock) {
-            if (!isCurrentTick(
-                    activeGeneration,
-                    generation,
-                    current,
-                    snapshot,
-                    lifecycle.canSchedule()
-                )
-            ) {
-                return
-            }
-            val delay = lifecycle.recordRead(complete)
+            if (!isCurrentTick(activeGeneration, generation, current, snapshot, lifecycle.canSchedule())) return
+            // Without the charging API only a settings change can enable the battery-only display.
+            if (current.batteryInCharge && status == null && !current.showDeviceTemp) return
             backgroundHandler?.removeMessages(MONITOR_MESSAGE)
-            backgroundHandler?.sendEmptyMessageDelayed(MONITOR_MESSAGE, delay)
+            if (backgroundHandler?.sendEmptyMessageDelayed(MONITOR_MESSAGE, delay) != true) stopLocked()
         }
     }
 
-    private fun sampleAndPublish(activeGeneration: Int, current: Snapshot): Boolean {
-        val showBattery = current.showBatteryDetail && shouldShowBatteryInfo(current)
-        val tempMode =
-            if (current.deviceTempContentOpt in 1..3) current.deviceTempContentOpt else 1
-        val needBatteryTemp =
-            current.showDeviceTemp && (tempMode == 1 || tempMode == 2)
-        val needCpuTemp =
-            current.showDeviceTemp && (tempMode == 1 || tempMode == 3)
+    private fun sampleAndPublish(activeGeneration: Int, current: Snapshot, status: ChargingStatus?): Long {
+        val checkCharge = current.showBatteryDetail && current.batteryInCharge
+        val showBattery = current.showBatteryDetail && (!checkCharge || status?.isCharging() == true)
+        val tempMode = current.deviceTempContentOpt
+        val needBatteryTemp = current.showDeviceTemp && tempMode != 3
+        val needCpuTemp = current.showDeviceTemp && tempMode != 2
         val needBatteryUevent = showBattery || needBatteryTemp
+        val now = SystemClock.uptimeMillis()
+        val readBattery: Boolean
+        val readCpu: Boolean
+        synchronized(lock) {
+            if (!isCurrentTick(activeGeneration, generation, current, snapshot, lifecycle.canSchedule())) return MAX_DELAY_MS
+            readBattery = needBatteryUevent && batteryRetry.canRead(now)
+            readCpu = needCpuTemp && cpuRetry.canRead(now)
+        }
 
-        var batteryTemperature = 0
-        var batteryCurrentNow = 0
-        var batteryVoltageNow = 0
-        var cpuTemperature = 0
-
-        var batteryRead = !needBatteryUevent
-        var cpuRead = !needCpuTemp
-
+        var batteryTemperature = MISSING
+        var batteryCurrentNow = MISSING
+        var batteryVoltageNow = MISSING
+        var cpuTemperature = MISSING
         synchronized(sysfsReadLock) {
-            if (needBatteryUevent) {
+            if (readBattery) {
                 val length = readSysfsFile(BATTERY_UEVENT_PATH, batteryReadBuffer)
-                if (length >= 0) {
-                    batteryRead = DeviceInfoSysfsParser.parseBatteryUevent(
-                        batteryReadBuffer,
-                        length,
-                        batteryValues
-                    )
-                    if (batteryRead) {
-                        batteryTemperature = batteryValues.temperature
-                        batteryCurrentNow = batteryValues.currentNow
-                        batteryVoltageNow = batteryValues.voltageNow
-                    }
+                if (DeviceInfoSysfsParser.parseBatteryUevent(batteryReadBuffer, length, batteryValues)) {
+                    batteryTemperature = batteryValues.temperature
+                    batteryCurrentNow = batteryValues.currentNow
+                    batteryVoltageNow = batteryValues.voltageNow
                 }
             }
-            if (needCpuTemp) {
+            if (readCpu) {
                 val length = readSysfsFile(CPU_TEMP_PATH, cpuReadBuffer)
-                if (length >= 0) {
-                    cpuTemperature =
-                        DeviceInfoSysfsParser.parseCpuTemperature(cpuReadBuffer, length)
-                    cpuRead = true
-                }
+                cpuTemperature = DeviceInfoSysfsParser.parseCpuTemperature(cpuReadBuffer, length)
             }
         }
 
-        val batteryText = if (showBattery && batteryRead) {
-            buildBatteryInfo(
-                current,
-                batteryTemperature,
-                batteryCurrentNow,
-                batteryVoltageNow
-            )
-        } else {
-            ""
-        }
-
+        val batteryText = if (showBattery) {
+            buildBatteryInfo(current, batteryTemperature, batteryCurrentNow, batteryVoltageNow)
+        } else ""
         val tempText = if (current.showDeviceTemp) {
             buildDeviceInfo(current, batteryTemperature, cpuTemperature)
-        } else {
-            ""
+        } else ""
+
+        if (current.showBatteryDetail) publish(activeGeneration, current, 91, batteryText)
+        if (current.showDeviceTemp) publish(activeGeneration, current, 92, tempText)
+
+        synchronized(lock) {
+            if (!isCurrentTick(activeGeneration, generation, current, snapshot, lifecycle.canSchedule())) return MAX_DELAY_MS
+            val usableBattery = batteryText.isNotEmpty() || (needBatteryTemp && batteryTemperature != MISSING)
+            val batteryDelay = batteryRetry.nextDelay(now, needBatteryUevent, usableBattery)
+            val cpuDelay = cpuRetry.nextDelay(now, needCpuTemp, cpuTemperature != MISSING)
+            // Poll for plug-in while waiting. A missing file still keeps its own retry deadline.
+            return if (checkCharge && status != null && !showBattery) BASE_DELAY_MS else minOf(batteryDelay, cpuDelay)
         }
-
-        publish(activeGeneration, current, 91, showBattery, batteryText)
-        publish(activeGeneration, current, 92, current.showDeviceTemp, tempText)
-
-        val batteryComplete = !needBatteryUevent || batteryRead
-        val cpuComplete = !needCpuTemp || cpuRead
-        return batteryComplete && cpuComplete
     }
 
     // A new view can attach between two identical samples. Copy the values under the
@@ -414,30 +430,14 @@ object DeviceInfoMonitor {
         state.show to state.text
     }
 
-    private fun publish(
-        activeGeneration: Int,
-        current: Snapshot,
-        type: Int,
-        show: Boolean,
-        text: String
-    ) {
+    private fun publish(activeGeneration: Int, current: Snapshot, type: Int, text: String) {
         synchronized(lock) {
-            if (!isCurrentTick(
-                    activeGeneration,
-                    generation,
-                    current,
-                    snapshot,
-                    lifecycle.canSchedule()
-                )
-            ) {
-                return
-            }
+            if (!isCurrentTick(activeGeneration, generation, current, snapshot, lifecycle.canSchedule())) return
             val handler = mainHandler ?: return
             val state = if (type == 91) batteryState else tempState
-            val featureEnabled =
-                if (type == 91) current.showBatteryDetail else current.showDeviceTemp
-            if (!featureEnabled) return
-            if (state.show != show || state.text != text) {
+            val show = text.isNotEmpty()
+            if (state.dirty || state.show != show || state.text != text) {
+                state.dirty = false
                 state.show = show
                 state.text = text
                 handler.obtainMessage(
@@ -470,27 +470,23 @@ object DeviceInfoMonitor {
         }
     }
 
-    private fun shouldShowBatteryInfo(current: Snapshot): Boolean {
-        if (!current.batteryInCharge) return true
-        val chargeUtils = chargeUtilsClass ?: return true
-        val batteryStatus =
-            ModuleHelper.getStaticObjectFieldSilently(chargeUtils, "sBatteryStatus")
-        if (ModuleHelper.NOT_EXIST_SYMBOL == batteryStatus) return false
-        return XposedHelpers.callMethod(batteryStatus, "isCharging") as? Boolean ?: false
+    private fun cancelUpdatesLocked() {
+        backgroundHandler?.removeMessages(MONITOR_MESSAGE)
+        mainHandler?.removeMessages(UPDATE_MESSAGE)
+        batteryState.reset()
+        tempState.reset()
     }
 
     private fun stopLocked() {
         generation++
-        backgroundHandler?.removeMessages(MONITOR_MESSAGE)
-        mainHandler?.removeMessages(UPDATE_MESSAGE)
+        cancelUpdatesLocked()
         ModuleHelper.unregisterModuleReceiver(SCREEN_RECEIVER_KEY)
+        ModuleHelper.removePreferenceObserver(OBSERVER_KEY, null)
         backgroundHandler = null
         mainHandler = null
+        charging = null
+        snapshot = null
         lifecycle.stop()
-        batteryState.show = false
-        batteryState.text = ""
-        tempState.show = false
-        tempState.text = ""
     }
 
     @JvmStatic
@@ -531,94 +527,71 @@ object DeviceInfoMonitor {
         )
     }
 
+    private fun joinReadings(first: String, second: String, reverse: Boolean, singleRow: Boolean): String {
+        if (first.isEmpty()) return second
+        if (second.isEmpty()) return first
+        val separator = if (singleRow) " " else "\n"
+        return if (reverse) "$second$separator$first" else "$first$separator$second"
+    }
+
     @JvmStatic
     internal fun buildBatteryInfo(
         current: Snapshot,
-        batteryTemperature: Int,
-        batteryCurrentNow: Int,
-        batteryVoltageNow: Int
+        batteryTemperature: Long,
+        batteryCurrentNow: Long,
+        batteryVoltageNow: Long
     ): String {
-        val opt = current.batteryContentOpt
-        var simpleTemp = ""
-        if (opt == 1 || opt == 4) {
-            val value = batteryTemperature
-            simpleTemp = if (current.batteryTempDecimal) {
-                (value / 10f).toString()
-            } else if (value % 10 == 0) {
-                (value / 10).toString()
+        val opt = current.batteryContentOpt.takeIf { it in 1..5 } ?: 1
+        val hideTemp = current.batteryHideUnit == 1 || current.batteryHideUnit == 2
+        val hideElectrical = current.batteryHideUnit == 1 || current.batteryHideUnit == 3
+        val temperature = if ((opt == 1 || opt == 4) && batteryTemperature != MISSING) {
+            val value = if (current.batteryTempDecimal || batteryTemperature % 10 != 0L) {
+                (batteryTemperature / 10f).toString()
             } else {
-                (value / 10f).toString()
+                (batteryTemperature / 10).toString()
             }
+            if (hideTemp) value else "$value\u2103"
+        } else ""
+        if (batteryCurrentNow == MISSING) return temperature
+        val milliamps = if (current.batteryFixCurrentRatio) {
+            -batteryCurrentNow
+        } else {
+            -Math.round(batteryCurrentNow / 1_000.0)
         }
-
-        val ratio = if (current.batteryFixCurrentRatio) 1f else 1_000f
-        var rawCurrent = -1 * Math.round(batteryCurrentNow / ratio)
-        var currentText = ""
-        var currentUnit = "mA"
-        if (opt == 1 || opt == 3 || opt == 5) {
-            if (current.batteryPositive) rawCurrent = Math.abs(rawCurrent)
-            if (Math.abs(rawCurrent) > 999) {
-                currentText = format2(rawCurrent / 1_000f)
-                currentUnit = "A"
+        val amperage = if (opt == 1 || opt == 3 || opt == 5) {
+            val value = if (current.batteryPositive) Math.abs(milliamps) else milliamps
+            if (Math.abs(value) >= 1000) {
+                format2(value / 1000.0) + if (hideElectrical) "" else "A"
             } else {
-                currentText = rawCurrent.toString()
+                value.toString() + if (hideElectrical) "" else "mA"
             }
-        }
-
-        val hideUnit = current.batteryHideUnit
-        val tempUnit = if (hideUnit == 1 || hideUnit == 2) "" else "\u2103"
-        val powerUnit = if (hideUnit == 1 || hideUnit == 3) "" else "W"
-        val finalCurrentUnit = if (hideUnit == 1 || hideUnit == 3) "" else currentUnit
-        var watts = ""
-        if (opt == 2 || opt == 4 || opt == 5) {
-            val volts = batteryVoltageNow / 1_000f / 1_000f
-            watts = format2(Math.abs(volts * rawCurrent) / 1_000f)
-        }
-
-        val separator = if (current.batterySingleRow) " " else "\n"
+        } else ""
+        val power = if ((opt == 2 || opt == 4 || opt == 5) && batteryVoltageNow > 0) {
+            val watts = Math.abs(batteryVoltageNow / 1_000_000.0 * milliamps) / 1000.0
+            format2(watts) + if (hideElectrical) "" else "W"
+        } else ""
         return when (opt) {
-            1 -> if (current.batteryReverseOrder) {
-                "$currentText$finalCurrentUnit$separator$simpleTemp$tempUnit"
-            } else {
-                "$simpleTemp$tempUnit$separator$currentText$finalCurrentUnit"
-            }
-            4 -> if (current.batteryReverseOrder) {
-                "$watts$powerUnit$separator$simpleTemp$tempUnit"
-            } else {
-                "$simpleTemp$tempUnit$separator$watts$powerUnit"
-            }
-            2 -> "$watts$powerUnit"
-            5 -> if (current.batteryReverseOrder) {
-                "$watts$powerUnit$separator$currentText$finalCurrentUnit"
-            } else {
-                "$currentText$finalCurrentUnit$separator$watts$powerUnit"
-            }
-            else -> "$currentText$finalCurrentUnit"
+            2 -> power
+            3 -> amperage
+            4 -> joinReadings(temperature, power, current.batteryReverseOrder, current.batterySingleRow)
+            5 -> joinReadings(amperage, power, current.batteryReverseOrder, current.batterySingleRow)
+            else -> joinReadings(temperature, amperage, current.batteryReverseOrder, current.batterySingleRow)
         }
     }
 
     @JvmStatic
     internal fun buildDeviceInfo(
         current: Snapshot,
-        batteryTemperature: Int,
-        cpuTemperature: Int
+        batteryTemperature: Long,
+        cpuTemperature: Long
     ): String {
-        val opt =
-            if (current.deviceTempContentOpt in 1..3) current.deviceTempContentOpt else 1
         val unit = if (current.deviceTempHideUnit) "" else "\u2103"
-        val separator = if (current.deviceTempSingleRow) " " else "\n"
-        return when (opt) {
-            1 -> {
-                val battery = format1(batteryTemperature / 10f)
-                val cpu = format1(cpuTemperature / 1_000f)
-                if (current.deviceTempReverseOrder) {
-                    "$cpu$unit$separator$battery$unit"
-                } else {
-                    "$battery$unit$separator$cpu$unit"
-                }
-            }
-            2 -> format1(batteryTemperature / 10f) + unit
-            else -> format1(cpuTemperature / 1_000f) + unit
-        }
+        val battery = if (current.deviceTempContentOpt != 3 && batteryTemperature != MISSING) {
+            format1(batteryTemperature / 10f) + unit
+        } else ""
+        val cpu = if (current.deviceTempContentOpt != 2 && cpuTemperature != MISSING) {
+            format1(cpuTemperature / 1000f) + unit
+        } else ""
+        return joinReadings(battery, cpu, current.deviceTempReverseOrder, current.deviceTempSingleRow)
     }
 }

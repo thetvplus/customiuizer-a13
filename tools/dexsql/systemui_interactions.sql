@@ -148,3 +148,32 @@ WHERE method_class='Lcom/android/incallui/InCallPresenter;'
   AND method_name IN ('startUi','answerIncomingCall')
   AND callee_name IN ('answerIncomingCall','answer','showInCall')
 ORDER BY method, callee;
+
+-- Device readings run on the worker Looper provided by SystemUI.
+-- Decode the factory and constructor to check the argument passed into WorkHandler.
+SELECT d.entry_name, m.method_descriptor FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/systemui/statusbar/policy/NetworkSpeedController_Factory;'
+       AND m.method_name='newInstance')
+   OR (m.class_descriptor='Lcom/android/keyguard/charge/ChargeUtils;'
+       AND m.method_name IN ('<clinit>','setBatteryStatus'))
+   OR m.method_descriptor='Lcom/android/keyguard/charge/MiuiBatteryStatus;->isCharging()Z'
+ORDER BY m.method_descriptor, d.entry_name;
+
+SELECT DISTINCT method, using_type, field FROM method_field_accesses
+WHERE (method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController_Factory;'
+       AND method_name='get' AND field_name='bgLooperProvider')
+   OR (method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;'
+       AND method_name='<init>' AND field_name IN ('mHandler','mBgHandler'))
+   OR (field='Lcom/android/keyguard/charge/ChargeUtils;->sBatteryStatus:Lcom/android/keyguard/charge/MiuiBatteryStatus;'
+       AND using_type='put')
+ORDER BY method, field, using_type;
+
+-- A write through setBatteryStatus does not imply the field is ready at startup.
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;' AND method_name='<init>'
+       AND (callee_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController$WorkHandler;'
+            OR callee='Landroid/os/Looper;->getMainLooper()Landroid/os/Looper;'))
+   OR callee='Lcom/android/keyguard/charge/ChargeUtils;->setBatteryStatus(Lcom/android/keyguard/charge/MiuiBatteryStatus;)V'
+   OR (method='Lcom/android/keyguard/charge/MiuiBatteryStatus;->isCharging()Z'
+       AND callee_name IN ('isChargingOrFull','isPluggedIn'))
+ORDER BY method, callee;

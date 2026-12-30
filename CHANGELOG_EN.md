@@ -22,6 +22,7 @@
 - You can remove saved trusted Wi-Fi networks and Bluetooth devices without granting location or nearby devices access. Names for the same address share one entry and are removed together. Revoking access clears the list of available devices.
 - Fixed clock styling and spanning both status bar rows on HyperOS 1. First-row margins now scale with screen density. Hiding system icons preserves the clock and notification visibility settings.
 - Fixed duplicate or delayed temperature and battery readings after the status bar is recreated.
+- The status bar now omits unavailable temperature, current and power readings. Fixed stalled updates with “Show when charging only” and missed updates when the screen wakes.
 - Fixed the missing alarm when notifications appear on MIUI 14's vertical and large top-left lock screen clocks. Added support for standard HyperOS 1 lock screen clocks. Dual clocks show the alarm under the local date only.
 - Fixed text colors on collapsed notifications on some HyperOS 1 devices. Custom layouts keep their original styling. Compact notifications avoid redundant button layout updates when rebound.
 

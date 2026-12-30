@@ -330,6 +330,15 @@ MIUI 14 的非开孔布局中，zeus 向 `setBlockList` 传入 `Collections.EMPT
 
 实机待验包括开孔与横屏切换、状态栏重建、双卡变更、飞行模式、热点与副 Wi-Fi、网速位置、闹钟与勿扰，以及 VPN 和以太网图标独立更新。
 
+## 状态栏设备读数
+
+[工作线程和充电状态查询](../../tools/dexsql/systemui_interactions.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux、viva 的 Android 13 SystemUI。每份三个 DEX 均通过校验。
+
+- 六份 `NetworkSpeedController_Factory.get()` 均从 `bgLooperProvider` 获取构造器的第二个参数。`NetworkSpeedController` 将这个 Looper 传给 `WorkHandler`，把工作线程的处理器保存在 `mBgHandler`，另用主线程的 Looper 创建 `mHandler`。MIUI 14 的构造器有六个参数，HyperOS 1 增加了 `MinimalismModeController`。
+- `ChargeUtils` 的类初始化没有写入 `sBatteryStatus`。六份样本里，写入路径均为 `MiuiChargeController.checkBatteryStatus` 调用 `ChargeUtils.setBatteryStatus`。`MiuiBatteryStatus.isCharging()` 同时检查 `isPluggedIn()` 和 `isChargingOrFull()`。首次采样时可能还没有充电状态。
+- 米客 A13 在工作线程读取电池和温度，分别重试暂时不可用的文件。开启「仅在充电时显示」后，无法判断充电状态时隐藏电池详情，独立的温度显示仍可刷新。JVM 与 Robolectric 回归覆盖缺字段、零值、部分恢复、熄屏取消、亮屏补发和控制器替换。
+- DEX 无法确认内核节点的权限、单位和传感器归属。实机待核对 `battery/uevent` 和 `thermal_zone0/temp` 的可用性、首次充电状态、插拔电源及熄屏后唤醒。
+
 ## 双排状态栏
 
 [布局与调用链查询](../../tools/dexsql/alarm_statusbar_contract.sql)覆盖上述六份 SystemUI。DexSQL 0.2.0 解码和同包 AAPT2 布局提供静态证据。
