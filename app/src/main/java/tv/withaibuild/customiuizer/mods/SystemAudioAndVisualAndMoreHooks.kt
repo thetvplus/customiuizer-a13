@@ -48,6 +48,7 @@ import java.lang.ref.WeakReference
 import java.io.File
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.*
 
@@ -495,19 +496,18 @@ object SystemAudioAndVisualAndMoreHooks {
     @JvmStatic
     fun GalleryScreenshotPathHook(lpparam: PackageReadyParam) {
         try {
-            val MIUIStorageConstants = XposedHelpers.findClassIfExists(
-                "com.miui.gallery.storage.constants.MIUIStorageConstants",
-                lpparam.classLoader
+            val directory = when (MainModule.mPrefs.getStringAsInt("system_gallery_screenshots_path", 1)) {
+                2 -> Environment.DIRECTORY_PICTURES
+                3 -> Environment.DIRECTORY_DCIM
+                else -> return
+            }
+            val constants = XposedHelpers.findClassIfExists(
+                "com.miui.gallery.storage.constants.MIUIStorageConstants", lpparam.classLoader
             ) ?: return
-            val folder = MainModule.mPrefs.getStringAsInt("system_gallery_screenshots_path", 1)
-            val ssPath = when (folder) {
-                2 -> Environment.DIRECTORY_PICTURES + File.separator + "Screenshots"
-                3 -> Environment.DIRECTORY_DCIM + File.separator + "Screenshots"
-                else -> ""
-            }
-            if (folder > 1) {
-                XposedHelpers.setStaticObjectField(MIUIStorageConstants, "DIRECTORY_SCREENSHOT_PATH", ssPath)
-            }
+            val path = directory + File.separator + "Screenshots"
+            val field = XposedHelpers.findFieldIfExists(constants, "DIRECTORY_SCREENSHOT_PATH") ?: return
+            if (field.type != String::class.java || !Modifier.isStatic(field.modifiers)) return
+            if (field.get(null) != path) field.set(null, path)
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)

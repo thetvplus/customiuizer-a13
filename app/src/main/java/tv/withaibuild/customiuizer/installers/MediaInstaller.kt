@@ -22,10 +22,7 @@ object MediaInstaller {
                 SystemAudioAndVisualAndMoreHooks.ScreenshotFloatTimeHook(lpparam)
             }
         } else if (pkg == "com.miui.gallery") {
-            val folder = prefs.getStringAsInt("system_gallery_screenshots_path", 1)
-            if (folder > 1) {
-                SystemAudioAndVisualAndMoreHooks.GalleryScreenshotPathHook(lpparam)
-            }
+            SystemAudioAndVisualAndMoreHooks.GalleryScreenshotPathHook(lpparam)
         }
     }
 }

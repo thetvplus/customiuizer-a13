@@ -11,6 +11,8 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.installers.MediaInstaller
+import tv.withaibuild.customiuizer.utils.BackupRestore
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.PrefMap
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
@@ -92,6 +94,26 @@ class MediaHookFailureBoundaryTest {
             listOf("notifyKeyguardState", "setPanelExpanded", "updateMediaMetaData", "makeStatusBarView"),
             FakeXposedInterface.recordedHooks.map { it.executable.name }
         )
+    }
+
+    @Test
+    fun restoredGalleryFolderOnlyResolvesTheHostForPicturesAndDcim() {
+        val resolved = mutableListOf<String>()
+        for (choice in listOf("1", "2", "3", "4", "99")) {
+            val backup = mapOf("pref_key_system_gallery_screenshots_path" to choice)
+            MainModule.mPrefs.replaceSnapshot(BackupRestore.validateAndNormalizeEntries(backup).first)
+            val loader = object : ClassLoader(parentClassLoader) {
+                override fun loadClass(name: String, resolve: Boolean): Class<*> {
+                    if (name == GALLERY_CONSTANTS_CLASS) {
+                        resolved.add(choice)
+                        throw ClassNotFoundException(name)
+                    }
+                    return super.loadClass(name, resolve)
+                }
+            }
+            MediaInstaller.install(lpparam(loader), "com.miui.gallery")
+        }
+        assertEquals(listOf("2", "3"), resolved)
     }
 
     @Test

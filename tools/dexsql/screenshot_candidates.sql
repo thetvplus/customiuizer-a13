@@ -17,3 +17,10 @@ FROM savers s
 JOIN dex_files d ON d.file_id = s.file_id
 LEFT JOIN method_calls c ON c.callee = s.descriptor
 ORDER BY s.descriptor, c.file_id, c.method;
+
+-- Gallery reads the screenshot folder directly and also caches it in its album contract.
+SELECT DISTINCT d.entry_name, a.kind, a.field_descriptor, f.using_type, f.method
+FROM class_fields a JOIN dex_files d USING (file_id)
+LEFT JOIN method_field_accesses f ON f.field = a.field_descriptor
+WHERE a.field_descriptor = 'Lcom/miui/gallery/storage/constants/MIUIStorageConstants;->DIRECTORY_SCREENSHOT_PATH:Ljava/lang/String;'
+ORDER BY f.using_type, f.method;

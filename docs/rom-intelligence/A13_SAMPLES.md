@@ -33,6 +33,8 @@
 
 SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍后仍沿用 12 秒的问题。只有静态时长为 12 秒、用户选择更短时长且确认无障碍已关闭时，才缩短这项延时。实机仍需复查同一进程内切换无障碍、连续截图和拖放后的超时重置。
 
+六套相册共 19 个 DEX 通过校验。[相册目录查询](../../tools/dexsql/screenshot_candidates.sql)均在 `classes2.dex` 定位到静态字符串 `MIUIStorageConstants.DIRECTORY_SCREENSHOT_PATH`。默认值为 `DCIM/Screenshots`，`AlbumDataHelper` 直接读取，`GalleryContract$Album` 在类初始化时保存到数组。相册选项只接受 Pictures 和 DCIM，旧备份中的其他值保留原目录。实际写入时机和相册扫描仍待实机验证。
+
 六套 SystemUI 均命中 `MiuiCollapsedStatusBarFragment.initMiuiViewsOnViewCreated(View)`、`NavigationBar.onInit()`、`NavigationBar.getView()` 和 `PipTaskOrganizer.onTaskAppeared(RunningTaskInfo, SurfaceControl)`。画中画均存在 `mLeash`、`mPipTransitionState` 以及事务工厂。六份 MIUIScreenshot 清单均声明 `READ_FRAME_BUFFER`。运行时仍需验证实际发送权限、连续截图、旋转重建、隐藏状态和画中画任务切换。
 
 以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
