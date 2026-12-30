@@ -10,8 +10,9 @@
 - With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. Manual, always-on and lockdown VPN connections are preserved.
 - With Location off, the trusted Wi-Fi list can show the current access point when the system identifies it. Nearby scans still require Location.
 
-### Sound
+### Calls and sound
 
+- The incoming call screen and heads-up answer options now recognize POCO Launcher. Fixed stale fullscreen state after SystemUI restarts.
 - Separate notification volume now leaves the volume mapping unchanged after a failed system update and preserves errors from Do Not Disturb checks.
 
 ### Status bar, notifications and lock screen

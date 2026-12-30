@@ -51,10 +51,10 @@ import android.widget.Toast
 import androidx.core.content.edit
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
-import miui.process.ForegroundInfo
 import miui.process.ProcessManager
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
+import tv.withaibuild.customiuizer.mods.catalog.ProcessTarget
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
@@ -891,42 +891,43 @@ object Various {
     fun AnswerCallInHeadUpHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.incallui.InCallPresenter", lpparam.classLoader, "answerIncomingCall", Context::class.java, String::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val showUi = param.getArg(3) as? Boolean ?: false
-                if (showUi) {
-                    val foregroundInfo = ProcessManager.getForegroundInfo()
-                    if (foregroundInfo != null) {
-                        val topPackage = foregroundInfo.mForegroundPackageName
-                        if ("com.miui.home" != topPackage) {
-                            param.args[3] = false
-                        }
-                    }
-                }
+                if (param.getArg(3) != true || !MainModule.mPrefs.getBoolean("various_answerinheadup")) return
+                val top = ProcessManager.getForegroundInfo()?.mForegroundPackageName
+                if (!top.isNullOrBlank() && !ProcessTarget.Launcher.matches(top)) param.args[3] = false
             }
         })
     }
 
     @JvmStatic
     fun ShowCallUIHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.incallui.InCallPresenter", lpparam.classLoader, "startUi", object : MethodHook() {
+        val loader = lpparam.classLoader
+        val presenter = XposedHelpers.findClassIfExists("com.android.incallui.InCallPresenter", loader) ?: return
+        val state = XposedHelpers.findClassIfExists("com.android.incallui.InCallPresenter\$InCallState", loader) ?: return
+        val context = XposedHelpers.findFieldIfExists(presenter, "mContext") ?: return
+        val show = XposedHelpers.findMethodExactIfExists(presenter, "showInCall", Boolean::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType) ?: return
+        val notifier = XposedHelpers.findFieldIfExists(presenter, "mStatusBarNotifier")
+        val cancel = notifier?.let { XposedHelpers.findMethodExactIfExists(it.type, "cancelInCall") }
+        ModuleHelper.findAndHookMethod(presenter, "startUi", state, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if ((param.result as? Boolean != true) || param.getArg(0)?.toString() != "INCOMING") return
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) == 3) {
-                    val topPackage = Settings.Global.getString(mContext.contentResolver, HookUtils.modulePkg + ".foreground.package")
-                    if (topPackage != null && topPackage != "com.miui.home") {
-                        return
+                if (param.throwable != null || param.isSkipped || param.result != true) return
+                if ((param.getArg(0) as? Enum<*>)?.name != "INCOMING") return
+                val owner = param.thisObject ?: return
+                when (MainModule.mPrefs.getStringAsInt("various_showcallui", 0)) {
+                    1 -> {
+                        val resolver = (context.get(owner) as? Context)?.contentResolver ?: return
+                        if (Settings.Global.getInt(resolver, HookUtils.modulePkg + ".foreground.fullscreen", -1) != 0) return
                     }
+                    2 -> Unit
+                    3 -> {
+                        val resolver = (context.get(owner) as? Context)?.contentResolver ?: return
+                        val top = Settings.Global.getString(resolver, HookUtils.modulePkg + ".foreground.package") ?: return
+                        if (!ProcessTarget.Launcher.matches(top)) return
+                    }
+                    else -> return
                 }
-
-                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) == 1) {
-                    val fullScreen = Settings.Global.getInt(mContext.contentResolver, HookUtils.modulePkg + ".foreground.fullscreen", 0)
-                    if (fullScreen == 1) return
-                }
-
-                XposedHelpers.callMethod(param.thisObject, "showInCall", false, false)
-                val mStatusBarNotifier = XposedHelpers.getObjectField(param.thisObject, "mStatusBarNotifier")
-                if (mStatusBarNotifier != null) XposedHelpers.callMethod(mStatusBarNotifier, "cancelInCall")
-                param.result = true
+                show.invoke(owner, false, false)
+                if (cancel != null) notifier.get(owner)?.let { cancel.invoke(it) }
             }
         })
     }

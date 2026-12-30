@@ -124,3 +124,27 @@ WHERE (method LIKE 'Lcom/android/systemui/statusbar/notification/row/Notificatio
    OR (method='Lcom/android/systemui/statusbar/notification/row/NotificationBackgroundView;->setTint(I)V'
        AND callee_name='clearColorFilter')
 ORDER BY method, callee;
+
+-- Foreground package and fullscreen are produced in SystemUI, consumed by InCallUI.
+SELECT d.entry_name, m.method_descriptor FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;' AND m.method_name='<init>')
+   OR (m.class_descriptor='Lcom/miui/systemui/util/MiuiActivityUtil;' AND m.method_name='updateTopActivity')
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/StatusBarStateControllerImpl;' AND m.method_name='setSystemBarAttributes')
+   OR (m.class_descriptor='Lcom/android/incallui/InCallPresenter;'
+       AND m.method_name IN ('answerIncomingCall','startUi','showInCall'))
+   OR (m.class_descriptor='Lcom/android/incallui/StatusBarNotifier;' AND m.method_name='cancelInCall')
+ORDER BY m.method_descriptor, d.entry_name;
+
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;' AND field_name='mBgHandler')
+   OR (class_descriptor='Lcom/miui/systemui/util/MiuiActivityUtil;' AND field_name='mTopActivity')
+   OR (class_descriptor='Lcom/android/systemui/statusbar/StatusBarStateControllerImpl;' AND field_name='mIsFullscreen')
+   OR (class_descriptor='Lcom/android/incallui/InCallPresenter;' AND field_name IN ('mContext','mStatusBarNotifier'))
+   OR (class_descriptor='Lcom/android/incallui/InCallPresenter$InCallState;' AND field_name='INCOMING')
+ORDER BY field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class='Lcom/android/incallui/InCallPresenter;'
+  AND method_name IN ('startUi','answerIncomingCall')
+  AND callee_name IN ('answerIncomingCall','answer','showInCall')
+ORDER BY method, callee;

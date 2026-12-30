@@ -57,6 +57,7 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.System.currentTimeMillis
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 
 object GlobalActions {
     internal const val MODULE_PERMISSION = HookUtils.modulePkg + ".permission.MODULE_ACTION"
@@ -737,36 +738,47 @@ object GlobalActions {
     @JvmStatic
     fun setupForegroundMonitor(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, object : MethodHook() {
+            private val installed = AtomicBoolean()
+
             override fun after(param: AfterHookCallback) {
-                val mContext = param.getArg(0) as? Context ?: return
-                val mBgHandler = XposedHelpers.getObjectField(param.thisObject, "mBgHandler") as? Handler ?: return
-                ModuleHelper.hookAllMethods("com.miui.systemui.util.MiuiActivityUtil", lpparam.classLoader, "updateTopActivity", object : MethodHook() {
-                    private var pkgName = ""
-                    override fun after(param: AfterHookCallback) {
-                        val mTopActivity = XposedHelpers.getObjectField(param.thisObject, "mTopActivity") as? ComponentName ?: return
-                        val newPkg = mTopActivity.packageName
-                        if (newPkg != pkgName) {
-                            pkgName = newPkg
-                            Settings.Global.putString(mContext.contentResolver, HookUtils.modulePkg + ".foreground.package", pkgName)
-                        }
-                    }
-                })
-                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) > 0) {
-                    ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarStateControllerImpl", lpparam.classLoader, "setSystemBarAttributes", object : MethodHook() {
-                        private var fullScreen = false
+                if (param.throwable != null || param.isSkipped || installed.get()) return
+                val context = param.getArg(0) as? Context ?: return
+                val handler = XposedHelpers.getObjectField(param.thisObject, "mBgHandler") as? Handler ?: return
+                val resolver = context.contentResolver
+                if (!installed.compareAndSet(false, true)) return
+                val loader = lpparam.classLoader
+                val activity = XposedHelpers.findClassIfExists("com.miui.systemui.util.MiuiActivityUtil", loader)
+                val top = activity?.let { XposedHelpers.findFieldIfExists(it, "mTopActivity") }
+                if (top != null) {
+                    ModuleHelper.hookAllMethods(activity, "updateTopActivity", object : MethodHook() {
+                        private var pkgName = ""
                         override fun after(param: AfterHookCallback) {
-                            val isFullScreen = XposedHelpers.getBooleanField(param.thisObject, "mIsFullscreen")
-                            if (fullScreen != isFullScreen) {
-                                mBgHandler.post {
-                                    ModuleHelper.guarded("GlobalActions.foregroundFullscreenWriter") {
-                                        Settings.Global.putInt(mContext.contentResolver, HookUtils.modulePkg + ".foreground.fullscreen", if (fullScreen) 1 else 0)
-                                    }
-                                }
-                            }
-                            fullScreen = isFullScreen
+                            if (param.throwable != null || param.isSkipped) return
+                            val pkg = (top.get(param.thisObject) as? ComponentName)?.packageName ?: return
+                            if (pkg != pkgName && Settings.Global.putString(resolver, HookUtils.modulePkg + ".foreground.package", pkg))
+                                pkgName = pkg
                         }
                     })
                 }
+                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) <= 0) return
+                val bar = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.StatusBarStateControllerImpl", loader) ?: return
+                val fullscreen = XposedHelpers.findFieldIfExists(bar, "mIsFullscreen") ?: return
+                if (fullscreen.type != Boolean::class.javaPrimitiveType) return
+                ModuleHelper.hookAllMethods(bar, "setSystemBarAttributes", object : MethodHook() {
+                    // A previous SystemUI process can leave the persisted value set to true.
+                    private var lastQueued: Boolean? = null
+                    override fun after(param: AfterHookCallback) {
+                        if (param.throwable != null || param.isSkipped) return
+                        val fullScreen = fullscreen.getBoolean(param.thisObject)
+                        if (lastQueued == fullScreen) return
+                        val posted = handler.post {
+                            ModuleHelper.guarded("GlobalActions.foregroundFullscreenWriter") {
+                                Settings.Global.putInt(resolver, HookUtils.modulePkg + ".foreground.fullscreen", if (fullScreen) 1 else 0)
+                            }
+                        }
+                        if (posted) lastQueued = fullScreen
+                    }
+                })
             }
         })
     }

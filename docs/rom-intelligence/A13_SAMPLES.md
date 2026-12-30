@@ -178,6 +178,12 @@ xaga `MiuiSystemUI.apk!classes2.dex` 的 `HeadsUpManagerPhone$HeadsUpEntryPhone.
 
 A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V`，仅取消已绑定、非 Doze 条目的自动关闭回调。原生显式移除、通知更新和 Doze 计时照常执行。安装前解析所需 Field 和 Method，视图或成员缺失时保持原生行为。核对查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。veux 对应 DEX 校验失败，实际行为待日志或设备验证。
 
+## 前台状态与来电界面
+
+[交互查询](../../tools/dexsql/systemui_interactions.sql)在六套 SystemUI 中均命中 `NetworkSpeedController.mBgHandler`、`MiuiActivityUtil.mTopActivity` 和 `StatusBarStateControllerImpl.mIsFullscreen`。前台包名在 `updateTopActivity` 后更新，全屏状态在 `setSystemBarAttributes` 后写入。首次非全屏状态也要覆盖前一进程留下的值。
+
+除 xaga 印度版外，五套样本有目录工具能定位的 InCallUI。`InCallPresenter.answerIncomingCall(Context, int)` 调用四参数重载，末位布尔值决定是否进入显示分支。`startUi(InCallState)` 返回布尔值。仅在原生返回成功且状态是 `INCOMING` 时按配置补充显示。两处桌面判断沿用小米与 POCO 桌面的包名。不同桌面、横屏游戏和来电浮窗的实际表现仍待验证。
+
 ## 独立通知音量
 
 [音频服务查询](../../tools/dexsql/maintenance_targets.sql)在六套 SDK 33 的 `services.jar` 上均命中 `updateStreamVolumeAlias(boolean, String)` 和 `shouldZenMuteStream(int)`。前者会重新选择静态音量映射表。veux 与 viva 的 `cacheParameters` 在处理独立通知音量时比较当前表和 `STREAM_VOLUME_ALIAS_VOICE` 的对象身份。模块只在更新成功且下标有效时就地调整系统音和通知音。

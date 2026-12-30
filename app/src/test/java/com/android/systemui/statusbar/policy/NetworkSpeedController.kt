@@ -7,4 +7,6 @@ import android.os.Looper
 open class NetworkSpeedController(
     @Suppress("UNUSED_PARAMETER") context: Context,
     @Suppress("UNUSED_PARAMETER") looper: Looper
-)
+) {
+    @JvmField var mBgHandler: android.os.Handler? = null
+}
