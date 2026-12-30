@@ -259,8 +259,9 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 ## 锁屏点击和侧边栏
 
 - xaga 和 fuxi 的 SystemUI 中，`MiuiNotificationPanelViewController$createTouchHandler$1` 通过拦截和触摸两条路径把同一类事件交给 `KeyguardPanelViewInjector`。两者的第一个参数都是 `MotionEvent`。只有同一可见提示区域内的一次完整点击才调用系统的 `showGenericBouncer(boolean)`，系统负责身份验证。
-- xaga 的安全中心中，`j6.g` 是传入 `RegionSamplingHelper` 的侧边栏图像视图。`j6.k` 在构造时设置监听器和背景，采样器监听视图挂载与卸载。`j6.g.c()` 调用唯一的 `j(Rect)` 开始采样。仅在当前侧边栏实例上停止采样，旧实例退出不注销新实例的广播。
-- fuxi 安全中心未通过 DEX 校验。viva 与 veux 安全中心未匹配该采样类，SystemUI 的第二个 DEX 未通过 CRC 校验。以上为静态结论，仍需实机验证锁屏点击、侧边栏重建及保留侧滑。
+- [侧边栏采样查询](../../tools/dexsql/maintenance_targets.sql)在国行 xaga 和 zeus 中定位到 `j6.g` 持有的 `RegionSamplingHelper`。`j6.g.c()` 调用 `j(Rect)` 开始采样。fuxi 安全中心的 DEX 头摘要不一致，仅作线索。
+- 印度版 xaga 的 `v5.f` 持有 `m1.b`，印尼版 veux、viva 的 `x5.f` 持有 `l1.b`。这三套的侧边栏控件都直接继承 `ImageView`，采样器同时监听视图挂载和布局变化。控件构造时将自身传入采样器，随后调用 `j(Rect)`。同名短类在其他构建中可能用于不同功能。
+- 找不到完整类名时，只接受唯一匹配的控件及监听器，核对采样器持有的视图和采样方法。仅暂停当前侧边栏的采样，旧实例退出不注销新实例的广播。实机待核对锁屏点击、侧边栏重建、保留侧滑和手势展开。
 
 ## 闹钟和状态栏图标
 

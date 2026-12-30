@@ -66,6 +66,7 @@ import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.text.SimpleDateFormat
 import java.util.ArrayList
 import java.util.Arrays
@@ -548,10 +549,41 @@ object Various {
         dispatch(MotionEvent.ACTION_UP, 21, 160)
     }
 
+    private class SideBarSampler(
+        val helper: Class<*>,
+        val handle: Class<*>,
+        val view: Field?,
+        val start: Method?
+    )
+
+    private fun findSideBarSampler(loader: ClassLoader): SideBarSampler? {
+        val named = XposedHelpers.findClassIfExists(
+            "com.android.systemui.navigationbar.gestural.RegionSamplingHelper", loader
+        )
+        // Global builds rename the sampler. Resolve it through the handle, never a short helper name alone.
+        val handle = if (named != null) ImageView::class.java else listOf("v5.f", "x5.f")
+            .mapNotNull { XposedHelpers.findClassIfExists(it, loader) }
+            .singleOrNull { it.superclass === ImageView::class.java } ?: return null
+        val helper = named ?: handle.declaredFields.singleOrNull {
+            !Modifier.isStatic(it.modifiers) &&
+                View.OnAttachStateChangeListener::class.java.isAssignableFrom(it.type) &&
+                View.OnLayoutChangeListener::class.java.isAssignableFrom(it.type)
+        }?.type ?: return null
+        val view = helper.declaredFields.singleOrNull {
+            !Modifier.isStatic(it.modifiers) && it.type === View::class.java
+        }?.apply { isAccessible = true }
+        val start = XposedHelpers.findMethodsByExactParameters(helper, Void.TYPE, Rect::class.java)
+            .singleOrNull { !Modifier.isStatic(it.modifiers) }
+        if (named == null && (view == null || start == null)) return null
+        return SideBarSampler(helper, handle, view, start)
+    }
+
     @JvmStatic
     fun AddSideBarExpandReceiverHook(lpparam: PackageReadyParam) {
-        val helper = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.gestural.RegionSamplingHelper",
-            lpparam.classLoader) ?: return
+        val sampler = ModuleHelper.guarded<SideBarSampler?>(null) {
+            findSideBarSampler(lpparam.classLoader)
+        } ?: return
+        val helper = sampler.helper
         val keepSwipe = MainModule.mPrefs.getBoolean("various_swipe_expand_sidebar")
         val receiver = SideBarReceiver(keepSwipe)
         val detach = ModuleHelper.findAndHookMethod(helper, "onViewDetachedFromWindow", View::class.java, object : MethodHook() {
@@ -561,7 +593,11 @@ object Various {
         }) ?: return
         val attach = ModuleHelper.findAndHookMethod(helper, "onViewAttachedToWindow", View::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable == null) receiver.attach(param.getArg(0) as? ImageView ?: return)
+                if (param.throwable != null) return
+                val target = param.getArg(0) as? ImageView ?: return
+                if (!sampler.handle.isInstance(target)) return
+                if (sampler.view != null && sampler.view.get(param.thisObject) !== target) return
+                receiver.attach(target)
             }
         })
         if (attach == null) {
@@ -572,9 +608,8 @@ object Various {
             MainModule.getResHooks().setDensityReplacement("com.miui.securitycenter", "dimen", "sidebar_height_default", 8f)
             MainModule.getResHooks().setDensityReplacement("com.miui.securitycenter", "dimen", "sidebar_height_vertical", 8f)
         }
-        val start = XposedHelpers.findMethodsByExactParameters(helper, Void.TYPE, Rect::class.java).singleOrNull() ?: return
-        val view = helper.declaredFields.singleOrNull { it.type == View::class.java } ?: return
-        view.isAccessible = true
+        val start = sampler.start ?: return
+        val view = sampler.view ?: return
         ModuleHelper.hookMethod(start, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 if (receiver.owns(view.get(param.thisObject))) param.returnAndSkip(null)
@@ -767,7 +802,7 @@ object Various {
                 ?: return@mapNotNull null
             if (method.declaringClass !== type || method.returnType != Void.TYPE) return@mapNotNull null
             val field = type.declaredFields.singleOrNull {
-                !java.lang.reflect.Modifier.isStatic(it.modifiers) && WeakReference::class.java.isAssignableFrom(it.type)
+                !Modifier.isStatic(it.modifiers) && WeakReference::class.java.isAssignableFrom(it.type)
             } ?: return@mapNotNull null
             method to field
         }.singleOrNull() ?: return

@@ -109,6 +109,21 @@ SELECT file_id, descriptor FROM methods WHERE method_kind IS NOT NULL AND (
   (class_descriptor = 'Lcom/miui/home/launcher/Launcher;' AND name = 'getHotSeats')
 ) ORDER BY file_id, descriptor;
 
+-- SecurityCenter: follow the handle to its sampler even when both classes are obfuscated.
+SELECT DISTINCT a.file_id, f.field_descriptor, a.method, a.callee
+FROM method_calls a
+JOIN classes h ON h.file_id = a.file_id AND h.descriptor = a.method_class
+JOIN class_fields f ON f.file_id = h.file_id AND f.class_descriptor = h.descriptor
+WHERE h.superclass_descriptor = 'Landroid/widget/ImageView;'
+  AND f.field_descriptor = h.descriptor || '->' || f.field_name || ':' || a.callee_class
+  AND (a.callee LIKE '%-><init>(Landroid/view/View;L%;)V' OR a.callee LIKE '%(Landroid/graphics/Rect;)V')
+  AND a.callee_class IN (
+      SELECT c.descriptor FROM classes c JOIN class_interfaces i USING (file_id, class_idx)
+      WHERE i.interface_descriptor IN ('Landroid/view/View$OnAttachStateChangeListener;', 'Landroid/view/View$OnLayoutChangeListener;')
+      GROUP BY c.file_id, c.class_idx, c.descriptor HAVING COUNT(DISTINCT i.interface_descriptor) = 2
+  )
+ORDER BY a.file_id, f.field_descriptor, a.method;
+
 -- SecurityCenter: bind the weak field and the handler's own message method in the same DEX.
 SELECT DISTINCT c.file_id, c.descriptor, f.field_descriptor, m.method_descriptor
 FROM classes c
