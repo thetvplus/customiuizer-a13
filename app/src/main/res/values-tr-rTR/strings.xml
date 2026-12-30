@@ -627,7 +627,7 @@ ss - iki basamaklı saniye(09)</string>
     <string name="various_restrictapp_title">Tam kısıtlamalar</string>
     <string name="various_restrictapp_summ">Sistem uygulamaları için pil tasarrufu ve WiFi erişimini yapılandırmaya izin verir</string>
     <string name="various_disableapp_title">Uygulama durumu kontrolü</string>
-    <string name="various_disableapp_summ">Hemen hemen her uygulamayı bilgi sayfasından devre dışı bırakmanıza izin verir</string>
+    <string name="various_disableapp_summ">Uygulama bilgileri ekranında geçerli kullanıcı için uygulamaları etkinleştirin veya devre dışı bırakın. Bazı sistem uygulamaları korumalıdır.</string>
     <string name="various_securitycenter_unlock_title">Güvenlik merkezi özelliklerinin kilidini aç</string>
     <string name="various_apps_title">Ek uygulama ayrıntılarını göster</string>
     <string name="various_apps_summ">Uygulama bilgi sayfasına yeni alanlar ekleyin:
@@ -640,8 +640,7 @@ ss - iki basamaklı saniye(09)</string>
 - bir uygulama başlat</string>
     <string name="various_appsort_title">Yüklü uygulamalar ilk sıralama düzeni</string>
     <string name="disable_app_title">Uygulama devre dışı bırakılsın mı?</string>
-    <string name="disable_app_text">Bu önemli bir sistem uygulamasıysa, devre dışı bırakılması bazı şeyleri bozabilir. Dokunma beybisi :)</string>
-    <string name="disable_app_settings">Bu kötü bir fikir! Aşkım:)</string>
+    <string name="disable_app_text">Bu sistem uygulamasını devre dışı bırakırsanız bazı özellikler çalışmayabilir.</string>
     <string name="disable_app_fail">Uygulama durumu değiştirilemedi</string>
     <string name="appdetails_playstore">Play Store da aç</string>
     <string name="appdetails_launch">Başlatmak</string>
@@ -649,7 +648,7 @@ ss - iki basamaklı saniye(09)</string>
     <string name="appdetails_apk_file">APK dosya adı</string>
     <string name="appdetails_apk_version_code">APK versiyon kodu</string>
     <string name="appdetails_data_path">Veri yolu</string>
-    <string name="appdetails_app_uid">Kullanıcı kimliği</string>
+    <string name="appdetails_app_uid">Uygulama UID’si</string>
     <string name="appdetails_sdk">Hedef SDK Versiyonu</string>
     <string name="appsort_name">Uygulama adı (Varsayılan)</string>
     <string name="appsort_frequency">Kullanım sıklığı</string>

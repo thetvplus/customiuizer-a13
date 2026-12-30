@@ -24,7 +24,6 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
 import android.os.Message
 import android.os.Process
 import android.os.SystemClock
@@ -81,6 +80,8 @@ object Various {
     private val MIUI_CORE_APPS = setOf(
         "com.lbe.security.miui", "com.miui.securitycenter", "com.miui.packageinstaller"
     )
+
+    private fun protectedApp(pkg: String) = pkg in MIUI_CORE_APPS || ProcessTarget.Launcher.matches(pkg)
 
     private const val APP_INFO_ROW = "customiuizer.appInfoRow"
 
@@ -293,22 +294,65 @@ object Various {
         }
     }
 
-    private fun setAppState(act: Activity, pkgName: String, item: MenuItem, enable: Boolean) {
-        try {
-            val pm = act.packageManager
-            pm.setApplicationEnabledSetting(pkgName, if (enable) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0)
-            val state = pm.getApplicationEnabledSetting(pkgName)
-            val isEnabledOrDefault = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            if ((enable && isEnabledOrDefault) || (!enable && !isEnabledOrDefault)) {
-                item.setTitle(act.resources.getIdentifier(if (enable) "app_manager_disable_text" else "app_manager_enable_text", "string", "com.miui.securitycenter"))
-                Toast.makeText(act, act.resources.getIdentifier(if (enable) "app_manager_enabled" else "app_manager_disabled", "string", "com.miui.securitycenter"), Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.disable_app_fail), Toast.LENGTH_LONG).show()
+    private const val APP_STATE_ID = 666
+    private const val APP_STATE_ITEM = "customiuizer.appStateItem"
+
+    private data class AppStateTarget(
+        val pkg: String, val uid: Int, val enabled: Boolean, val system: Boolean
+    )
+
+    private class AppStateAccess(activity: Class<*>) {
+        private val user = XposedHelpers.callStaticMethod(UserHandle::class.java, "myUserId") as Int
+        private val packageField: Field
+        private val appField: Field
+
+        init {
+            val fields = activity.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+            packageField = fields.single { it.type == PackageInfo::class.java }.apply { isAccessible = true }
+            appField = fields.single { it.type == ApplicationInfo::class.java }.apply { isAccessible = true }
+        }
+
+        fun current(activity: Activity): AppStateTarget? {
+            if (activity.isFinishing || activity.isDestroyed) return null
+            val intent = activity.intent ?: return null
+            if (intent.getIntExtra("miui.intent.extra.USER_ID", user) != user) return null
+            val pkg = intent.getStringExtra("package_name") ?: return null
+            if (pkg.isBlank() || protectedApp(pkg)) return null
+            val info = packageField.get(activity) as? PackageInfo ?: return null
+            val app = info.applicationInfo ?: return null
+            val page = appField.get(activity) as? ApplicationInfo ?: return null
+            if (info.packageName != pkg || app.packageName != pkg || page.packageName != pkg ||
+                app.uid < 0 || page.uid != app.uid || UserHandle.getUserHandleForUid(app.uid) != Process.myUserHandle()) return null
+
+            // The page can outlive an uninstall, user switch or an external state change.
+            val live = try {
+                activity.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+            } catch (_: PackageManager.NameNotFoundException) {
+                return null
             }
-            Handler(Looper.getMainLooper()).postDelayed(Runnable { ModuleHelper.guarded { act.invalidateOptionsMenu() } }, 500)
-        } catch (t: Throwable) {
-            RuntimeFatality.throwIfFatal(t)
-            XposedHelpers.log(t)
+            if (live.packageName != pkg || live.uid != app.uid) return null
+            val system = live.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            return AppStateTarget(pkg, live.uid, live.enabled, system)
+        }
+    }
+
+    private fun setAppState(act: Activity, target: AppStateTarget) {
+        val enable = !target.enabled
+        val pm = act.packageManager
+        val changed = ModuleHelper.guarded(false) {
+            val state = if (enable) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            pm.setApplicationEnabledSetting(target.pkg, state, 0)
+            val actual = pm.getApplicationInfo(target.pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+            actual.packageName == target.pkg && actual.uid == target.uid && actual.enabled == enable
+        }
+        if (act.isFinishing || act.isDestroyed) return
+        act.invalidateOptionsMenu()
+        if (changed) {
+            val name = if (enable) "app_manager_enabled" else "app_manager_disabled"
+            val message = act.resources.getIdentifier(name, "string", act.packageName)
+            if (message != 0) Toast.makeText(act, message, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.disable_app_fail), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -320,7 +364,7 @@ object Various {
             if (param.throwable != null) return
             val pkgName = param.getArg(0) as? String ?: return
             val canBeDisabled = param.result as? Boolean ?: return
-            if (!canBeDisabled && !MIUI_CORE_APPS.contains(pkgName)) {
+            if (!canBeDisabled && pkgName.isNotBlank() && !protectedApp(pkgName)) {
                 param.result = true
             }
         }
@@ -334,82 +378,59 @@ object Various {
     @JvmStatic
     fun AppsDisableHook(lpparam: PackageReadyParam) {
         val activityClass = XposedHelpers.findClassIfExists("com.miui.appmanager.ApplicationsDetailsActivity", lpparam.classLoader) ?: return
-        val hostUser = XposedHelpers.callStaticMethod(UserHandle::class.java, "myUserId") as? Int ?: return
-        val packageField = try {
-            XposedHelpers.findFirstFieldByExactType(activityClass, PackageInfo::class.java)
-        } catch (_: NoSuchFieldError) {
-            null
-        }
-
-        fun targetApp(activity: Activity): ApplicationInfo? {
-            val intent = activity.intent
-            // The toggle uses this process's PackageManager.
-            if (intent.getIntExtra("miui.intent.extra.USER_ID", hostUser) != hostUser) return null
-            val packageName = ((packageField?.get(activity) as? PackageInfo)?.packageName
-                ?: intent.getStringExtra("package_name"))?.takeIf { it.isNotEmpty() } ?: return null
-            return try {
-                activity.packageManager.getApplicationInfo(packageName, 0)
-            } catch (_: PackageManager.NameNotFoundException) {
-                return null
-            }
-        }
-
-        if (ModuleHelper.findAndHookMethod(activityClass, "onOptionsItemSelected", MenuItem::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
-                val item = param.getArg(0) as? MenuItem ?: return
-                if (item.itemId != 666) return
-
-                val act = param.thisObject as? Activity ?: return
-                val appInfo = targetApp(act) ?: return
-                val modRes = ModuleHelper.getModuleRes(act)
-                if (MIUI_CORE_APPS.contains(appInfo.packageName)) {
-                    Toast.makeText(act, modRes.getString(R.string.disable_app_settings), Toast.LENGTH_SHORT).show()
-                    return
-                }
-
-                val pm = act.packageManager
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                val state = pm.getApplicationEnabledSetting(appInfo.packageName)
-                val isEnabledOrDefault = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-                if (isEnabledOrDefault) {
-                    if (isSystem) {
-                        val title = modRes.getString(R.string.disable_app_title)
-                        val text = modRes.getString(R.string.disable_app_text)
-                        AlertDialog.Builder(act).setTitle(title).setMessage(text).setPositiveButton(android.R.string.ok) { _, _ ->
-                            setAppState(act, appInfo.packageName, item, false)
-                        }.setNegativeButton(android.R.string.cancel, null).show()
-                    } else {
-                        setAppState(act, appInfo.packageName, item, false)
-                    }
-                } else {
-                    setAppState(act, appInfo.packageName, item, true)
-                }
-                param.result = true
-            }
-        }) == null) return
-
+        val access = ModuleHelper.guarded<AppStateAccess?>(null) { AppStateAccess(activityClass) } ?: return
         ModuleHelper.findAndHookMethod(activityClass, "onCreateOptionsMenu", Menu::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
                 val act = param.thisObject as? Activity ?: return
+                val previous = XposedHelpers.removeAdditionalInstanceField(act, APP_STATE_ITEM) as? WeakReference<*>
+                if (param.throwable != null || param.result != true) return
                 val menu = param.getArg(0) as? Menu ?: return
-                val appInfo = targetApp(act) ?: return
-                val titleRes = act.resources.getIdentifier(
-                    if (appInfo.enabled) "app_manager_disable_text" else "app_manager_enable_text",
-                    "string", act.packageName
+                val existing = menu.findItem(APP_STATE_ID)
+                if (existing != null && existing !== previous?.get()) return
+                val target = access.current(act)
+                val title = if (target == null) 0 else act.resources.getIdentifier(
+                    if (target.enabled) "app_manager_disable_text" else "app_manager_enable_text", "string", act.packageName
                 )
-                if (titleRes == 0) return
-
-                val dis = menu.add(0, 666, 1, titleRes)
-                dis.setIcon(act.resources.getIdentifier("action_button_stop", "drawable", act.packageName))
-                dis.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-                if (!appInfo.enabled || (isSystem && !isUpdatedSystem)) {
-                    val item = menu.findItem(2)
-                    item?.isVisible = false
+                // The host also uses item 2 for uninstall, rollback and clearing app data.
+                val native = menu.findItem(2)
+                if (target == null || title == 0 ||
+                    (native != null && native.isVisible && native.isEnabled && TextUtils.equals(native.title, act.getText(title)))) {
+                    if (existing != null) menu.removeItem(APP_STATE_ID)
+                    return
                 }
+                val item = existing?.setTitle(title) ?: menu.add(0, APP_STATE_ID, 1, title)
+                val icon = act.resources.getIdentifier("action_button_stop", "drawable", act.packageName)
+                if (icon != 0) item.setIcon(icon)
+                item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+
+                // Only this item's listener can request a change. Rebuilding the menu cancels pending confirmations.
+                val owner = WeakReference(item)
+                fun current(): Boolean {
+                    if (XposedHelpers.getAdditionalInstanceField(act, APP_STATE_ITEM) !== owner ||
+                        menu.findItem(APP_STATE_ID) !== item || !item.isEnabled || !item.isVisible) return false
+                    if (access.current(act) == target) return true
+                    if (!act.isFinishing && !act.isDestroyed) act.invalidateOptionsMenu()
+                    return false
+                }
+                item.setOnMenuItemClickListener {
+                    ModuleHelper.guarded {
+                        if (!current()) return@guarded
+                        if (target.system && target.enabled) {
+                            val res = ModuleHelper.getModuleRes(act)
+                            AlertDialog.Builder(act)
+                                .setTitle(res.getString(R.string.disable_app_title))
+                                .setMessage(target.pkg + "\n\n" + res.getString(R.string.disable_app_text))
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    ModuleHelper.guarded { if (current()) setAppState(act, target) }
+                                }
+                                .setNegativeButton(android.R.string.cancel, null).show()
+                        } else {
+                            setAppState(act, target)
+                        }
+                    }
+                    true
+                }
+                XposedHelpers.setAdditionalInstanceField(act, APP_STATE_ITEM, owner)
             }
         })
     }

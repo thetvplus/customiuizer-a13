@@ -215,6 +215,21 @@ class Batch11BehaviorTest {
     }
 
     @Test
+    fun appsDisableService_respectsTheHostsDecisionForBothLaunchersAndCoreApps() {
+        val hook = Various.createAppsDisableServiceHook()
+        for (pkg in listOf("com.miui.home", "com.mi.android.globallauncher", "com.lbe.security.miui",
+            "com.miui.securitycenter", "com.miui.packageinstaller")) {
+            for (allowed in listOf(true, false)) {
+                val chain = fakeChain(
+                    targetMethod("appsDisableService_doesNotOverrideMiuiCoreApp"), null, listOf(pkg, 2), allowed
+                )
+                assertEquals(pkg, allowed, hook.intercept(chain))
+                assertEquals(1, chain.proceedCount)
+            }
+        }
+    }
+
+    @Test
     fun appsDisableService_overridesNonCoreAppWhenDisabled() {
         val hook = Various.createAppsDisableServiceHook()
         val chain = fakeChain(

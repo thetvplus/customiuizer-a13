@@ -81,7 +81,7 @@ class AppInfoNestedHookOwnershipTest {
     @Test fun appInfoRequiresBothCreationAndClickRegistration() {
         for (name in listOf("onCreatePreferences", "onPreferenceTreeClick")) {
             FakeXposedInterface.failHook(name)
-            Various.AppInfoHook(appInfoParam(javaClass.classLoader!!))
+            Various.AppInfoHook(securityCenterParam(javaClass.classLoader!!))
             assertTrue(FakeXposedInterface.recordedHooks.isEmpty())
         }
     }
@@ -172,12 +172,12 @@ private fun page(pkg: String = "pkg.demo", activity: AMAppInfomationActivity = A
     }
 
 private fun appInfoHooks(loader: ClassLoader): Pair<FakeXposedInterface.RecordedHook, FakeXposedInterface.RecordedHook> {
-    Various.AppInfoHook(appInfoParam(loader))
+    Various.AppInfoHook(securityCenterParam(loader))
     fun hook(name: String) = requireNotNull(FakeXposedInterface.findHook(AMAppInformationFragment::class.java.name, name))
     return hook("onCreatePreferences") to hook("onPreferenceTreeClick")
 }
 
-private fun appInfoParam(loader: ClassLoader): PackageReadyParam =
+internal fun securityCenterParam(loader: ClassLoader): PackageReadyParam =
     Proxy.newProxyInstance(loader, arrayOf(PackageReadyParam::class.java)) { _, method, _ ->
         when (method.name) {
             "getPackageName", "getProcessName" -> "com.miui.securitycenter"

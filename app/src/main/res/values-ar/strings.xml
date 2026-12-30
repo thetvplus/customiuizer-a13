@@ -665,8 +665,8 @@
     <string name="various_calluibright_night_end_title">النهاية</string>
     <string name="various_restrictapp_title">القيود الكاملة</string>
     <string name="various_restrictapp_summ">اضبط توفير البطارية والوصول إلى شبكة Wi-Fi لتطبيقات النظام. أعد تشغيل الجهاز بعد تغيير هذا الخيار.</string>
-    <string name="various_disableapp_title">مراقبة الولاية</string>
-    <string name="various_disableapp_summ">يسمح بتعطيل أي تطبيق تقريباً من صفحة معلوماته</string>
+    <string name="various_disableapp_title">التحكم في حالة التطبيق</string>
+    <string name="various_disableapp_summ">فعّل التطبيقات أو عطّلها للمستخدم الحالي من صفحة معلومات التطبيق. بعض تطبيقات النظام محمية.</string>
     <string name="various_securitycenter_unlock_title">تطبيق أمني</string>
     <string name="various_apps_title">أظهر تفاصيل التطبيق الإضافية</string>
     <string name="various_hide_report_ondetails_title">إخفاء تقرير زر يعمل تطبيق تفاصيل</string>
@@ -674,8 +674,7 @@
     <string name="various_appsort_title">ترتيب الصنف الأولي للتطبيقات المثبتة</string>
     <string name="various_privacyapps_column_nums4_title">ضبط عمود nums إلى 4 يعمل تطبيق اعرض</string>
     <string name="disable_app_title">عطّل التطبيق؟</string>
-    <string name="disable_app_text">إذا كان هذا تطبيق أساسي للنظام، يمكن تعطيله لكسر الأشياء:)</string>
-    <string name="disable_app_settings">هذه فكرة سيئة</string>
+    <string name="disable_app_text">قد يؤدي تعطيل تطبيق النظام هذا إلى توقّف بعض الميزات عن العمل.</string>
     <string name="disable_app_fail">فشل في تغيير حالة التطبيق</string>
     <string name="appdetails_playstore">افتح في مخزن اللعب</string>
     <string name="appdetails_launch">الإطلاق</string>
@@ -683,7 +682,7 @@
     <string name="appdetails_apk_file">APK اسم الملف</string>
     <string name="appdetails_apk_version_code">رمز إصدار APK</string>
     <string name="appdetails_data_path">مسار البيانات</string>
-    <string name="appdetails_app_uid">هوية المستخدم</string>
+    <string name="appdetails_app_uid">معرّف التطبيق (UID)</string>
     <string name="appdetails_sdk">الهدف SDK الإصدار</string>
     <string name="appsort_name">اسم التطبيق (الخطأ)</string>
     <string name="appsort_frequency">تردد الاستعمال</string>

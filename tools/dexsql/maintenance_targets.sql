@@ -203,10 +203,53 @@ WHERE (method_class = 'Lcom/miui/appmanager/fragment/ManageFragment;'
        AND callee_name IN ('getArguments','getUserId','getKey','setKey','addPreference'))
 ORDER BY method, callee;
 
+-- SecurityCenter: the host resolves an app for a specific user before creating its menu.
+SELECT DISTINCT method, value FROM method_strings
+WHERE method_class = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;'
+  AND value IN ('package_name', 'miui.intent.extra.USER_ID')
+ORDER BY method, value;
+
+SELECT DISTINCT method, field FROM method_field_accesses
+WHERE method_class = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;' AND using_type = 'put'
+  AND (field LIKE '%:Landroid/content/pm/PackageInfo;' OR field LIKE '%:Landroid/content/pm/ApplicationInfo;')
+ORDER BY method, field;
+
+-- Follow the page's own menu updates. Item 2 can be relabeled before the menu is returned.
+SELECT DISTINCT a.callee AS menu_update, b.callee AS operation
+FROM method_calls a JOIN method_calls b ON b.method = a.callee AND b.file_id = a.file_id
+WHERE a.method_class = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;'
+  AND a.method_name = 'onCreateOptionsMenu' AND a.callee_class = a.method_class
+  AND b.callee_class = 'Landroid/view/MenuItem;' AND b.callee_name IN ('setTitle','setEnabled','setVisible')
+ORDER BY menu_update, operation;
+
+-- Check the listener dispatch before the activity callback, including both performItemAction overloads.
+SELECT DISTINCT method, callee FROM method_calls
+WHERE EXISTS (SELECT 1 FROM classes WHERE descriptor = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;')
+  AND ((method_class = 'Lmiuix/appcompat/internal/view/menu/MenuBuilder;'
+       AND method_name = 'performItemAction' AND callee_name = 'invoke')
+   OR (method_class = 'Lmiuix/appcompat/internal/view/menu/MenuItemImpl;'
+       AND method_name = 'invoke' AND callee_name IN ('onMenuItemClick','dispatchMenuItemSelected')))
+ORDER BY method, callee;
+
+-- services and miui-services: the second argument is the requested enabled state.
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class = 'Lcom/android/server/pm/PackageManagerService;' AND method_name = 'setEnabledSettings'
+  AND callee_name IN ('getEnabledState','canBeDisabled')
+ORDER BY method, callee;
+
+SELECT DISTINCT method, using_type, field FROM method_field_accesses
+WHERE method_class = 'Lcom/android/server/pm/PackageManagerServiceImpl;'
+  AND method_name IN ('<clinit>','canBeDisabled') AND field LIKE '%->MIUI_CORE_APPS:%'
+ORDER BY method, using_type, field;
+
 -- SecurityCenter: app details and battery handler. Compare only validated DEX entries.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
-WHERE (m.class_descriptor = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;' AND m.method_name IN ('initView', 'onClick'))
+WHERE (m.class_descriptor = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;'
+       AND m.method_name IN ('initView', 'onClick', 'onCreateOptionsMenu'))
+   OR (m.class_descriptor = 'Lmiuix/appcompat/internal/view/menu/MenuItemImpl;'
+       AND m.method_name = 'setOnMenuItemClickListener'
+       AND EXISTS (SELECT 1 FROM classes WHERE descriptor = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;'))
    OR (m.class_descriptor = 'Lcom/miui/appmanager/fragment/AMAppInformationFragment;'
        AND (m.method_name IN ('onCreatePreferences','onPreferenceTreeClick')
             OR m.method_descriptor LIKE '%(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V'))

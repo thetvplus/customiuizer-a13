@@ -657,7 +657,7 @@
     <string name="various_restrictapp_title">Plná omezení</string>
     <string name="various_restrictapp_summ">Umožnit nastavit spořič baterie a přístup k Wi-Fi pro systémové aplikace</string>
     <string name="various_disableapp_title">Kontrola stavu aplikace</string>
-    <string name="various_disableapp_summ">Umožnit zakázat téměř jakoukoli aplikaci na její informační stránce</string>
+    <string name="various_disableapp_summ">V informacích o aplikaci ji můžete povolit nebo zakázat pro aktuálního uživatele. Některé systémové aplikace jsou chráněné.</string>
     <string name="various_securitycenter_unlock_title">Odemknout funkce centra zabezpečení</string>
     <string name="various_apps_title">Zobrazit další podrobnosti aplikace</string>
     <string name="various_apps_summ">Přidání nových polí na stránku s informacemi o aplikaci:
@@ -671,8 +671,7 @@
     <string name="various_appsort_title">Počáteční pořadí instalovaných aplikací</string>
     <string name="various_privacyapps_column_nums4_title">Nastavit počet sloupců na 4 v zobrazení aplikace pro soukromí</string>
     <string name="disable_app_title">Zakázat aplikaci\?</string>
-    <string name="disable_app_text">Pokud se jedná o nezbytnou systémovou aplikaci, její zakázání může způsobit problémy :)</string>
-    <string name="disable_app_settings">To je špatný nápad! :)</string>
+    <string name="disable_app_text">Zakázáním této systémové aplikace mohou některé funkce přestat fungovat.</string>
     <string name="disable_app_fail">Nepodařilo se změnit stav aplikace</string>
     <string name="appdetails_playstore">Otevřít v Obchodě Play</string>
     <string name="appdetails_launch">Spustit</string>
@@ -680,7 +679,7 @@
     <string name="appdetails_apk_file">Název souboru APK</string>
     <string name="appdetails_apk_version_code">Kód verze APK</string>
     <string name="appdetails_data_path">Datová cesta</string>
-    <string name="appdetails_app_uid">Uživatelské ID</string>
+    <string name="appdetails_app_uid">UID aplikace</string>
     <string name="appdetails_sdk">Verze cílové sady SDK</string>
     <string name="appsort_name">Název aplikace</string>
     <string name="appsort_frequency">Četnost použití</string>

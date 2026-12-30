@@ -657,15 +657,14 @@
     <string name="various_restrictapp_title">Restrições completas</string>
     <string name="various_restrictapp_summ">Permite configurar a economia de bateria e acesso Wi-Fi para apps do sistema</string>
     <string name="various_disableapp_title">Controle de estado do app</string>
-    <string name="various_disableapp_summ">Permite desativar quase qualquer app a partir de sua página de informações</string>
+    <string name="various_disableapp_summ">Ative ou desative apps para o usuário atual na tela de informações do app. Alguns apps do sistema são protegidos.</string>
     <string name="various_securitycenter_unlock_title">Desbloquear recursos da central de segurança</string>
     <string name="various_apps_title">Exibir detalhes adicionais do app</string>
     <string name="various_apps_summ">Adicione novos campos à página de informações do app:\n- Código da versão do APK\n- Nome do arquivo APK\n- Caminho dos dados\n- ID do usuário\n- Versão do SDK de destino\n- Abrir na Play Store\n- Iniciar</string>
     <string name="various_appsort_title">Ordem de classificação inicial dos apps instalados</string>
     <string name="various_privacyapps_column_nums4_title">Defina os números das colunas como 4 na visualização de apps de privacidade</string>
     <string name="disable_app_title">Desativar app?</string>
-    <string name="disable_app_text">Se este for um app essencial do sistema, desativá-lo pode quebrar as coisas</string>
-    <string name="disable_app_settings">Essa é uma má ideia! :)</string>
+    <string name="disable_app_text">Se você desativar este app do sistema, alguns recursos poderão parar de funcionar.</string>
     <string name="disable_app_fail">Falha ao alterar o estado do app</string>
     <string name="appdetails_playstore">Abrir na Play Store</string>
     <string name="appdetails_launch">Iniciar</string>
@@ -673,7 +672,7 @@
     <string name="appdetails_apk_file">Nome do arquivo APK</string>
     <string name="appdetails_apk_version_code">Código da versão do APK</string>
     <string name="appdetails_data_path">Caminho dos dados</string>
-    <string name="appdetails_app_uid">ID do usuário</string>
+    <string name="appdetails_app_uid">UID do app</string>
     <string name="appdetails_sdk">Versão do SDK de destino</string>
     <string name="appsort_name">Nome do app (Padrão)</string>
     <string name="appsort_frequency">Recentemente usado</string>

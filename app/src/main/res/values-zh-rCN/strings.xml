@@ -660,7 +660,7 @@
     <string name="various_calluibright_night_start_title">开始</string>
     <string name="various_calluibright_night_end_title">结束</string>
     <string name="various_disableapp_title">应用状态控制</string>
-    <string name="various_disableapp_summ">允许从应用信息页面禁用任何应用</string>
+    <string name="various_disableapp_summ">在应用信息页为当前用户启用或禁用应用。部分系统应用受保护。</string>
     <string name="various_securitycenter_unlock_title">手机管家</string>
     <string name="various_apps_title">显示附加应用详情</string>
     <string name="various_hide_report_ondetails_title">隐藏应用信息页面的举报按钮</string>
@@ -668,8 +668,7 @@
     <string name="various_appsort_title">已安装应用的初始排列顺序</string>
     <string name="various_privacyapps_column_nums4_title">隐藏应用视图调整为4列</string>
     <string name="disable_app_title">禁用应用？</string>
-    <string name="disable_app_text">如果这是一个必要的系统应用，将其禁用可能会造成损坏:)</string>
-    <string name="disable_app_settings">这是一个坏主意！:)</string>
+    <string name="disable_app_text">禁用此系统应用可能导致部分功能无法使用。</string>
     <string name="disable_app_fail">更改应用状态失败</string>
     <string name="appdetails_playstore">用Play商店打开</string>
     <string name="appdetails_launch">启动</string>
@@ -677,7 +676,7 @@
     <string name="appdetails_apk_file">APK文件名</string>
     <string name="appdetails_apk_version_code">APK版本代码</string>
     <string name="appdetails_data_path">数据路径</string>
-    <string name="appdetails_app_uid">用户标识符</string>
+    <string name="appdetails_app_uid">应用 UID</string>
     <string name="appdetails_sdk">目标SDK版本</string>
     <string name="appsort_name">应用名称(默认)</string>
     <string name="appsort_frequency">使用频率</string>

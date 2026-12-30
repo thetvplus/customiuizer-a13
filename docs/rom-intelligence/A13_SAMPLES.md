@@ -25,8 +25,11 @@
 
 - `AppManagerMainActivity` 同时持有 `ManageFragment` 和 `AppFragment`。前者在 `onSaveInstanceState` 保存 `current_sory_type`，在 `onActivityCreated(Bundle)` 读取该键。初始排序只应用于尚未保存选择的列表。
 - `AMAppInfomationActivity` 把 `am_app_pkgname` 和 `am_app_uid` 写入片段参数。`AMAppInformationFragment.onCreatePreferences` 从参数取得包名和用户，再查询 `PackageInfo`。添加信息行的方法名称随版本变化，均可定位到唯一的三个字符串参数、无返回值的实例方法。
+- `ApplicationsDetailsActivity` 按 `package_name` 和 `miui.intent.extra.USER_ID` 读取应用，`initView` 填入 `PackageInfo`，`onResume` 更新 `ApplicationInfo`。两者各有一个实例字段。菜单项 2 的初始标题是 `app_manager_unstall_application`。通过 DexSQL 和 AAPT2 核对，宿主可将它改为启用、禁用、恢复出厂版本或清除即时应用数据。已有可用的同名开关时复用原生操作，保留其他菜单项。MIUIX 的 `MenuBuilder.performItemAction` 调用 `MenuItemImpl.invoke()`，先执行该项的点击监听，未消费时才分发至页面。
 
-SDK 33 主机测试覆盖排序恢复、页面替换、同名原生条目和跨用户启动。实机仍需核对应用列表旋转、详情页返回及分身应用启动。
+六套通过 DEX 校验的 services 与 miui-services 中，`PackageManagerService.setEnabledSettings` 把包名和目标启用状态传给 `canBeDisabled(String,int)`。`PackageManagerServiceImpl` 的 `MIUI_CORE_APPS` 包含小米桌面。A13 为小米和 POCO 桌面保留系统判断，应用状态控制只对当前用户、包名和 UID 一致的应用提供菜单项。
+
+SDK 33 主机测试覆盖排序恢复、页面替换、同名原生条目、跨用户启动和禁用确认期间的状态变化。实机仍需核对应用列表旋转、详情页返回、分身应用启动和菜单刷新。
 
 ### 桌面、模糊与截图
 
@@ -198,7 +201,7 @@ A13 在控制器处复制两个状态，使用私有的可变列表。双排等�
 
 **扩展电源菜单（#14）**。r13.14.1 资源表缺少过去存在的 `raw/extended_power_menu`。报告日志出现资源 ID 0 和原生电源菜单。xaga `MiuiSystemUI.apk!classes.dex` 的 `MiuiGlobalActions` 构造函数调用 `Lcom/miui/maml/util/ZipResourceLoader;-><init>(Ljava/lang/String;)V`，后者定义在 `classes2.dex`。`Lcom/android/systemui/plugins/PluginEnablerImpl;->isEnabled(Landroid/content/ComponentName;)Z` 定义在 `classes.dex`。veux 的有效 `classes.dex` 可确认这两个入口声明，调用和 ClassLoader 待验证。`ExtendedPowerMenuHook` 使用直接资源引用和完整文件检查，SystemUI 重建后的原生菜单交接仍待确认。
 
-**安全中心（#14）**。两份样本的 `classes2.dex` 均定义 `Lcom/miui/appmanager/ApplicationsDetailsActivity;->initView()V`、`Lcom/miui/appmanager/ApplicationsDetailsActivity;->onClick(Landroid/view/View;)V`，供默认打开方式 Hook 绑定。应用详情使用 Intent 的 `package_name`，禁用菜单依照 `miui.intent.extra.USER_ID` 保留原生跨用户操作。`Lcom/miui/powercenter/BatteryFragment$d;->handleMessage(Landroid/os/Message;)V` 定义在 xaga `classes2.dex`、veux `classes3.dex`，调用原生 `Landroid/os/Handler;->handleMessage(Landroid/os/Message;)V`，xaga 的处理方法读取同类的 `a:WeakReference`。温度 Hook 只认本类声明的 `handleMessage(Message)` 和唯一弱引用，回调再次核对片段类型，缺少数字控件时保留原位置显示。报告的 11.1.6 的成员、类加载及菜单行为待对应 APK 或日志验证。
+**安全中心（#14）**。两份样本的 `classes2.dex` 均定义 `Lcom/miui/appmanager/ApplicationsDetailsActivity;->initView()V`、`Lcom/miui/appmanager/ApplicationsDetailsActivity;->onClick(Landroid/view/View;)V`，供默认打开方式 Hook 绑定。应用状态控制见[安全中心应用排序与详情](#安全中心应用排序与详情)。`Lcom/miui/powercenter/BatteryFragment$d;->handleMessage(Landroid/os/Message;)V` 定义在 xaga `classes2.dex`、veux `classes3.dex`，调用原生 `Landroid/os/Handler;->handleMessage(Landroid/os/Message;)V`，xaga 的处理方法读取同类的 `a:WeakReference`。温度 Hook 只认本类声明的 `handleMessage(Message)` 和唯一弱引用，回调再次核对片段类型，缺少数字控件时保留原位置显示。报告的 11.1.6 的成员、类加载及菜单行为待对应 APK 或日志验证。
 
 应用信息页在 xaga 8.0.4、veux 8.9.4 的 `classes2.dex` 中都由
 `Lcom/miui/appmanager/fragment/AMAppInformationFragment;->onCreatePreferences(Landroid/os/Bundle;Ljava/lang/String;)V`

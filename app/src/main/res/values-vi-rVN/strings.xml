@@ -657,15 +657,14 @@
     <string name="various_restrictapp_title">Đầy đủ giới hạn</string>
     <string name="various_restrictapp_summ">Cho phép cấu hình các chính sách tiết kiệm năng lượng và truy cập Wi-Fi cho các ứng dụng hệ thống</string>
     <string name="various_disableapp_title">Kiểm soát trạng thái ứng dụng</string>
-    <string name="various_disableapp_summ">Cho phép tắt bất kỳ ứng dụng nào từ trang tin nhắn ứng dụng</string>
+    <string name="various_disableapp_summ">Bật hoặc tắt ứng dụng cho người dùng hiện tại trên trang thông tin ứng dụng. Một số ứng dụng hệ thống được bảo vệ.</string>
     <string name="various_securitycenter_unlock_title">Mở khóa các tính năng của trung tâm bảo mật</string>
     <string name="various_apps_title">Hiển thị chi tiết ứng dụng bổ sung</string>
     <string name="various_apps_summ">Đã thêm thông tin chi tiết vào trang thông tin ứng dụng:\n- mã phiên bản\n- đường dẫn đầy đủ của apk\n- đường dẫn dữ liệu\n- ID người dùng\n- phiên bản SDK mục tiêu\n- mở trang Cửa hàng Play của ứng dụng\n- khởi chạy ứng dụng</string>
     <string name="various_appsort_title">Thứ tự sắp xếp ban đầu của các ứng dụng đã cài đặt</string>
     <string name="various_privacyapps_column_nums4_title">Ẩn chế độ xem ứng dụng đã đổi kích thước thành 4 cột</string>
     <string name="disable_app_title">Tắt ứng dụng?</string>
-    <string name="disable_app_text">Nếu đây là một ứng dụng hệ thống cần thiết, việc tắt nó có thể gây hại :)</string>
-    <string name="disable_app_settings">Đây là một ý tưởng tệ! :)</string>
+    <string name="disable_app_text">Nếu bạn tắt ứng dụng hệ thống này, một số tính năng có thể ngừng hoạt động.</string>
     <string name="disable_app_fail">Không thể thay đổi trạng thái ứng dụng</string>
     <string name="appdetails_playstore">Mở bằng Ch Play</string>
     <string name="appdetails_launch">Khởi chạy</string>
@@ -673,7 +672,7 @@
     <string name="appdetails_apk_file">Tên tệp APK</string>
     <string name="appdetails_apk_version_code">Phiên bản APK</string>
     <string name="appdetails_data_path">Đường dẫn dữ liệu</string>
-    <string name="appdetails_app_uid">Tên người dùng</string>
+    <string name="appdetails_app_uid">UID ứng dụng</string>
     <string name="appdetails_sdk">Phiên bản đích SDK</string>
     <string name="appsort_name">Tên ứng dụng (mặc định)</string>
     <string name="appsort_frequency">Tần suất sử dụng</string>

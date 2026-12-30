@@ -644,14 +644,13 @@
     <string name="various_restrictapp_title">全限制</string>
     <string name="various_restrictapp_summ">允許為系統應用配置省電策略和Wi-Fi接入</string>
     <string name="various_disableapp_title">應用狀態控制</string>
-    <string name="various_disableapp_summ">允許從應用訊息頁面禁用任何應用</string>
+    <string name="various_disableapp_summ">在應用程式資訊頁面為目前使用者啟用或停用應用程式。部分系統應用程式受到保護。</string>
     <string name="various_apps_title">顯示附加應用詳情</string>
     <string name="various_hide_report_ondetails_title">隱藏應用程式詳情中的檢舉按鈕</string>
     <string name="various_apps_summ">新增詳細資訊到應用訊息頁面:\n- 版本代碼\n- apk完整路徑\n- 數據路徑\n- 用戶標識符\n- 目標SDK版本\n- 打開app的Play商店頁面\n- 啟動應用</string>
     <string name="various_appsort_title">已安裝應用的初始排列順序</string>
     <string name="disable_app_title">禁用應用？</string>
-    <string name="disable_app_text">如果這是一個必要的系統應用，將其禁用可能會造成損壞:)</string>
-    <string name="disable_app_settings">這是一個壞主意！:)</string>
+    <string name="disable_app_text">停用此系統應用程式可能導致部分功能無法使用。</string>
     <string name="disable_app_fail">更改應用狀態失敗</string>
     <string name="appdetails_playstore">用Play商店開啟</string>
     <string name="appdetails_launch">啟動</string>
@@ -659,7 +658,7 @@
     <string name="appdetails_apk_file">APK檔案名</string>
     <string name="appdetails_apk_version_code">APK版本代碼</string>
     <string name="appdetails_data_path">數據路徑</string>
-    <string name="appdetails_app_uid">用戶標識符</string>
+    <string name="appdetails_app_uid">應用程式 UID</string>
     <string name="appdetails_sdk">目標SDK版本</string>
     <string name="appsort_name">應用名稱(預設)</string>
     <string name="appsort_frequency">使用頻率</string>

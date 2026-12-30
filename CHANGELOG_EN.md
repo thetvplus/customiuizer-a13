@@ -21,6 +21,11 @@
 - Fixed the missing alarm when notifications appear on MIUI 14's vertical and large top-left lock screen clocks. Added support for standard HyperOS 1 lock screen clocks. Dual clocks show the alarm under the local date only.
 - Fixed text colors on collapsed notifications on some HyperOS 1 devices. Custom layouts keep their original styling. Compact notifications avoid redundant button layout updates when rebound.
 
+### Security
+
+- The installed apps list keeps your sort order when the screen is recreated. App info avoids duplicate entries and checks the package and user before launching an app.
+- App state control keeps native actions such as Uninstall and respects system protections for MIUI and POCO Launcher. Confirming a disable request checks the user, app UID and current state again.
+
 ## r2612 — 2026-12-27
 
 `versionCode 147`. For MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.
