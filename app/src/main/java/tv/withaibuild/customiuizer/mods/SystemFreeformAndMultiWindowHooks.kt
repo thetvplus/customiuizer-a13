@@ -46,15 +46,15 @@ object SystemFreeformAndMultiWindowHooks {
         unserializeFwApps(Settings.Global.getString(context.contentResolver, StickyWindowSettings.KEY))
     }
 
-    private fun getTaskPackageName(thisObject: Any, taskId: Int, options: ActivityOptions?): String? {
-        val mRootWindowContainer = XposedHelpers.getObjectField(thisObject, "mRootWindowContainer") ?: return null
-        val task = if (options != null) {
-            XposedHelpers.callMethod(mRootWindowContainer, "anyTaskForId", taskId, 2, options, true)
-        } else {
-            XposedHelpers.callMethod(mRootWindowContainer, "anyTaskForId", taskId, 0)
-        } ?: return null
-        val intent = XposedHelpers.getObjectField(task, "intent") as? Intent
-        return intent?.component?.packageName
+    private fun recentTaskPackage(supervisor: Any, service: Any, taskId: Int): String? {
+        val root = XposedHelpers.getObjectField(supervisor, "mRootWindowContainer") ?: return null
+        val lock = XposedHelpers.getObjectField(service, "mGlobalLock") ?: return null
+        return synchronized(lock) {
+            // MATCH_ATTACHED_TASK_OR_RECENT_TASKS. Mode 2 can restore or reparent the task.
+            val task = XposedHelpers.callMethod(root, "anyTaskForId", taskId, 1) ?: return null
+            val intent = XposedHelpers.getObjectField(task, "intent") as? Intent
+            intent?.component?.packageName
+        }
     }
 
     private fun patchActivityOptions(mContext: Context, options: ActivityOptions?, pkgName: String): ActivityOptions {
@@ -120,19 +120,18 @@ object SystemFreeformAndMultiWindowHooks {
     private class RecentWindowLaunch(val context: Context, val pkg: String, val restoring: Boolean)
 
     private fun prepareRecentWindow(supervisor: Any, taskId: Int, safeOptions: Any): RecentWindowLaunch? {
-        val options = XposedHelpers.callMethod(safeOptions, "getOptions", supervisor) as? ActivityOptions
-        if (options != null && XposedHelpers.callMethod(options, "getLaunchRootTask") != null) return null
-        val pkg = getTaskPackageName(supervisor, taskId, options) ?: return null
+        // The host validates both callers and assigns the animation adapter in getOptions().
+        if (XposedHelpers.getObjectField(safeOptions, "mCallerOptions") != null) return null
+        val options = XposedHelpers.getObjectField(safeOptions, "mOriginalOptions") as? ActivityOptions ?: return null
+        if (XposedHelpers.callMethod(options, "getLaunchRootTask") != null) return null
+        val service = XposedHelpers.getObjectField(supervisor, "mService") ?: return null
+        val pkg = recentTaskPackage(supervisor, service, taskId) ?: return null
         if (StickyWindowSettings.isBlocked(pkg)) return null
-        val floating = options != null && XposedHelpers.callMethod(options, "getLaunchWindowingMode") == 5
+        val floating = XposedHelpers.callMethod(options, "getLaunchWindowingMode") == 5
         val restoring = fwApps.containsKey(pkg)
         if (floating == restoring) return null
-        val service = XposedHelpers.getObjectField(supervisor, "mService")
         val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return null
-        if (restoring) {
-            val patched = patchActivityOptions(context, options, pkg)
-            XposedHelpers.setObjectField(safeOptions, "mOriginalOptions", patched)
-        }
+        if (restoring) patchActivityOptions(context, options, pkg)
         return RecentWindowLaunch(context, pkg, restoring)
     }
 

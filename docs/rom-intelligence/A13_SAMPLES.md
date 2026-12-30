@@ -45,7 +45,7 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 
 ### 浮动窗口记住状态
 
-- 六套 [services](../../tools/dexsql/maintenance_targets.sql) 都声明了四参数的 `ActivityTaskSupervisor.startActivityFromRecents`，返回整数。启动选项由 `SafeActivityOptions.getOptions(ActivityTaskSupervisor)` 读取。框架包的 DEX 头摘要不符，`ActivityManager.isStartResultSuccessful` 的 0 至 99 范围另用 Robolectric 的 SDK 33 框架字节码核对。此入口仅在系统返回成功时记录新的窗口状态或发送关闭最近任务的广播。
+- 六套 [services](../../tools/dexsql/maintenance_targets.sql) 都声明了四参数的 `ActivityTaskSupervisor.startActivityFromRecents`，返回整数。模块在系统锁内用 `anyTaskForId(taskId, 1)` 查询应用。模式 2 可能提前恢复任务或改变父任务。`SafeActivityOptions.getOptions` 会检查权限并设置远程动画调用方信息，留给系统执行。两方分别提供启动参数时沿用系统合并结果。框架包的 DEX 头摘要不符，`ActivityManager.isStartResultSuccessful` 的 0 至 99 范围另用 Robolectric 的 SDK 33 框架字节码核对。此入口仅在系统返回成功时记录新的窗口状态或发送关闭最近任务的广播。
 - 六套 services 的 `ActivityTaskManagerService.resizeTask` 先检查权限和任务能否调整尺寸，再调用 `Task.resize`。后者可在 `setBounds` 之后因 Activity 需要重建而返回 false。原调用正常返回后，模块核对当前浮窗模式和任务实际收到的边界，尺寸或缩放改变才保存。
 - 六套 miui-services 的自动全屏请求可在启动动画前返回，也可通过 Handler 延后执行。`MiuiFreeFormGesturePointerEventListener` 从普通或迷你小窗进入全屏时，按实际传给 `startGestureAnimation` 或 `startContentAnimation` 的窗口栈保留记录。手动全屏和进入分屏共用完成回调。分屏路径 `resetStateBeforEnterSplit` 传入 true，保留记录。手动全屏经两参重载传入 false，清除对应应用的记录。
 - 「记住状态」只恢复模块自己的记录，不注册额外的全屏广播接收器。六套 miui-framework 的 `getFreeformBlackList` 和云端读取方法都引用 `FREEFORM_BLACK_LIST`，因 DEX 头摘要不符仅作线索。黑名单由「禁用黑名单」单独控制。

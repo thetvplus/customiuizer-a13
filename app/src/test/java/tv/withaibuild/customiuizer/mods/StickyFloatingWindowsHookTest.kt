@@ -75,15 +75,26 @@ class StickyFloatingWindowsHookTest {
         @JvmField val intent = Intent().setComponent(ComponentName(pkg, "Main"))
     }
     private class Root {
-        fun anyTaskForId(id: Int, mode: Int) = Task(if (id == 23) "org.maps" else "org.notes")
-        fun anyTaskForId(id: Int, mode: Int, options: ActivityOptions, restore: Boolean) = Task("org.maps")
+        val modes = mutableListOf<Int>()
+        fun anyTaskForId(id: Int, mode: Int): Task {
+            modes.add(mode)
+            return Task(if (id == 23) "org.maps" else "org.notes")
+        }
+        fun anyTaskForId(id: Int, mode: Int, options: ActivityOptions, restore: Boolean) = anyTaskForId(id, mode)
     }
     private class Supervisor(context: Context) {
         @JvmField val mService = Service(context)
         @JvmField val mRootWindowContainer = Root()
     }
-    private class Options(private val value: ActivityOptions) {
-        fun getOptions(supervisor: Supervisor): ActivityOptions = value
+    private class Options(
+        @JvmField val mOriginalOptions: ActivityOptions,
+        @JvmField val mCallerOptions: ActivityOptions? = null
+    ) {
+        var validations = 0
+        fun getOptions(supervisor: Supervisor): ActivityOptions {
+            validations++
+            return mCallerOptions ?: mOriginalOptions
+        }
     }
 
     private fun install(): Service {
@@ -255,6 +266,40 @@ class StickyFloatingWindowsHookTest {
         invokeRecordedRomHook(motion, "startGestureAnimation", listOf(15, maps))
         service.finish(maps)
         assertTrue(fwApps.isEmpty())
+    }
+
+    @Test fun lookingUpRecentPackagesDoesNotRestoreTasksOrValidateOptionsTwice() {
+        val service = install()
+        val host = Supervisor(service.mContext)
+        val record = FakeXposedInterface.recordedHooks.single {
+            it.executable.name == "startActivityFromRecents" && it.executable.parameterCount == 4
+        }
+        fun basic() = ActivityOptions::class.java.getMethod("makeBasic").invoke(null) as ActivityOptions
+        val floating = basic()
+        XposedHelpers.callMethod(floating, "setLaunchWindowingMode", 5)
+        fun launch(options: Options, result: Int) {
+            val args = listOf(1, 1000, 23, options)
+            val chain = object : FakeChain(record.executable, host, args, null, null) {
+                override fun callHost(receiver: Any?, actual: List<Any?>): Any {
+                    options.getOptions(host)
+                    return result
+                }
+            }
+            assertEquals(result, record.hook.intercept(chain))
+            assertEquals(1, chain.proceedCount)
+        }
+        val options = Options(floating)
+        launch(options, 102)
+        assertTrue(fwApps.isEmpty())
+        assertEquals(listOf(1), host.mRootWindowContainer.modes)
+        assertEquals(1, options.validations)
+
+        // A second caller supplies independent options. Leave the merge and its precedence to the host.
+        val combined = Options(basic(), floating)
+        launch(combined, 0)
+        assertTrue(fwApps.isEmpty())
+        assertEquals(listOf(1), host.mRootWindowContainer.modes)
+        assertEquals(1, combined.validations)
     }
 
     @Test fun cancelledAndFailedRecentLaunchesDoNotMarkAnAppAsFloating() {

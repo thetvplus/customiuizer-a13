@@ -272,8 +272,27 @@ FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE m.method_descriptor IN (
     'Lcom/android/server/wm/ActivityTaskSupervisor;->startActivityFromRecents(IIILcom/android/server/wm/SafeActivityOptions;)I',
     'Lcom/android/server/wm/SafeActivityOptions;->getOptions(Lcom/android/server/wm/ActivityTaskSupervisor;)Landroid/app/ActivityOptions;',
+    'Lcom/android/server/wm/RootWindowContainer;->anyTaskForId(II)Lcom/android/server/wm/Task;',
     'Lcom/android/server/wm/RootWindowContainer;->anyTaskForId(IILandroid/app/ActivityOptions;Z)Lcom/android/server/wm/Task;'
 ) ORDER BY m.method_descriptor;
+
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor = 'Lcom/android/server/wm/SafeActivityOptions;'
+       AND field_name IN ('mOriginalOptions', 'mCallerOptions'))
+   OR (class_descriptor = 'Lcom/android/server/wm/ActivityTaskSupervisor;'
+       AND field_name IN ('mService', 'mRootWindowContainer'))
+   OR (class_descriptor = 'Lcom/android/server/wm/Task;' AND field_name = 'intent')
+ORDER BY field_descriptor;
+
+-- Decode anyTaskForId to distinguish lookup-only mode from restore and reparent.
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class = 'Lcom/android/server/wm/RootWindowContainer;' AND method_name = 'anyTaskForId'
+       AND callee_name IN ('getTask', 'restoreRecentTaskLocked', 'reparent'))
+   OR (method_class = 'Lcom/android/server/wm/SafeActivityOptions;' AND method_name = 'getOptions'
+       AND callee_name IN ('checkPermissions', 'setCallingPidUidForRemoteAnimationAdapter', 'mergeActivityOptions'))
+   OR (method_class = 'Lcom/android/server/wm/ActivityTaskSupervisor;' AND method_name = 'startActivityFromRecents'
+       AND callee_name IN ('getOptions', 'anyTaskForId'))
+ORDER BY method, callee;
 
 -- MIUI gestures: status bar and control center share the display controller, not touch state.
 SELECT d.entry_name, m.method_descriptor
