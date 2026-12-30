@@ -116,3 +116,56 @@ WHERE (method_class IN ('Lcom/android/systemui/statusbar/phone/StatusBarSignalPo
    OR (method_class='Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;'
        AND method_name='updateCutoutLocation' AND callee_name IN ('setIgnoredSlots','setBlocked','setDripEnd'))
 ORDER BY method, callee;
+
+-- The superclass binds clock and cutout on both layouts. Check the tree in
+-- res/layout/status_bar.xml and system_icons.xml from the same APK as well.
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor='Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;'
+       AND field_name IN ('mClock','mBattery','mCutoutSpace'))
+   OR (class_descriptor='Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;'
+       AND field_name IN ('mStatusBarLeftContainer','mSystemIconArea','mMiuiClock','mStatusBarStatusIcons',
+                          'mFullscreenStatusBarNotificationIconArea','mDripStatusBarNotificationIconArea','mStatusBatteryContainer'))
+   OR (class_descriptor='Lcom/android/systemui/statusbar/views/MiuiStatusBatteryContainer;'
+       AND field_name IN ('mStatusIcon','mBattery'))
+   OR (class_descriptor IN ('Lcom/android/systemui/statusbar/phone/fragment/CollapsedStatusBarFragment;',
+                            'Lcom/android/systemui/statusbar/phone/MiuiCollapsedStatusBarFragment;')
+       AND field_name IN ('mClockView','mDripNetworkSpeedSplitter','mSystemIconArea'))
+ORDER BY field_descriptor;
+
+SELECT d.entry_name, m.method_descriptor FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor IN ('Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;',
+                              'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;')
+       AND m.method_name IN ('onFinishInflate','onAttachedToWindow','updateNotificationIconAreaInnnerParent'))
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/phone/MiuiCollapsedStatusBarFragment;'
+       AND m.method_name IN ('showSystemIconArea','hideSystemIconArea'))
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/policy/FakeStatusBarViewControllerImpl;'
+       AND m.method_name IN ('setStatusBarStatusIcons','adjustRealStatusIcons','setRealStatusIcons','updateFakeStatusIconsSize'))
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
+       AND m.method_name IN ('getSlot','setVisibilityByController','setNetworkSpeed'))
+   OR (m.class_descriptor='Lcom/android/systemui/plugins/DarkIconDispatcher;'
+       AND m.method_name IN ('addDarkReceiver','removeDarkReceiver'))
+ORDER BY d.entry_name, m.method_descriptor;
+
+SELECT DISTINCT method, field FROM method_field_accesses
+WHERE (method_class IN ('Lcom/android/systemui/statusbar/phone/PhoneStatusBarView;',
+                         'Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;')
+       AND method_name IN ('onFinishInflate','updateCutoutLocation','onAttachedToWindow','updateNotificationIconAreaInnnerParent')
+       AND field_name IN ('mClock','mStatusBarLeftContainer','mSystemIconArea','mStatusBatteryContainer',
+                          'clock','system_icons','system_icon_area','drip_notification_icon_area','fullscreen_notification_icon_area'))
+   OR (method_class='Lcom/android/systemui/statusbar/phone/fragment/CollapsedStatusBarFragment;'
+       AND method_name='onViewCreated' AND field_name IN ('system_icons','drip_left_statusIcons'))
+   OR (method_class='Lcom/android/systemui/statusbar/views/MiuiStatusBatteryContainer;'
+       AND method_name IN ('onMeasure','onLayout') AND field_name IN ('mStatusIcon','mBattery'))
+ORDER BY method, field;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class='Lcom/android/systemui/statusbar/phone/MiuiPhoneStatusBarView;'
+       AND method_name='onAttachedToWindow' AND callee_name='setStatusBarStatusIcons')
+   OR (method_class='Lcom/android/systemui/statusbar/policy/FakeStatusBarViewControllerImpl;'
+       AND callee_name IN ('setRealStatusIcons','adjustRealStatusIcons','addOnLayoutChangeListener',
+                           'removeOnLayoutChangeListener','getWidth','getHeight'))
+   OR (method_class='Lcom/android/systemui/statusbar/phone/MiuiCollapsedStatusBarFragment;'
+       AND method_name IN ('showSystemIconArea','hideSystemIconArea') AND callee_name IN ('animateShow','animateHide'))
+   OR (method_class='Lcom/android/systemui/statusbar/phone/StatusBarIconController$DarkIconManager;'
+       AND method_name IN ('onIconAdded','onRemoveIcon','destroy') AND callee_name IN ('addDarkReceiver','removeDarkReceiver'))
+ORDER BY method, callee;

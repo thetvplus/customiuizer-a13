@@ -321,6 +321,17 @@ MIUI 14 的非开孔布局中，zeus 向 `setBlockList` 传入 `Collections.EMPT
 
 实机待验包括开孔与横屏切换、状态栏重建、双卡变更、飞行模式、热点与副 Wi-Fi、网速位置、闹钟与勿扰，以及 VPN 和以太网图标独立更新。
 
+## 双排状态栏
+
+[布局与调用链查询](../../tools/dexsql/alarm_statusbar_contract.sql)覆盖上述六份 SystemUI。DexSQL 0.2.0 解码和同包 AAPT2 布局提供静态证据。
+
+- 六份 `PhoneStatusBarView.onFinishInflate` 都用 `id/clock` 初始化 `mClock`。仅四份 MIUI 14 另有 `mMiuiClock`。两份 HyperOS 1 的 `MiuiStatusBarClock` 构造时调用 `MiuiClock` 的构造方法。跨行与样式使用同一个时钟视图。
+- `status_bar.xml` 中，左右容器分列开孔两侧。`updateCutoutLocation` 在 MIUI 14 接收 `Pair`，在 HyperOS 1 无参数。通知内容会在两种布局的通知区之间移动，因此第二行保留两个原生父容器。
+- `CollapsedStatusBarFragment` 通过 `id/system_icons` 控制系统图标动画。双排布局让两行系统图标共用此入口，隐私指示器留在外侧。两份 HyperOS 1 在挂接时还将原容器传给 `FakeStatusBarViewControllerImpl.setStatusBarStatusIcons`。模块在此处传入现有双排容器，由宿主管理尺寸监听。
+- `DarkIconManager` 管理图标组内的深色模式监听。直接添加的电池和温度读数跟随视图挂接与脱离注册和移除监听，重新挂接时读取已有采样。
+
+实机仍需检查横竖屏和开孔切换、通知换行、时钟跨行、隐私指示器、锁屏过渡和明暗主题切换。
+
 ## 闹钟和状态栏图标
 
 [闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)覆盖六套 SDK 33 样本。以下锁屏时钟结论来自 DexSQL 0.2.0 的分卷解码和布局复核。

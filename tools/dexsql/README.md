@@ -78,7 +78,7 @@ done
 | 查询 | 输入与用途 |
 | --- | --- |
 | `vpn_automation_contract.sql` | services 的自动 VPN 入口、设置中的系统配置读写、联网服务的网络回调和 Wi-Fi 服务的当前连接信息。 |
-| `alarm_statusbar_contract.sql` | services 的闹钟查询用户与 SystemUI 的闹钟、蓝牙、Wi-Fi、移动网络和电量控件。按控制器核对信号图标、左右图标组的挂接、隐藏列表和屏幕开孔布局。 |
+| `alarm_statusbar_contract.sql` | services 的闹钟查询用户与 SystemUI 的闹钟、蓝牙、Wi-Fi、移动网络和电量控件。按控制器核对信号图标、左右图标组的挂接、隐藏列表和屏幕开孔布局。双排状态栏另查时钟绑定、通知父容器、系统图标动画、镜像和深色模式监听。 |
 | `systemui_interactions.sql` | SystemUI 的定位控制器、磁贴、锁屏提示区、键盘返回图标、通知取色及前台状态。另查同一 ROM 的来电组件与接听入口。 |
 | `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。 |
 | `ios_volume_style_contract.sql` | SystemUI 加载器、音量窗口显示与模糊、音量百分比与当前音频流、独立通知列、进度图层、临时列、原生拖动和触摸区域。 |

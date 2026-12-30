@@ -407,6 +407,13 @@ object DeviceInfoMonitor {
         return batteryComplete && cpuComplete
     }
 
+    // A new view can attach between two identical samples. Copy the values under the
+    // sampler lock and perform all view/dispatcher work after releasing it.
+    internal fun currentReading(type: Int): Pair<Boolean, String> = synchronized(lock) {
+        val state = if (type == 91) batteryState else tempState
+        state.show to state.text
+    }
+
     private fun publish(
         activeGeneration: Int,
         current: Snapshot,

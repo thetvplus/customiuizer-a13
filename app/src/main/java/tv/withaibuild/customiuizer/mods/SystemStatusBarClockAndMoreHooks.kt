@@ -284,11 +284,13 @@ object SystemStatusBarClockAndMoreHooks {
                 }
             })
         }
-        if (statusbarClockTweak) {
-            ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader, "onAttachedToWindow", object : MethodHook() {
+        if (statusbarClockTweak) ModuleHelper.guarded("Status bar clock style") {
+            val host = XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView", lpparam.classLoader)
+            val clock = XposedHelpers.findField(host, "mClock")
+            ModuleHelper.findAndHookMethod(host, "onAttachedToWindow", object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
-                    val clock = XposedHelpers.getObjectField(param.thisObject, "mMiuiClock") as? TextView ?: return
-                    initClockStyle(clock)
+                    if (param.throwable != null || param.isSkipped) return
+                    initClockStyle(clock.get(param.thisObject) as? TextView ?: return)
                 }
             })
         }
