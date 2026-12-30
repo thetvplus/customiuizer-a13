@@ -346,6 +346,8 @@ MIUI 14 的非开孔布局中，zeus 向 `setBlockList` 传入 `Collections.EMPT
 - 六份 `NetworkSpeedController_Factory.get()` 均从 `bgLooperProvider` 获取构造器的第二个参数。`NetworkSpeedController` 将这个 Looper 传给 `WorkHandler`，把工作线程的处理器保存在 `mBgHandler`，另用主线程的 Looper 创建 `mHandler`。MIUI 14 的构造器有六个参数，HyperOS 1 增加了 `MinimalismModeController`。
 - `ChargeUtils` 的类初始化没有写入 `sBatteryStatus`。六份样本里，写入路径均为 `MiuiChargeController.checkBatteryStatus` 调用 `ChargeUtils.setBatteryStatus`。`MiuiBatteryStatus.isCharging()` 同时检查 `isPluggedIn()` 和 `isChargingOrFull()`。首次采样时可能还没有充电状态。
 - 米客 A13 在工作线程读取电池和温度，分别重试暂时不可用的文件。开启「仅在充电时显示」后，无法判断充电状态时隐藏电池详情，独立的温度显示仍可刷新。JVM 与 Robolectric 回归覆盖缺字段、零值、部分恢复、熄屏取消、亮屏补发和控制器替换。
+- 六份构造器的第三个参数均为 `StatusBarIconController`。右侧控制器的 `setNetworkSpeedIcon` 在空槽位创建类型为 3 的原生图标，保存传入的 `NetworkSpeedState`。左侧控制器同名方法不执行操作。`IconManager.addHolder` 只处理 0 至 3，未知类型返回空值。深色模式监听的注册和移除依赖对应位置的子视图。
+- 六份 `addNetworkSpeedIcon` 先调用 `setBlocked`，按索引添加视图，再调用 `applyNetworkSpeedState`。米客只为单排右侧未占用的槽位创建初始隐藏的状态，按状态对象识别读数。刷新时用 `setVisibilityByController` 保留宿主的屏蔽状态。实机待核对图标组重建、深浅色切换、系统隐藏图标和 HyperOS 1 双行文字的实际高度。
 - DEX 无法确认内核节点的权限、单位和传感器归属。实机待核对 `battery/uevent` 和 `thermal_zone0/temp` 的可用性、首次充电状态、插拔电源及熄屏后唤醒。
 
 ## 双排状态栏

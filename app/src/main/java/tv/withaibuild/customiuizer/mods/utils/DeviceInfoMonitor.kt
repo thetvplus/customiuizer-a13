@@ -205,7 +205,8 @@ object DeviceInfoMonitor {
     fun hook(
         lpparam: PackageReadyParam,
         showBatteryDetail: Boolean,
-        showDeviceTemp: Boolean
+        showDeviceTemp: Boolean,
+        addSlots: ((Any) -> Unit)? = null
     ) {
         if (!showBatteryDetail && !showDeviceTemp) return
         val loader = lpparam.classLoader
@@ -219,7 +220,18 @@ object DeviceInfoMonitor {
                     val context = param.getArg(0) as? Context ?: return
                     val looper = param.getArg(1) as? Looper ?: return
                     if (looper === Looper.getMainLooper() || !looper.thread.isAlive) return
-                    start(context, looper, showBatteryDetail, showDeviceTemp, status)
+                    val ui = start(context, looper, showBatteryDetail, showDeviceTemp, status) ?: return
+                    if (addSlots == null || param.getArgsCount() < 3) return
+                    val controller = param.getArg(2) ?: return
+                    if (Looper.myLooper() === ui.looper) {
+                        addSlots(controller)
+                    } else {
+                        ui.post {
+                            if (synchronized(lock) { mainHandler === ui }) {
+                                ModuleHelper.guarded("Attach status bar slots") { addSlots(controller) }
+                            }
+                        }
+                    }
                 }
             }
         )
@@ -228,15 +240,15 @@ object DeviceInfoMonitor {
     private fun start(
         context: Context, looper: Looper, battery: Boolean, temperature: Boolean,
         status: Lazy<ChargingStatus?>
-    ) {
+    ): Handler? {
         val application = context.applicationContext ?: context
         synchronized(lock) {
-            if (backgroundHandler?.looper === looper && lifecycle.running) return
+            if (backgroundHandler?.looper === looper && lifecycle.running) return mainHandler
             val power = application.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val activeGeneration = generation + 1
-            if (!registerScreenReceiverLocked(application, activeGeneration)) return
+            if (!registerScreenReceiverLocked(application, activeGeneration)) return null
             generation = activeGeneration
-            cancelUpdatesLocked()
+            cancelUpdatesLocked(replacingController = true)
 
             mainHandler = object : Handler(Looper.getMainLooper()) {
                 override fun handleMessage(msg: Message) {
@@ -280,6 +292,7 @@ object DeviceInfoMonitor {
             }
             if (lifecycle.start(current.enabled, interactive) &&
                 backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE) != true) stopLocked()
+            return mainHandler
         }
     }
 
@@ -337,7 +350,7 @@ object DeviceInfoMonitor {
             val previous = snapshot ?: return
             val current = readSnapshot(MainModule.mPrefs, previous.showBatteryDetail, previous.showDeviceTemp)
             if (current == previous) return
-            cancelUpdatesLocked()
+            cancelUpdatesLocked(replacingController = false)
             configureLocked(current, status)
             if (lifecycle.canSchedule() && backgroundHandler?.sendEmptyMessage(MONITOR_MESSAGE) != true) stopLocked()
         }
@@ -470,16 +483,18 @@ object DeviceInfoMonitor {
         }
     }
 
-    private fun cancelUpdatesLocked() {
+    private fun cancelUpdatesLocked(replacingController: Boolean) {
         backgroundHandler?.removeMessages(MONITOR_MESSAGE)
-        mainHandler?.removeMessages(UPDATE_MESSAGE)
+        // A preference refresh invalidates samples, but the pending slot registration is still needed.
+        if (replacingController) mainHandler?.removeCallbacksAndMessages(null)
+        else mainHandler?.removeMessages(UPDATE_MESSAGE)
         batteryState.reset()
         tempState.reset()
     }
 
     private fun stopLocked() {
         generation++
-        cancelUpdatesLocked()
+        cancelUpdatesLocked(replacingController = true)
         ModuleHelper.unregisterModuleReceiver(SCREEN_RECEIVER_KEY)
         ModuleHelper.removePreferenceObserver(OBSERVER_KEY, null)
         backgroundHandler = null

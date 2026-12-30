@@ -1,10 +1,49 @@
 package com.android.systemui.statusbar.phone
 
 import android.view.ViewGroup
+import com.android.systemui.statusbar.policy.NetworkSpeedState
 
-open class StatusBarIconList(val slots: Array<String>)
+class StatusBarIconHolder {
+    @JvmField var mType = 0
+    var state: NetworkSpeedState? = null
+}
+
+open class StatusBarIconList(val slots: Array<String>) {
+    val names = slots.toMutableList()
+    val holders = mutableMapOf<String, StatusBarIconHolder>()
+
+    fun getSlotIndex(slot: String): Int {
+        val index = names.indexOf(slot)
+        if (index >= 0) return index
+        val insert = if (names.isEmpty()) 0 else 1
+        names.add(insert, slot)
+        return insert
+    }
+
+    fun getIcon(index: Int, tag: Int): StatusBarIconHolder? = holders[names[index]]
+}
 
 class StatusBarIconControllerImpl : StatusBarIconList(emptyArray()) {
+    val added = mutableListOf<String>()
+    var onAdd: ((String, NetworkSpeedState) -> Unit)? = null
+
+    fun setIcon(index: Int, holder: StatusBarIconHolder) {
+        val slot = names[index]
+        holders[slot] = holder
+        added.add(slot)
+        if (holder.mType == 3) onAdd?.invoke(slot, requireNotNull(holder.state))
+    }
+
+    fun setNetworkSpeedIcon(slot: String, state: NetworkSpeedState) {
+        val index = getSlotIndex(slot)
+        val existing = getIcon(index, 0)
+        if (existing != null) existing.state = state
+        else setIcon(index, StatusBarIconHolder().also {
+            it.mType = 3
+            it.state = state
+        })
+    }
+
     fun setIcon(slot: String, resource: Int, description: CharSequence?) {}
     fun setIconVisibility(slot: String, visible: Boolean) {}
     fun setMobileIcons(slot: String, items: List<*>) {}

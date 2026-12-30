@@ -21,6 +21,7 @@
 
 ### Status bar, notifications and lock screen
 
+- Fixed battery details and device temperature displacing other icons on the right of a single-row status bar. Refreshing readings now respects the system’s hidden icon settings.
 - Fixed missing units in the two-line speed display and the option to hide B/s on HyperOS 1. Upload and download rates reset when switching networks. The speed display keeps its style after system font size changes.
 - Fixed Wi-Fi 7 appearing as 8 in the status bar when the Wi-Fi standard is shown.
 - Swapping the mobile signal and Wi-Fi icons preserves the system’s icon list. On devices without a left icon area, choosing the left side keeps the original placement and still allows dual-row signals. On MIUI 14, moving the signal icons leaves VPN and Ethernet in place.

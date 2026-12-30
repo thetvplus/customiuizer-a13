@@ -104,14 +104,14 @@ class CallUiInteractionTest {
         GlobalActions.setupForegroundMonitor(param)
         val type = NetworkSpeedController::class.java
         val hook = FakeXposedInterface.recordedHooks.single { it.executable.declaringClass == type }
-        val controller = NetworkSpeedController(app, app.mainLooper).apply { mBgHandler = Handler(app.mainLooper, null) }
+        val controller = NetworkSpeedController(app, app.mainLooper, null).apply { mBgHandler = Handler(app.mainLooper, null) }
         val failure = IllegalStateException("constructor")
         assertSame(failure, assertThrows(IllegalStateException::class.java) {
-            hook.hook.intercept(FakeChain(hook.executable, controller, listOf(app, app.mainLooper), null, failure))
+            hook.hook.intercept(FakeChain(hook.executable, controller, listOf(app, app.mainLooper, null), null, failure))
         })
         assertNull(FakeXposedInterface.findHook(MiuiActivityUtil::class.java.name, "updateTopActivity"))
         repeat(2) {
-            hook.hook.intercept(FakeChain(hook.executable, controller, listOf(app, app.mainLooper), null, null))
+            hook.hook.intercept(FakeChain(hook.executable, controller, listOf(app, app.mainLooper, null), null, null))
         }
         val bar = StatusBarStateControllerImpl()
         val presenter = InCallPresenter(app)

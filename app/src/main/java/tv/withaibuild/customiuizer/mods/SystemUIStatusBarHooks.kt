@@ -120,10 +120,6 @@ object SystemUIStatusBarHooks {
             "com.android.systemui.Dependency",
             lpparam.classLoader
         )
-        val StatusBarIconHolder = XposedHelpers.findClassIfExists(
-            "com.android.systemui.statusbar.phone.StatusBarIconHolder",
-            lpparam.classLoader
-        )
         val batteryAtRight = MainModule.mPrefs.getBoolean("system_statusbar_batterytempandcurrent_atright")
         val tempAtRight = MainModule.mPrefs.getBoolean("system_statusbar_showdevicetemperature_atright")
         val textIcons = ArrayList<TextIcon>()
@@ -132,53 +128,6 @@ object SystemUIStatusBarHooks {
 
         val hasRightIcon = textIcons.any { it.atRight }
         val hasLeftIcon = textIcons.any { !it.atRight }
-
-        if (hasRightIcon && !MainModule.mPrefs.getBoolean("system_statusbar_dualrows")) {
-            val iconHolderClass = StatusBarIconHolder
-            if (iconHolderClass != null) {
-            ModuleHelper.hookAllConstructors(NETWORK_SPEED_CONTROLLER, lpparam.classLoader, object : MethodHook() {
-                override fun after(param: AfterHookCallback) {
-                    val iconController = XposedHelpers.getObjectField(param.thisObject, "mStatusBarIconController")
-                    for (ti in textIcons) {
-                        if (ti.atRight) {
-                            val slotIndex = XposedHelpers.callMethod(iconController, "getSlotIndex", getSlotNameByType(ti.iconType)) as Int
-                            var iconHolder = XposedHelpers.callMethod(iconController, "getIcon", slotIndex, 0)
-                            if (iconHolder == null) {
-                                iconHolder = XposedHelpers.newInstance(iconHolderClass)
-                                XposedHelpers.setObjectField(iconHolder, "mType", ti.iconType)
-                                XposedHelpers.callMethod(iconController, "setIcon", slotIndex, iconHolder)
-                            }
-                        }
-                    }
-                }
-            })
-
-            ModuleHelper.hookAllMethods("com.android.systemui.statusbar.phone.StatusBarIconController\$IconManager", lpparam.classLoader, "addHolder", object : MethodHook() {
-                override fun before(param: BeforeHookCallback) {
-                    if (param.getArgsCount() != 4) return
-                    val iconHolder = param.getArg(3)
-                    val type = XposedHelpers.callMethod(iconHolder, "getType") as Int
-                    if (type == 91 || type == 92) {
-                        val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                        val lp = XposedHelpers.callMethod(param.thisObject, "onCreateLayoutParams") as? LinearLayout.LayoutParams ?: return
-                        var createIcon: TextIcon? = null
-                        for (ti in textIcons) {
-                            if (ti.iconType == type) {
-                                createIcon = ti
-                                break
-                            }
-                        }
-                        val iconView = createStatusbarTextIcon(mContext, lp, createIcon ?: return)
-                        val i = param.getArg(0) as Int
-                        val mGroup = XposedHelpers.getObjectField(param.thisObject, "mGroup") as? ViewGroup ?: return
-                        bindStatusbarTextIcon(iconView)
-                        mGroup.addView(iconView, i.coerceIn(0, mGroup.childCount))
-                        param.returnAndSkip(iconView)
-                    }
-                }
-            })
-            }
-        }
 
         if (hasLeftIcon && dark != null && dependency != null) ModuleHelper.guarded("Left status bar readings") {
             val fragment = XposedHelpers.findClass("com.android.systemui.statusbar.phone.MiuiCollapsedStatusBarFragment", lpparam.classLoader)
@@ -193,7 +142,7 @@ object SystemUIStatusBarHooks {
                     val parent = (anchor.get(param.thisObject) as? View)?.parent as? ViewGroup ?: return
                     for (index in 0 until parent.childCount) {
                         val view = parent.getChildAt(index)
-                        val icon = view.getTag(textIconTagId) as? TextIcon ?: continue
+                        val icon = view.readingBinding?.icon ?: continue
                         if (!icon.atRight) XposedHelpers.callMethod(view, "setVisibilityByController", visible)
                     }
                 }
@@ -210,12 +159,11 @@ object SystemUIStatusBarHooks {
                     for (ti in textIcons) {
                         if (ti.atRight) continue
                         val present = (0 until leftIconsContainer.childCount).any {
-                            leftIconsContainer.getChildAt(it).getTag(textIconTagId) == ti
+                            leftIconsContainer.getChildAt(it).readingBinding?.icon == ti
                         }
                         if (present) continue
-                        val iconView = createStatusbarTextIcon(baseAnchor.context, LinearLayout.LayoutParams(lp), ti)
+                        val iconView = createStatusbarTextIcon(baseAnchor.context, LinearLayout.LayoutParams(lp), ti, dispatcher)
                         val insertIdx = (bvIndex + 1).coerceIn(0, leftIconsContainer.childCount)
-                        bindStatusbarTextIcon(iconView, dispatcher)
                         leftIconsContainer.addView(iconView, insertIdx)
                     }
                 }
@@ -223,84 +171,100 @@ object SystemUIStatusBarHooks {
             installHookGroup(listOf(show to visibility(true), hide to visibility(false), init to add))
         }
 
-        val NetworkSpeedViewClass = XposedHelpers.findClassIfExists(
-            "com.android.systemui.statusbar.views.NetworkSpeedView",
-            lpparam.classLoader
+        val networkSpeedView = XposedHelpers.findClassIfExists(
+            "com.android.systemui.statusbar.views.NetworkSpeedView", lpparam.classLoader
         )
-        if (NetworkSpeedViewClass != null) {
-            ModuleHelper.findAndHookMethod(NetworkSpeedViewClass, "getSlot", object : MethodHook() {
+        var addSlots: ((Any) -> Unit)? = null
+        if (networkSpeedView != null) {
+            val slot = ModuleHelper.findAndHookMethod(networkSpeedView, "getSlot", object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    val nsView = param.thisObject as? View ?: return
-                    val tagData = nsView.getTag(textIconTagId)
-                    if (tagData != null) {
-                        val ti = tagData as? TextIcon
-                        param.returnAndSkip(getSlotNameByType(ti?.iconType ?: 0))
-                    }
+                    val binding = (param.thisObject as? View)?.readingBinding ?: return
+                    param.returnAndSkip(getSlotNameByType(binding.icon.iconType))
+                }
+            })
+            if (slot != null && hasRightIcon && !MainModule.mPrefs.getBoolean("system_statusbar_dualrows")) {
+                addSlots = ModuleHelper.guarded<((Any) -> Unit)?>("Right status bar readings", null) {
+                    installRightReadings(lpparam.classLoader, networkSpeedView, textIcons.filter { it.atRight })
+                }
+            }
+            ModuleHelper.findAndHookMethodSilently(networkSpeedView, "onDensityOrFontScaleChanged", object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped) return
+                    val view = param.thisObject as? View ?: return
+                    val binding = view.readingBinding ?: return
+                    binding.reading.style()
                 }
             })
         }
-
-        DeviceInfoMonitor.hook(lpparam, showBatteryDetail, showDeviceTemp)
+        DeviceInfoMonitor.hook(lpparam, showBatteryDetail, showDeviceTemp, addSlots)
     }
 
-    private fun getIconTextView(iconView: View): TextView {
-        return if (newStyle) {
-            XposedHelpers.getObjectField(iconView, "mNetworkSpeedNumberText") as TextView
-        } else {
-            iconView as TextView
+    private const val READING_STATE = "customiuizer.statusBarReading"
+
+    // SystemUI associates exactly one child and one dark receiver with each holder. Let it
+    // create a native, initially hidden speed view even when our own styling cannot run.
+    private fun installRightReadings(
+        loader: ClassLoader, viewClass: Class<*>, icons: List<TextIcon>
+    ): ((Any) -> Unit)? {
+        val phone = "com.android.systemui.statusbar.phone."
+        val controller = XposedHelpers.findClassIfExists(phone + "StatusBarIconControllerImpl", loader) ?: return null
+        val slots = XposedHelpers.findClassIfExists(phone + "StatusBarIconList", loader) ?: return null
+        val state = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.policy.NetworkSpeedState", loader)
+            ?: return null
+        val newState = state.getDeclaredConstructor()
+        val indexOf = slots.getDeclaredMethod("getSlotIndex", String::class.java)
+        val getIcon = slots.getDeclaredMethod("getIcon", Integer.TYPE, Integer.TYPE)
+        val setIcon = controller.getDeclaredMethod("setNetworkSpeedIcon", String::class.java, state)
+        val apply = viewClass.getDeclaredMethod("applyNetworkSpeedState", state)
+        if (!slots.isAssignableFrom(controller) || indexOf.returnType != Integer.TYPE ||
+            getIcon.returnType.name != phone + "StatusBarIconHolder" ||
+            setIcon.returnType != Void.TYPE || apply.returnType != Void.TYPE) return null
+
+        ModuleHelper.hookMethod(apply, object : MethodHook() {
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
+                val view = param.thisObject as? View ?: return
+                val value = param.getArg(0) ?: return
+                val icon = XposedHelpers.getAdditionalInstanceField(value, READING_STATE) as? TextIcon
+                val binding = view.readingBinding
+                if (binding != null) {
+                    if (!binding.reading.managed) return
+                    if (binding.icon == icon) {
+                        if (view.isAttachedToWindow) binding.restore()
+                        return
+                    }
+                    // A different producer took over this view. Stop delivering sensor readings.
+                    view.removeOnAttachStateChangeListener(binding)
+                    binding.onViewDetachedFromWindow(view)
+                    view.setTag(textIconTagId, null)
+                    binding.reading.release()
+                }
+                if (icon == null || view.layoutParams !is LinearLayout.LayoutParams) return
+                bindStatusbarTextIcon(view, icon, null)
+            }
+        }) ?: return null
+
+        return { owner ->
+            if (controller.isInstance(owner)) for (icon in icons) {
+                ModuleHelper.guarded("Add status bar reading") {
+                    val name = getSlotNameByType(icon.iconType)
+                    // getSlotIndex inserts missing slots and can move an earlier slot.
+                    val index = indexOf.invoke(owner, name) as Int
+                    if (index < 0 || getIcon.invoke(owner, index, 0) != null) return@guarded
+                    val value = newState.newInstance()
+                    XposedHelpers.setAdditionalInstanceField(value, READING_STATE, icon)
+                    setIcon.invoke(owner, name, value)
+                }
+            }
         }
     }
 
-    /**
-     * Style and layout settings are applied once when the icon view is created.
-     * Runtime changes to font size, margins, alignment, or fixed width require
-     * a SystemUI restart.
-     */
-    private fun initStatusbarTextIcon(mContext: Context, lp: LinearLayout.LayoutParams, ti: TextIcon, iconView: View) {
+    private fun createStatusbarTextIcon(
+        mContext: Context, lp: LinearLayout.LayoutParams, ti: TextIcon, dispatcher: Any
+    ): View {
+        val iconView = LayoutInflater.from(mContext).inflate(statusbarTextIconLayoutResId, null)
         XposedHelpers.setObjectField(iconView, "mVisibleByController", true)
         XposedHelpers.setObjectField(iconView, "mShown", true)
-        val iconTextView = getIconTextView(iconView)
-        val res = mContext.resources
-        val styleId = res.getIdentifier("TextAppearance.StatusBar.Clock", "style", "com.android.systemui")
-        if (styleId != 0) iconTextView.setTextAppearance(styleId)
-        val subKey = if (ti.iconType == 91) "batterytempandcurrent" else "showdevicetemperature"
-        val fontSize = MainModule.mPrefs.getInt("system_statusbar_${subKey}_fontsize", 16) * 0.5f
-        val opt = MainModule.mPrefs.getStringAsInt("system_statusbar_${subKey}_content", 1)
-        if ((opt == 1 || opt == 4 || opt == 5) && !MainModule.mPrefs.getBoolean("system_statusbar_${subKey}_singlerow")) {
-            iconTextView.maxLines = 2
-            iconTextView.setLineSpacing(0f, if (fontSize > 8.5f) 0.85f else 0.9f)
-        }
-        iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fontSize)
-        if (MainModule.mPrefs.getBoolean("system_statusbar_${subKey}_bold")) {
-            iconTextView.typeface = Typeface.DEFAULT_BOLD
-        }
-        var leftMargin = MainModule.mPrefs.getInt("system_statusbar_${subKey}_leftmargin", 8)
-        leftMargin = HookUtils.dp2px(leftMargin * 0.5f).toInt()
-        var rightMargin = MainModule.mPrefs.getInt("system_statusbar_${subKey}_rightmargin", 8)
-        rightMargin = HookUtils.dp2px(rightMargin * 0.5f).toInt()
-        var topMargin = 0
-        val verticalOffset = MainModule.mPrefs.getInt("system_statusbar_${subKey}_verticaloffset", 8)
-        if (verticalOffset != 8) {
-            topMargin = HookUtils.dp2px((verticalOffset - 8) * 0.5f).toInt()
-        }
-        iconTextView.setPaddingRelative(leftMargin, topMargin, rightMargin, 0)
-        val fixedWidth = MainModule.mPrefs.getInt("system_statusbar_${subKey}_fixedcontent_width", 10)
-        if (fixedWidth > 10) {
-            lp.width = HookUtils.dp2px(fixedWidth.toFloat()).toInt()
-        }
-        iconView.layoutParams = lp
-
-        val align = MainModule.mPrefs.getStringAsInt("system_statusbar_${subKey}_align", 1)
-        when (align) {
-            2 -> iconTextView.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
-            3 -> iconTextView.textAlignment = View.TEXT_ALIGNMENT_CENTER
-            4 -> iconTextView.textAlignment = View.TEXT_ALIGNMENT_TEXT_END
-        }
-    }
-
-    private fun createStatusbarTextIcon(mContext: Context, lp: LinearLayout.LayoutParams, ti: TextIcon): View {
-        val iconView = LayoutInflater.from(mContext).inflate(statusbarTextIconLayoutResId, null)
-        iconView.setTag(textIconTagId, ti)
         if (!newStyle) {
             XposedHelpers.setObjectField(iconView, "mVisibilityByDisableInfo", 0)
         } else {
@@ -309,57 +273,74 @@ object SystemUIStatusBarHooks {
             val mUnit = iconView.findViewWithTag<View>("network_speed_unit")
             XposedHelpers.setObjectField(iconView, "mNetworkSpeedUnitText", mUnit)
         }
-        initStatusbarTextIcon(mContext, lp, ti, iconView)
+        iconView.layoutParams = lp
+        bindStatusbarTextIcon(iconView, ti, dispatcher)
         return iconView
     }
 
-    // Views inserted directly have no DarkIconManager. A manager-owned holder already has
-    // its own add/remove path and only needs to subscribe to the current readings.
-    private fun bindStatusbarTextIcon(view: View, dispatcher: Any? = null) {
-        val listener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) {
-                val icon = view.getTag(textIconTagId) as? TextIcon ?: return
-                mStatusbarTextIcons.add(WeakReference(view))
-                if (dispatcher != null) ModuleHelper.guarded("Attach status bar reading") {
-                    XposedHelpers.callMethod(dispatcher, "addDarkReceiver", view)
-                }
-                ModuleHelper.guarded("Restore status bar reading") {
-                    val (show, text) = DeviceInfoMonitor.currentReading(icon.iconType)
-                    displayReading(view, show, text)
-                }
-            }
+    private val View.readingBinding: ReadingBinding?
+        get() = getTag(textIconTagId) as? ReadingBinding
 
-            override fun onViewDetachedFromWindow(view: View) {
-                mStatusbarTextIcons.removeAll { it.get() == null || it.get() === view }
-                if (dispatcher != null) ModuleHelper.guarded("Detach status bar reading") {
-                    XposedHelpers.callMethod(dispatcher, "removeDarkReceiver", view)
-                }
+    internal fun isReadingView(view: View): Boolean = view.readingBinding != null
+
+    // The icon manager owns blocking and dark-mode registration for its children. Directly
+    // inserted views track their own dispatcher and reserve controller visibility for the host.
+    private class ReadingBinding(view: View, val icon: TextIcon, private val dispatcher: Any?) :
+        View.OnAttachStateChangeListener {
+        private val key = if (icon.iconType == 91) "system_statusbar_batterytempandcurrent" else "system_statusbar_showdevicetemperature"
+        val reading = StatusBarReadingView(view, key, dispatcher == null)
+
+        override fun onViewAttachedToWindow(view: View) {
+            mStatusbarTextIcons.add(WeakReference(view))
+            if (dispatcher != null) ModuleHelper.guarded("Attach status bar reading") {
+                XposedHelpers.callMethod(dispatcher, "addDarkReceiver", view)
+            }
+            restore()
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {
+            mStatusbarTextIcons.removeAll { it.get() == null || it.get() === view }
+            if (dispatcher != null) ModuleHelper.guarded("Detach status bar reading") {
+                XposedHelpers.callMethod(dispatcher, "removeDarkReceiver", view)
             }
         }
-        view.addOnAttachStateChangeListener(listener)
-        if (view.isAttachedToWindow) listener.onViewAttachedToWindow(view)
+
+        fun restore() {
+            val (show, text) = DeviceInfoMonitor.currentReading(icon.iconType)
+            display(show, text)
+        }
+
+        fun display(show: Boolean, text: String) {
+            ModuleHelper.guarded("Display status bar reading") { reading.display(show, text) }
+        }
+    }
+
+    private fun bindStatusbarTextIcon(view: View, icon: TextIcon, dispatcher: Any?) {
+        val binding = ReadingBinding(view, icon, dispatcher)
+        try {
+            binding.reading.bind()
+        } catch (failure: Throwable) {
+            RuntimeFatality.throwIfFatal(failure)
+            ModuleHelper.guarded("Restore status bar layout") { binding.reading.release() }
+            throw failure
+        }
+        view.setTag(textIconTagId, binding)
+        view.addOnAttachStateChangeListener(binding)
+        if (view.isAttachedToWindow) binding.onViewAttachedToWindow(view)
     }
 
     @JvmStatic
     internal fun updateDeviceInfoIcon(type: Int, show: Boolean, text: String) {
         val it = mStatusbarTextIcons.iterator()
         while (it.hasNext()) {
-            val ref = it.next()
-            val iconView = ref.get()
-            if (iconView == null) {
+            val view = it.next().get()
+            if (view == null) {
                 it.remove()
                 continue
             }
-            val icon = iconView.getTag(textIconTagId) as? TextIcon ?: continue
-            if (icon.iconType == type) displayReading(iconView, show, text)
+            val binding = view.readingBinding ?: continue
+            if (binding.icon.iconType == type) binding.display(show, text)
         }
-    }
-
-    private fun displayReading(view: View, show: Boolean, text: String) {
-        XposedHelpers.callMethod(view, "setBlocked", !show)
-        if (!show) return
-        if (newStyle) XposedHelpers.callMethod(view, "setNetworkSpeed", text, "")
-        else XposedHelpers.callMethod(view, "setNetworkSpeed", text)
     }
 
     @JvmStatic
@@ -378,8 +359,7 @@ object SystemUIStatusBarHooks {
         val dispatcher = XposedHelpers.callStaticMethod(dependency, "get", dark) ?: return
         fun add(type: Int) {
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            val view = createStatusbarTextIcon(row.context, params, TextIcon(true, type))
-            bindStatusbarTextIcon(view, dispatcher)
+            val view = createStatusbarTextIcon(row.context, params, TextIcon(true, type), dispatcher)
             row.addView(view, row.childCount - 1)
         }
         if (temperature) add(92)

@@ -145,7 +145,7 @@ class NetSpeedControllerTest {
 
     @Test fun onlyTheNormalFourSecondDelayChangesAndInvalidPreferencesKeepIt() {
         SystemUIStatusBarHooks.NetSpeedIntervalHook(param)
-        val owner = NetworkSpeedController(app, app.mainLooper)
+        val owner = NetworkSpeedController(app, app.mainLooper, null)
         fun delay(value: Long) = invokeRecordedRomHook(owner, "postUpdateNetworkSpeedDelay", listOf(value)) { it.single() }
         for (invalid in listOf(-1, 0, 4, 11, Int.MAX_VALUE)) {
             prefs["system_netspeedinterval"] = invalid
@@ -160,8 +160,8 @@ class NetSpeedControllerTest {
     @Test fun detailedUpdatesIgnoreOtherOverloadsAndReleaseTheOwnerOnClear() {
         SystemUIStatusBarHooks.DetailedNetSpeedHook(param)
         assertEquals(listOf("updateText", "updateNetworkSpeed"), Hooks.recordedHooks.map { it.executable.name })
-        val owner = NetworkSpeedController(app, app.mainLooper)
-        val other = NetworkSpeedController(app, app.mainLooper)
+        val owner = NetworkSpeedController(app, app.mainLooper, null)
+        val other = NetworkSpeedController(app, app.mainLooper, null)
         val input = arrayOf("1.00", "KB/s")
         fun text(controller: NetworkSpeedController, value: Array<String>) =
             invokeRecordedRomHook(controller, "updateText", listOf(value)) { it.single() }

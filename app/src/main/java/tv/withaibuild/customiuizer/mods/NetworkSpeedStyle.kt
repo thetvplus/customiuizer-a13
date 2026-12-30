@@ -29,7 +29,7 @@ internal object NetworkSpeedStyle {
             override fun after(param: AfterHookCallback) {
                 if (param.throwable != null || param.isSkipped) return
                 val meter = param.thisObject as? View ?: return
-                if (meter.tag == "slot_text_icon") return
+                if (meter.tag == "slot_text_icon" || SystemUIStatusBarHooks.isReadingView(meter)) return
                 val reset = param.member == density
                 var holder = meter.getTag(holderTag) as? Holder
                 if (holder == null) {

@@ -15,7 +15,7 @@ class SystemUiB3BCompatibilitySourceTest {
         assertFalse(
             monitor.contains("findClass(\"com.android.systemui.plugins.DarkIconDispatcher\"")
         )
-        assertTrue(monitor.contains("NetworkSpeedViewClass != null"))
+        assertTrue(monitor.contains("networkSpeedView != null"))
         assertTrue(monitor.indexOf("DeviceInfoMonitor.hook") > monitor.indexOf("findClassIfExists"))
 
         val notif = extractFun("SystemNotificationMoreHooks.kt", "DisableAnyNotificationHook")

@@ -216,3 +216,41 @@ WHERE method_class='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
   AND method_name='onFinishInflate' AND using_type='put'
   AND field_name IN ('mNetworkSpeedNumberText','mNetworkSpeedUnitText')
 ORDER BY method, field;
+
+-- A right-hand reading needs a valid native holder even if the custom binding fails.
+SELECT d.entry_name, m.method_descriptor, m.access_flags FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/systemui/statusbar/phone/StatusBarIconList;'
+       AND m.method_name IN ('getSlotIndex','getIcon'))
+   OR (m.class_descriptor IN ('Lcom/android/systemui/statusbar/phone/StatusBarIconControllerImpl;',
+                              'Lcom/android/systemui/statusbar/phone/MiuiDripLeftStatusBarIconControllerImpl;')
+       AND m.method_name='setNetworkSpeedIcon')
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/phone/StatusBarIconController$IconManager;'
+       AND m.method_name IN ('addHolder','addNetworkSpeedIcon','onSetNetworkSpeedIcon','onRemoveIcon'))
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/policy/NetworkSpeedState;' AND m.method_name='<init>')
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
+       AND m.method_name IN ('applyNetworkSpeedState','getSlot','setVisibilityByController','setBlocked'))
+ORDER BY m.method_descriptor, d.entry_name;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class='Lcom/android/systemui/statusbar/phone/StatusBarIconControllerImpl;'
+       AND method_name='setNetworkSpeedIcon'
+       AND callee_name IN ('getIcon','fromNetworkSpeedState','setIcon','setNetworkSpeedState','handleSet'))
+   OR (method_class='Lcom/android/systemui/statusbar/phone/StatusBarIconController$IconManager;'
+       AND method_name IN ('addHolder','addNetworkSpeedIcon','onSetNetworkSpeedIcon')
+       AND callee_name IN ('addNetworkSpeedIcon','addView','getChildAt','applyNetworkSpeedState','setBlocked'))
+   OR (method_class='Lcom/android/systemui/statusbar/phone/StatusBarIconController$DarkIconManager;'
+       AND method_name IN ('onIconAdded','onRemoveIcon')
+       AND callee_name IN ('addHolder','getChildAt','addDarkReceiver','removeDarkReceiver','onRemoveIcon'))
+   OR (method_name IN ('setBlockList','refreshIconGroup')
+       AND callee='Lcom/android/systemui/statusbar/StatusIconDisplayable;->setBlocked(Z)V')
+ORDER BY method, callee;
+
+SELECT DISTINCT method, using_type, field FROM method_field_accesses
+WHERE (method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;'
+       AND method_name='<init>' AND field_name='mStatusBarIconController')
+   OR (method_class='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
+       AND method_name IN ('setVisibilityByController','setBlocked','onVisibilityAggregated','updateVisibility')
+       AND field_name IN ('mBlocked','mShown','mVisibleByController','mVisibilityByDisableInfo'))
+   OR (method_class='Lcom/android/systemui/statusbar/phone/StatusBarIconHolder;'
+       AND method_name='fromNetworkSpeedState' AND field_name IN ('mType','mNetworkSpeedState'))
+ORDER BY method, field, using_type;

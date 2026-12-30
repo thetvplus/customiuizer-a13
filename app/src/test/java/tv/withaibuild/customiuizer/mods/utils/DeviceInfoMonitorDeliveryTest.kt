@@ -98,8 +98,8 @@ class DeviceInfoMonitorDeliveryTest {
 
     private fun construct(looper: Looper? = worker.looper, error: Throwable? = null) {
         val hook = Hooks.recordedHooks.single { it.executable.declaringClass == NetworkSpeedController::class.java }
-        val owner = NetworkSpeedController(context, worker.looper)
-        hook.hook.intercept(FakeChain(hook.executable, owner, listOf(context, looper), null, error))
+        val owner = NetworkSpeedController(context, worker.looper, null)
+        hook.hook.intercept(FakeChain(hook.executable, owner, listOf(context, looper, null), null, error))
     }
 
     private fun screen(action: String) = receivers.single().onReceive(context, Intent(action))
