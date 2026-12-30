@@ -1,4 +1,4 @@
--- Run on services.jar, miui-services.jar, the launcher and the two networking
+-- Run on services.jar, miui-services.jar, Settings, the launcher and the networking
 -- APEX JARs from one SDK 33 build. Decode the guards before inferring behavior.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
@@ -46,6 +46,23 @@ WHERE (method_class='Lcom/android/server/SystemServer;'
        AND callee='Lcom/android/server/wm/Task;->removedFromRecents()V')
    OR (method_class='Lcom/android/server/VpnManagerService;' AND callee_class='Lcom/android/server/connectivity/Vpn;'
        AND callee_name IN ('startLegacyVpn','prepare'))
+   OR (method_class='Lcom/android/server/connectivity/Vpn;'
+       AND ((method_name='startLegacyVpn' AND callee_name='startLegacyVpnPrivileged')
+         OR (method_name='startLegacyVpnPrivileged' AND callee_name='startVpnProfilePrivileged')
+         OR (method_name='startVpnProfilePrivileged' AND callee IN (
+              'Landroid/net/Ikev2VpnProfile;->fromVpnProfile(Lcom/android/internal/net/VpnProfile;)Landroid/net/Ikev2VpnProfile;',
+              'Lcom/android/server/connectivity/Vpn$VpnRunner;->start()V'))))
+   OR (method_class='Lcom/android/settings/vpn2/MiuiVpnSettings;'
+       AND ((method_name IN ('onResume','onFragmentResult') AND callee_name='initVpnPreferenceList')
+         OR (method_name='onFragmentResult' AND callee_class='Landroid/security/LegacyVpnProfileStore;'
+             AND callee_name IN ('put','remove'))
+         OR (method_name='initVpnPreferenceList' AND callee_name='loadVpnProfiles')))
+   OR (method_class='Lcom/android/settings/vpn2/VpnSettings;' AND method_name='loadVpnProfiles'
+       AND ((callee_class='Landroid/security/LegacyVpnProfileStore;' AND callee_name IN ('list','get'))
+         OR (callee_class='Lcom/android/internal/net/VpnProfile;' AND callee_name='decode')))
+   OR (method_class='Lcom/android/server/connectivity/VpnProfileStore;'
+       AND method_name IN ('list','get') AND callee_class='Landroid/security/LegacyVpnProfileStore;'
+       AND callee_name=method_name)
    OR (method_class IN ('Lcom/android/server/ConnectivityService;',
                         'Landroid/net/connectivity/com/android/server/ConnectivityService;')
        AND ((method_name='callCallbackForRequest' AND callee_name='createWithLocationInfoSanitizedIfNecessaryWhenParceled')

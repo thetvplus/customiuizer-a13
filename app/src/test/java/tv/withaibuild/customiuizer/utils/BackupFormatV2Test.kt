@@ -159,6 +159,67 @@ class BackupRestoreTest {
         }
     }
 
+    @Test fun damagedVpnRulesRejectBothBackupFormatsBeforeReplacement() {
+        val key = VpnAutoSwitchSettings.STORAGE
+        val enabled = mapOf(key + "enabled" to true, key + "client" to "com.vpn", key + "apps" to hashSetOf("com.app"))
+        val networks = key + "exclude_networks"
+        for ((field, invalid) in listOf(
+            networks to hashSetOf("|Home", "invalid"),
+            networks to (0..VpnAutoSwitchSettings.MAX_NETWORKS).mapTo(HashSet()) { "|Wifi$it" },
+            key + "network_mode" to "unknown",
+            networks to hashSetOf("|Home", null),
+            networks to null,
+        )) {
+            val source = HashMap<String, Any?>(enabled).apply { put(field, invalid) }
+            val backups = buildList {
+                add(serialize(source))
+                if (invalid != null && !(invalid is Set<*> && null in invalid)) add(BackupFormatV2.encode(source))
+            }
+            for (bytes in backups) {
+                val prefs = FakeSharedPreferences().apply { put(networks, setOf("|Keep")) }
+                val result = BackupRestore.performRestore(bytes.inputStream(), prefs, setOf("com.app", "com.vpn")) {
+                    error("Damaged network rules must not reach component reconciliation")
+                }
+                assertEquals(BackupRestore.Status.FAILURE, result.status)
+                assertEquals(0, result.restored)
+                assertEquals(mapOf(networks to setOf("|Keep")), prefs.all)
+            }
+        }
+    }
+
+    @Test fun restoredVpnUsesTheSameNetworkKeysForSettingsAndRuntime() {
+        val key = VpnAutoSwitchSettings.STORAGE
+        val short = VpnAutoSwitchSettings.PREFIX
+        val entries = listOf(
+            key + "exclude_networks" to setOf("|Home"),
+            short + "exclude_networks" to setOf("|Old"),
+            short + "network_mode" to "include",
+        )
+        for (ordered in listOf(entries, entries.reversed())) {
+            val (normalized, counts) = BackupRestore.validateAndNormalizeEntries(ordered.toMap())
+            assertEquals(1, counts.migrated)
+            assertEquals(1, counts.deprecatedIgnored)
+            assertEquals(mapOf(key + "exclude_networks" to setOf("|Home"), key + "network_mode" to "include"), normalized)
+        }
+    }
+
+    @Test fun restoredVpnKeepsMeshAccessPointAndBinaryRulesAcrossAppCleanup() {
+        val key = VpnAutoSwitchSettings.STORAGE
+        val networks = setOf("|Home|Mesh", "aa:bb:cc:dd:ee:ff|Office", "#|fffe")
+        val bytes = BackupFormatV2.encode(mapOf(key + "enabled" to true, key + "client" to "com.vpn",
+            key + "apps" to setOf("com.app", "com.gone"), key + "network_mode" to "include",
+            key + "exclude_mobile" to true, key + "exclude_networks" to networks))
+        val prefs = FakeSharedPreferences()
+        val result = BackupRestore.performRestore(bytes.inputStream(), prefs, setOf("com.app", "com.vpn"))
+        assertEquals(BackupRestore.Status.SUCCESS, result.status)
+        val published = PrefMap<String, Any>().apply { replaceSnapshot(prefs.all) }
+        val options = VpnAutoSwitchSettings.Options.read(published)
+        assertTrue(options.configured)
+        assertEquals(setOf("com.app"), options.apps)
+        assertTrue(options.networkRules.onlySelected && options.networkRules.mobile)
+        assertEquals(networks, options.networkRules.wifi.mapTo(HashSet(), VpnAutoSwitchSettings.NetworkRules::encode))
+    }
+
     @Test fun committedPreferencesAreKeptWhenTheDeviceRejectsAComponentChange() {
         val prefs = FakeSharedPreferences()
         val bytes = BackupFormatV2.encode(mapOf("pref_key_miuizer_launchericon" to false))
@@ -196,6 +257,8 @@ class BackupRestoreTest {
     @Test fun currentSettingWinsOverHistoricalAliasRegardlessOfOrder() {
         val entries = listOf("pref_key_system_defaultusb" to "mtp", "pref_key_system_usb_default_function" to "charging")
         for (ordered in listOf(entries, entries.reversed())) {
+            val normalized = BackupRestore.validateAndNormalizeEntries(ordered.toMap()).first
+            assertEquals(mapOf("pref_key_system_defaultusb" to "mtp"), normalized)
             val prefs = FakeSharedPreferences()
             val encoded = BackupFormatV2.encode(ordered.toMap())
             val result = BackupRestore.performRestore(encoded.inputStream(), prefs, emptySet())

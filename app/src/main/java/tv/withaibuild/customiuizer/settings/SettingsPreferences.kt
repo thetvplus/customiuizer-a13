@@ -193,7 +193,10 @@ private fun PreferenceContent(preference: Preference, revision: Int, onDialog: (
         val specialized = (preference as? PreferenceEx)?.composeSummary()
         when {
             specialized != null -> specialized
-            preference is ListPreference -> (preference.entry?.toString() ?: preference.value.orEmpty()).takeIf { it != summary }.orEmpty()
+            preference is ListPreference -> {
+                val label = preference.entry?.toString() ?: preference.value.takeUnless { extras.getBoolean("ui.hideUnknownValue") }
+                label.takeIf { it != summary }.orEmpty()
+            }
             extras.getBoolean("ui.countAsSummary") -> (AppHelper.getStringSetOfAppPrefs(preference.key, emptySet()).orEmpty().size +
                 AppHelper.getStringSetOfAppPrefs(preference.key + "_black", emptySet()).orEmpty().size).toString()
             else -> ""

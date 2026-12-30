@@ -110,7 +110,7 @@ internal class VpnAutoSwitchAccess(val context: Context, private val manager: An
     } }
 
     /** Only profile identifiers and labels cross IPC. Credentials remain in the system store. */
-    fun profiles(): List<Pair<String, String>> = identity { profiles.list(manager) }
+    fun profiles(): List<Pair<String, String>>? = identity { profiles.list(manager) }
 
     private class Profiles(loader: ClassLoader, managerClass: Class<*>) {
         val profileClass = XposedHelpers.findClass("com.android.internal.net.VpnProfile", loader)
@@ -129,9 +129,9 @@ internal class VpnAutoSwitchAccess(val context: Context, private val manager: An
             return profile.takeIf { type.getInt(it) in 6..9 }
         }
 
-        fun list(manager: Any): List<Pair<String, String>> {
-            val keys = list.invoke(store.get(manager), "VPN_") as? Array<*> ?: return emptyList()
-            return keys.take(128).mapNotNull { raw ->
+        fun list(manager: Any): List<Pair<String, String>>? {
+            val keys = list.invoke(store.get(manager), "VPN_") as? Array<*> ?: return null
+            return keys.take(Settings.MAX_PROFILES).mapNotNull { raw ->
                 val key = raw as? String ?: return@mapNotNull null
                 val profile = load(manager, key) ?: return@mapNotNull null
                 key to (name.get(profile) as String).take(120)

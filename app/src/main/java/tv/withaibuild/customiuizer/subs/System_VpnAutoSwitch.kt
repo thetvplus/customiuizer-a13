@@ -50,7 +50,7 @@ import java.util.Locale
 class System_VpnAutoSwitch : SubFragment() {
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
-    private var timeout: Runnable? = null
+    private var optionsTask: Runnable? = null
     private var editor by mutableStateOf<String?>(null)
     private var editingSaved = false
     private val permission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -66,7 +66,10 @@ class System_VpnAutoSwitch : SubFragment() {
             editor = savedInstanceState.getString("vpn.network")
         }
         row<ListPreference>("client").isEnabled = false
-        row<ListPreference>("profile").isEnabled = false
+        row<ListPreference>("profile").apply {
+            isEnabled = false
+            extras.putBoolean("ui.hideUnknownValue", true)
+        }
         row<Preference>("apps").onPreferenceClickListener = openAppsEdit
         row<Preference>("current").setOnPreferenceClickListener {
             if (requireContext().checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
@@ -84,7 +87,8 @@ class System_VpnAutoSwitch : SubFragment() {
         }
         row<Preference>("enabled").setOnPreferenceChangeListener { _, enabled ->
             cancelOptions()
-            showStatus(if (enabled == true) "UNAVAILABLE" else "DISABLED")
+            // AndroidX persists the switch after this listener returns.
+            if (enabled == true) postOptions(afterEnable = true) else showOptions("DISABLED")
             true
         }
         showNetworks()
@@ -133,8 +137,8 @@ class System_VpnAutoSwitch : SubFragment() {
 
     private fun cancelOptions() {
         generation++
-        timeout?.let(handler::removeCallbacks)
-        timeout = null
+        optionsTask?.let(handler::removeCallbacks)
+        optionsTask = null
     }
 
     private fun visibility(kind: String?) {
@@ -210,33 +214,37 @@ class System_VpnAutoSwitch : SubFragment() {
         }
     }
 
-    private fun requestOptions(includeProfiles: Boolean = row<ListPreference>("kind").value == "system") {
+    private fun postOptions(afterEnable: Boolean, delay: Long = 0) {
+        optionsTask = Runnable {
+            if (isResumed) requestOptions(afterEnable = afterEnable)
+        }.also { handler.postDelayed(it, delay) }
+    }
+
+    private fun requestOptions(
+        includeProfiles: Boolean = row<ListPreference>("kind").value == "system",
+        afterEnable: Boolean = false,
+    ) {
         val ctx = context ?: return
         cancelOptions()
         val expected = generation
-        if (!row<TwoStatePreference>("enabled").isChecked) return showStatus("DISABLED")
-        showStatus("LOADING")
+        if (!row<TwoStatePreference>("enabled").isChecked) return showOptions("DISABLED")
+        showOptions("LOADING")
         val weak = WeakReference(this)
-        timeout = Runnable {
+        optionsTask = Runnable {
             val fragment = weak.get()?.takeIf { it.generation == expected && it.view != null } ?: return@Runnable
             fragment.cancelOptions()
-            fragment.showStatus("UNAVAILABLE")
+            fragment.showOptions("UNAVAILABLE")
         }.also { handler.postDelayed(it, 4_000) }
         val result = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val fragment = weak.get()?.takeIf { it.generation == expected && it.view != null } ?: return
                 fragment.cancelOptions()
-                if (resultCode != -1) return fragment.showStatus("UNAVAILABLE")
+                if (resultCode != -1) return fragment.showOptions("UNAVAILABLE")
                 val data = getResultExtras(false)
-                if (includeProfiles) fragment.row<ListPreference>("profile").apply {
-                    val keys = data?.getStringArrayList("keys").orEmpty().take(128)
-                    val names = data?.getStringArrayList("names").orEmpty().take(128)
-                    entryValues = keys.toTypedArray()
-                    entries = keys.indices.map { names.getOrElse(it) { keys[it] } }.toTypedArray()
-                    isEnabled = keys.isNotEmpty()
-                    summary = fragment.getString(if (keys.isEmpty()) R.string.system_vpnauto_no_profiles else R.string.system_vpnauto_profile_summary)
-                }
-                fragment.showStatus(data?.getString("status") ?: "UNAVAILABLE")
+                val status = data?.getString("status") ?: "UNAVAILABLE"
+                // The remote preference mirror may still be committing the switch. Retry only once.
+                if (afterEnable && status == "DISABLED") return fragment.postOptions(afterEnable = false, delay = 350)
+                fragment.showOptions(status, data.takeIf { includeProfiles && status != "DISABLED" })
             }
         }
         try {
@@ -245,11 +253,11 @@ class System_VpnAutoSwitch : SubFragment() {
         } catch (error: RuntimeException) {
             SettingsDiagnostics.failure("VPN status", error)
             cancelOptions()
-            showStatus("UNAVAILABLE")
+            showOptions("UNAVAILABLE")
         }
     }
 
-    private fun showStatus(value: String) {
+    private fun showOptions(value: String, profiles: Bundle? = null) {
         val resource = when (value) {
             "LOADING" -> R.string.system_vpnauto_loading
             "READY" -> R.string.system_vpnauto_ready
@@ -266,6 +274,27 @@ class System_VpnAutoSwitch : SubFragment() {
             else -> R.string.system_vpnauto_unavailable
         }
         row<Preference>("status").setSummary(resource)
+        // The store can change while this page is paused. Never offer a previous response.
+        val keys = profiles?.getStringArrayList("keys")
+        val names = profiles?.getStringArrayList("names")
+        row<ListPreference>("profile").apply {
+            if (keys != null && names != null && keys.size == names.size && keys.size <= Settings.MAX_PROFILES) {
+                entryValues = keys.toTypedArray()
+                entries = names.toTypedArray()
+                isEnabled = keys.isNotEmpty()
+                setSummary(if (isEnabled) R.string.system_vpnauto_profile_summary else R.string.system_vpnauto_no_profiles)
+            } else {
+                isEnabled = false
+                if (!entryValues.isNullOrEmpty()) {
+                    entryValues = null
+                    entries = null
+                }
+                setSummary(when (value) {
+                    "LOADING", "DISABLED" -> resource
+                    else -> R.string.system_vpnauto_unavailable
+                })
+            }
+        }
     }
 }
 

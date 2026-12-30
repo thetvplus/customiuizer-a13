@@ -76,7 +76,9 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 
 - `SystemServer` 调用 `VpnManagerService.systemReady()`。服务持有 `mContext`、`mHandler`、`mVpns`、`mLockdownEnabled` 和 `mVpnProfileStore`。
 - `ActivityRecord.setState(ActivityRecord.State, String)`、`RESUMED`、`getTask()`、`mState`、`packageName`、两侧的 `mUserId` 和任务的 `mTaskId` 均可定位。`ActivityTaskSupervisor.onRecentTaskRemoved` 调用 `Task.removedFromRecents()`。
-- `Vpn.updateState(NetworkInfo.DetailedState, String)` 提供重查时机。可见 `mConnection`、`mVpnRunner`、`mPackage`、`mConfig`、`mNetworkInfo`、`mAlwaysOn`、`mLockdown` 和 `mUserId`。服务调用 `startLegacyVpn(VpnProfile, Network, LinkProperties)` 和 `prepare(String, String, int)`。fuxi 的 IKEv2 路径把系统配置键写入 `VpnConfig.user`，同步保存 runner。
+- `Vpn.updateState(NetworkInfo.DetailedState, String)` 提供重查时机。可见 `mConnection`、`mVpnRunner`、`mPackage`、`mConfig`、`mNetworkInfo`、`mAlwaysOn`、`mLockdown` 和 `mUserId`。服务调用 `startLegacyVpn(VpnProfile, Network, LinkProperties)` 和 `prepare(String, String, int)`。六套样本中，`startLegacyVpnPrivileged` 都将类型 6 至 9 的系统配置交给 `startVpnProfilePrivileged`。在 `[Legacy VPN]` 分支，系统把配置键写入 `VpnConfig.user`，保存 `mVpnRunner` 后再启动它。
+
+六套 `Settings.apk` 和 `services.jar` 均可静态确认系统配置的读写路径。`MiuiVpnSettings.onFragmentResult` 可调用 `LegacyVpnProfileStore.put/remove`，随后与 `onResume` 一样经 `initVpnPreferenceList` 重新加载列表。`VpnSettings.loadVpnProfiles` 按 `VPN_` 前缀列举和读取配置，再调用 `VpnProfile.decode`。服务端 `VpnProfileStore.list/get` 调用同一存储接口。模块返回设置页时重新查询，失败或超时停用旧选项，保留已保存的选择。
 
 六套 `miui-services.jar` 的 `WindowProcessUtils.removeTaskLocked` 均向 `ActivityTaskSupervisor.removeTask` 传入移除最近任务的标志。`cleanUpRemovedTaskLocked` 根据该标志调用 `RecentTasks.remove`。该列表实际移除后经 `notifyTaskRemoved` 交给任务管理器。桌面和 POCO 桌面中的 `ProcessManagerWrapper.doSwapUPClean` 仅作线索，DEX 头摘要不一致。自动断开按系统侧的任务移除回调计时，不依赖桌面动画。
 

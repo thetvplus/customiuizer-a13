@@ -4,8 +4,11 @@ import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import android.graphics.Insets
@@ -48,6 +51,7 @@ import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.AppLocaleController
 import tv.withaibuild.customiuizer.utils.BackupFormatV2
 import tv.withaibuild.customiuizer.utils.Helpers
+import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings
 import tv.withaibuild.customiuizer.utils.matching
 import tv.withaibuild.customiuizer.utils.searchTerms
 
@@ -245,6 +249,121 @@ class SettingsNavigationTest {
                 val request = requireNotNull(shadowOf(activity).lastRequestedPermission)
                 assertEquals(setOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION), request.requestedPermissions.toSet())
             }
+        }
+    }
+
+    @Test fun vpnProfileRefreshDropsStaleChoicesButKeepsTheSavedTarget() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = VpnAutoSwitchSettings.STORAGE
+            prefs.edit().putBoolean(key + "enabled", true).putString(key + "kind", "system")
+                .putString(key + "profile", "saved-id").apply()
+            fun profiles(keys: ArrayList<String>, names: ArrayList<String>) = Bundle().apply {
+                putString("status", "READY")
+                putSerializable("keys", keys)
+                putSerializable("names", names)
+            }
+            val available = profiles(arrayListOf("saved-id", "other-id"), arrayListOf("Saved profile", "Other profile"))
+            var reply: Bundle? = available
+            var delayReply = false
+            var staleDisabled = false
+            var pending: BroadcastReceiver.PendingResult? = null
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (!intent.getBooleanExtra("profiles", false)) return
+                    if (staleDisabled) {
+                        staleDisabled = false
+                        setResult(-1, null, Bundle().apply { putString("status", "DISABLED") })
+                        return
+                    }
+                    reply?.let { setResult(-1, null, it) }
+                    if (delayReply) pending = goAsync()
+                }
+            }
+            val app = activity.application
+            app.registerReceiver(receiver, IntentFilter(VpnAutoSwitchSettings.OPTIONS), Context.RECEIVER_NOT_EXPORTED)
+            try {
+                compose.runOnIdle {
+                    val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+                    val page = SettingsPages.details.single { it.entry == key + "cat" }
+                    home.openSubFragment(page.create(), null, Helpers.SettingsType.Preference,
+                        Helpers.ActionBarType.HomeUp, R.string.system_vpnauto_title, page.xml)
+                }
+                val profile = compose.onNodeWithTag(key + "profile")
+                val status = compose.onNodeWithTag(key + "status")
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                reply = null
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))
+                compose.onNodeWithText("Saved profile").assertDoesNotExist()
+                compose.onNodeWithText("saved-id").assertDoesNotExist()
+                reply = Bundle().apply { putString("status", "UNAVAILABLE") }
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))
+                reply = profiles(arrayListOf("saved-id"), arrayListOf())
+                status.performClick()
+                profile.assertIsNotEnabled()
+                val excess = (0..VpnAutoSwitchSettings.MAX_PROFILES).mapTo(ArrayList()) { "profile-$it" }
+                reply = profiles(excess, excess)
+                status.performClick()
+                profile.assertIsNotEnabled()
+                reply = profiles(arrayListOf(), arrayListOf())
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_no_profiles))
+                reply = available
+                status.performClick()
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                delayReply = true
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_loading))
+                shadowOf(app.mainLooper).idleFor(java.time.Duration.ofSeconds(5))
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))
+                requireNotNull(pending).finish()
+                delayReply = false
+                profile.assertIsNotEnabled()
+                status.performClick()
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                val enabled = compose.onNodeWithTag(key + "enabled")
+                enabled.performClick()
+                profile.assertIsNotEnabled()
+                staleDisabled = true
+                enabled.performClick()
+                compose.waitForIdle()
+                shadowOf(app.mainLooper).idleFor(java.time.Duration.ofSeconds(1))
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                assertEquals("saved-id", prefs.getString(key + "profile", null))
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            } finally {
+                app.unregisterReceiver(receiver)
+            }
+        }
+    }
+
+    @Test fun vpnProfileSearchKeepsTheChosenSourceUntilTheUserSwitches() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = VpnAutoSwitchSettings.STORAGE
+            prefs.edit().putString(key + "kind", "app").putString(key + "client", "com.vpn").apply()
+            val title = activity.getString(R.string.system_vpnauto_profile)
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("VPN profile")
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(key + "profile").assertDoesNotExist()
+            compose.onNodeWithTag(key + "client").assertIsDisplayed()
+            assertEquals("app", prefs.getString(key + "kind", null))
+            compose.onNodeWithTag(key + "kind").assertIsDisplayed().performClick()
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(key + "profile").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithTag(key + "client").assertDoesNotExist()
+            controller.recreate()
+            compose.onNodeWithTag(key + "profile").assertIsDisplayed().assertIsNotEnabled()
+            assertEquals("system", prefs.getString(key + "kind", null))
+            assertEquals("com.vpn", prefs.getString(key + "client", null))
+            compose.runOnIdle { controller.get().onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithTag("pref_key_system").assertIsDisplayed()
         }
     }
 

@@ -27,7 +27,7 @@ python -m tools.rom_index search callers 'Lcom/android/systemui/SystemUIApplicat
 在仓库根目录运行。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers`、`--accesses` 和 `--decode` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
 
 ```sh
-python -m tools.rom_catalog "$ROM" services miui-services --query vpn_automation_contract
+python -m tools.rom_catalog "$ROM" services miui-services settings --query vpn_automation_contract
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
 python -m tools.rom_catalog "$ROM" screenshot --query screenshot_candidates
 python -m tools.rom_catalog "$ROM" systemui --query bootstrap_contract --query duo_statusbar_contract
@@ -62,7 +62,7 @@ python -m tools.rom_catalog "$ROM" services --dex classes2.dex --query maintenan
 
 ## VPN 与当前网络
 
-`vpn_automation_contract` 先查 `services.jar` 的前台任务和 VPN 会话，以及 `miui-services.jar` 的最近任务清理入口。可单独查询 `home` 或 `poco` 的清理请求。再从同一 ROM 的网络共享和 Wi-Fi APEX 分别提取 `javalib/service-connectivity.jar`、`javalib/service-wifi.jar`，将两个文件放在仓库外。以下 POSIX shell 示例先逐个校验 DEX，再执行查询。
+`vpn_automation_contract` 先查 `services.jar` 的前台任务和 VPN 会话，以及 `miui-services.jar` 的最近任务清理入口。用 `settings` 核对系统 VPN 配置被修改、删除和重新加载的路径。可单独查询 `home` 或 `poco` 的清理请求。再从同一 ROM 的网络共享和 Wi-Fi APEX 分别提取 `javalib/service-connectivity.jar`、`javalib/service-wifi.jar`，将两个文件放在仓库外。以下 POSIX shell 示例先逐个校验 DEX，再执行查询。
 
 ```sh
 for jar in "$CONNECTIVITY_JAR" "$WIFI_JAR"; do
@@ -77,7 +77,7 @@ done
 
 | 查询 | 输入与用途 |
 | --- | --- |
-| `vpn_automation_contract.sql` | services 的自动 VPN 入口、联网服务的网络回调和 Wi-Fi 服务的当前连接信息。 |
+| `vpn_automation_contract.sql` | services 的自动 VPN 入口、设置中的系统配置读写、联网服务的网络回调和 Wi-Fi 服务的当前连接信息。 |
 | `alarm_statusbar_contract.sql` | services 的闹钟查询用户与 SystemUI 的闹钟、蓝牙、Wi-Fi、移动网络和电量控件。 |
 | `systemui_interactions.sql` | SystemUI 的定位控制器、磁贴、锁屏提示区、键盘返回图标、通知取色及前台状态。另查同一 ROM 的来电组件与接听入口。 |
 | `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。 |

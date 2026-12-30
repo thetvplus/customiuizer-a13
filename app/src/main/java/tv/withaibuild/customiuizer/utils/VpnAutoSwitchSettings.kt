@@ -8,6 +8,7 @@ internal object VpnAutoSwitchSettings {
     const val OPTIONS = Helpers.modulePkg + ".action.VPN_AUTO_OPTIONS"
     const val STORAGE = "pref_key_" + PREFIX
     const val MAX_NETWORKS = 32
+    const val MAX_PROFILES = 128
     const val LEGACY = "[Legacy VPN]"
     const val DEFAULT_CLOSE_DELAY_SECONDS = 3
     const val MAX_CLOSE_DELAY_SECONDS = 30
@@ -37,6 +38,18 @@ internal object VpnAutoSwitchSettings {
         val needsIdentity get() = !allWifi && wifi.isNotEmpty()
 
         companion object {
+            // A corrupt restore must not silently drop the only exclusion.
+            fun read(values: Map<String, *>, prefix: String = PREFIX): NetworkRules? {
+                val mode = values[prefix + "network_mode"] ?: "exclude"
+                val allWifi = values[prefix + "exclude_wifi"] ?: false
+                val mobile = values[prefix + "exclude_mobile"] ?: false
+                if ((mode != "exclude" && mode != "include") || allWifi !is Boolean || mobile !is Boolean) return null
+                val encoded = values[prefix + "exclude_networks"]
+                val wifi = decode(encoded as? Set<*>)
+                if (encoded != null && (encoded !is Set<*> || wifi.size != encoded.size)) return null
+                return NetworkRules(wifi, allWifi, mobile, onlySelected = mode == "include")
+            }
+
             // Store BSSID first so an SSID can contain spaces, quotes or the separator itself.
             // A leading '#' marks a binary SSID and is outside the BSSID alphabet.
             fun encode(identity: WifiIdentity) = (if (identity.binary) "#" else "") +
@@ -74,19 +87,12 @@ internal object VpnAutoSwitchSettings {
                 val selected = if (apps == null || apps.size > MAX_APPS) emptySet() else buildSet {
                     for (pkg in apps) if (pkg is String && pkg.isNotBlank() && (target.kind != "app" || pkg != target.id)) add(pkg)
                 }
-                val encoded = values[PREFIX + "exclude_networks"]
-                val wifi = NetworkRules.decode(encoded as? Set<*>)
-                // A corrupt restore must not silently drop the only exclusion.
-                val mode = values[PREFIX + "network_mode"] ?: "exclude"
-                val allWifi = values[PREFIX + "exclude_wifi"] ?: false
-                val mobile = values[PREFIX + "exclude_mobile"] ?: false
-                val validRules = (mode == "exclude" || mode == "include") && allWifi is Boolean && mobile is Boolean &&
-                    (encoded == null || encoded is Set<*> && wifi.size == encoded.size)
-                return Options(validRules && values[PREFIX + "enabled"] == true,
+                val rules = NetworkRules.read(values)
+                return Options(rules != null && values[PREFIX + "enabled"] == true,
                     target, selected,
                     values["${PREFIX}close"] as? Boolean ?: true,
                     (values["${PREFIX}delay"] as? Int ?: DEFAULT_CLOSE_DELAY_SECONDS).coerceIn(0, MAX_CLOSE_DELAY_SECONDS),
-                    NetworkRules(wifi, allWifi == true, mobile == true, onlySelected = mode == "include"))
+                    rules ?: NetworkRules())
             }
         }
     }
