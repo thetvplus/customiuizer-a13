@@ -176,6 +176,12 @@ xaga `MiuiSystemUI.apk!classes2.dex` 的 `HeadsUpManagerPhone$HeadsUpEntryPhone.
 
 A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V`，仅取消已绑定、非 Doze 条目的自动关闭回调。原生显式移除、通知更新和 Doze 计时照常执行。安装前解析所需 Field 和 Method，视图或成员缺失时保持原生行为。核对查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。veux 对应 DEX 校验失败，实际行为待日志或设备验证。
 
+## 独立通知音量
+
+[音频服务查询](../../tools/dexsql/maintenance_targets.sql)在六套 SDK 33 的 `services.jar` 上均命中 `updateStreamVolumeAlias(boolean, String)` 和 `shouldZenMuteStream(int)`。前者会重新选择静态音量映射表。veux 与 viva 的 `cacheParameters` 在处理独立通知音量时比较当前表和 `STREAM_VOLUME_ALIAS_VOICE` 的对象身份。模块只在更新成功且下标有效时就地调整系统音和通知音。
+
+`muteRingerModeStreams` 调用 `shouldZenMuteStream`，后者读取通知管理器的勿扰模式和优先通知策略。模块仅对原生返回未静音的通知流补查优先模式。宿主抛出的异常保留原样。独立音量、来电与勿扰切换仍需实机验证。
+
 ## 桌面标题和音量窗口
 
 以下为 fuxi、xaga 已签名 APK 的静态结果。veux 的 MiLauncherGlobal 和音量插件均未通过 v3 完整性校验，同名签名只作线索。

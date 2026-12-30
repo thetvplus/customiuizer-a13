@@ -38,6 +38,7 @@ class AudioHookRefinementTest {
     private fun runtime(enabled: Boolean = true) = refinementRuntime(PrefMap<String, Any>().apply {
         put("system_noducking", enabled)
         put("system_firstpress", enabled)
+        put("system_separatevolume", enabled)
     })
 
     private fun install(feature: String) = runtime().also { assertTrue(FeatureDispatcher.installById(feature, it)) }
@@ -63,6 +64,48 @@ class AudioHookRefinementTest {
 
     private fun adjust(owner: AudioService.VolumeController, stream: Int = 3, flags: Int = 1, mute: Boolean = false) =
         invokeRecordedRomHook(owner, "suppressAdjustment", listOf(stream, flags, mute)) as Boolean
+
+    @Test fun notificationMutePreservesHostFailureAndOnlyRechecksUnmutedNotifications() {
+        install("notificationVolume")
+        val audio = AudioService()
+        audio.mNm.mode = 1
+        val failure = IllegalStateException("audio policy")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(audio, "shouldZenMuteStream", listOf(5)) { throw failure }
+        })
+        assertEquals(false, invokeRecordedRomHook(audio, "shouldZenMuteStream", listOf(3)))
+        assertEquals(true, invokeRecordedRomHook(audio, "shouldZenMuteStream", listOf(5)) { true })
+        assertEquals(0, audio.mNm.reads)
+        assertEquals(true, invokeRecordedRomHook(audio, "shouldZenMuteStream", listOf(5)))
+        audio.mNm.mode = 0
+        assertEquals(false, invokeRecordedRomHook(audio, "shouldZenMuteStream", listOf(5)))
+        assertEquals(2, audio.mNm.reads)
+    }
+
+    @Test fun separateVolumeOnlyChangesCompleteAliasTablesAfterSuccessfulUpdates() {
+        install("notificationVolume")
+        val audio = AudioService()
+        val previous = AudioService.mStreamVolumeAlias
+        try {
+            val aliases = IntArray(12) { 2 }
+            AudioService.mStreamVolumeAlias = aliases
+            val failure = IllegalStateException("alias update")
+            assertSame(failure, assertThrows(IllegalStateException::class.java) {
+                invokeRecordedRomHook(audio, "updateStreamVolumeAlias", listOf(true, "test")) { throw failure }
+            })
+            assertArrayEquals(IntArray(12) { 2 }, aliases)
+            invokeRecordedRomHook(audio, "updateStreamVolumeAlias", listOf(true, "test"))
+            assertSame(aliases, AudioService.mStreamVolumeAlias)
+            assertArrayEquals(IntArray(12) { if (it == 1 || it == 5) it else 2 }, aliases)
+
+            val short = intArrayOf(3, 3)
+            AudioService.mStreamVolumeAlias = short
+            invokeRecordedRomHook(audio, "updateStreamVolumeAlias", listOf(true, "test"))
+            assertArrayEquals(intArrayOf(3, 3), short)
+        } finally {
+            AudioService.mStreamVolumeAlias = previous
+        }
+    }
 
     @Test fun suppressedDuckingStillRecordsLossAndNotifiesFocusPolicy() {
         install("noDucking")

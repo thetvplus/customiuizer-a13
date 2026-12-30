@@ -87,6 +87,21 @@ FROM methods WHERE method_kind IS NOT NULL AND (
   (class_descriptor = 'Lcom/android/server/audio/AudioService$VolumeController;' AND name = 'suppressAdjustment')
 ) ORDER BY file_id, descriptor;
 
+-- services.jar: retain the active audio alias array. Decode cacheParameters for identity checks.
+SELECT DISTINCT method, using_type, field FROM method_field_accesses
+WHERE method_class='Lcom/android/server/audio/AudioService;'
+  AND method_name IN ('updateStreamVolumeAlias','cacheParameters','shouldZenMuteStream')
+  AND field IN ('Lcom/android/server/audio/AudioService;->mStreamVolumeAlias:[I',
+                'Lcom/android/server/audio/AudioService;->STREAM_VOLUME_ALIAS_VOICE:[I',
+                'Lcom/android/server/audio/AudioService;->mNm:Landroid/app/NotificationManager;')
+ORDER BY method, using_type, field;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class='Lcom/android/server/audio/AudioService;'
+  AND ((method_name='muteRingerModeStreams' AND callee_name='shouldZenMuteStream')
+    OR (method_name='shouldZenMuteStream' AND callee_name IN ('getZenMode','getConsolidatedNotificationPolicy')))
+ORDER BY method, callee;
+
 -- Home APK: leave native event ownership intact.
 SELECT file_id, descriptor FROM methods WHERE method_kind IS NOT NULL AND (
   (class_descriptor = 'Lcom/miui/home/launcher/hotseats/HotSeats;' AND name = 'dispatchTouchEvent') OR

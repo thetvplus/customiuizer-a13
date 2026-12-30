@@ -1119,6 +1119,24 @@ object CatalogContracts {
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
+                    id = "AudioService.mStreamVolumeAlias",
+                    operation = HookOperation.FIELD_RESOLUTION,
+                    className = "com.android.server.audio.AudioService",
+                    memberName = "mStreamVolumeAlias"
+                )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "AudioService.shouldZenMuteStream",
+                    operation = HookOperation.EXACT_METHOD,
+                    className = "com.android.server.audio.AudioService",
+                    memberName = "shouldZenMuteStream",
+                    parameterTypes = listOf(INT)
+                ),
+                criticality = Criticality.OPTIONAL
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
                     id = "AudioService.VolumeStreamState.readSettings",
                     operation = HookOperation.EXACT_METHOD,
                     className = "com.android.server.audio.AudioService\$VolumeStreamState",

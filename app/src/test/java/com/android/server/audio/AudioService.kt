@@ -8,9 +8,21 @@ class AudioService {
 
     companion object {
         @JvmField
+        var mStreamVolumeAlias = IntArray(12) { it }
+        @JvmField
         var MAX_STREAM_VOLUME = intArrayOf(5, 7, 15, 7, 7, 15, 7, 15, 7, 15)
     }
 
+    class NotificationState {
+        var mode = 0
+        var reads = 0
+        fun getZenMode(): Int {
+            reads++
+            return mode
+        }
+    }
+
+    @JvmField val mNm = NotificationState()
     var mContentResolver: ContentResolver? = null
 
     fun createStreamStates() {}
