@@ -2,6 +2,13 @@
 SELECT d.source_path, d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE m.method_descriptor IN (
+ 'Lcom/miui/home/launcher/Launcher$PerformLaunchAction;->run()V',
+ 'Lcom/miui/home/recents/QuickstepAppTransitionManagerImpl;->hasControlRemoteAppTransitionPermission()Z',
+ 'Lcom/miui/home/recents/views/RecentsContainer;->onAttachedToWindow()V',
+ 'Lcom/miui/home/recents/views/RecentsContainer;->onDetachedFromWindow()V',
+ 'Lcom/miui/home/recents/views/RecentsContainer;->dismissRecentsToLaunchTargetTaskOrHome(Ljava/lang/String;Z)V',
+ 'Lcom/miui/home/recents/views/TaskView;->getBasePackageName()Ljava/lang/String;',
+ 'Lcom/miui/home/recents/views/TaskView;->getActivityOptions(Lcom/miui/home/launcher/Launcher;ZZ)Landroid/app/ActivityOptions;',
  'Lcom/android/systemui/shared/recents/system/ActivityManagerWrapper;->needRemoveTask(Lcom/android/systemui/shared/recents/model/GroupedRecentTaskInfoCompat;)Z',
  'Lcom/android/systemui/shared/recents/model/TaskStack;->getStackTasks()Ljava/util/ArrayList;',
  'Lcom/android/systemui/shared/recents/utilities/AnimationProps;->apply(ILandroid/animation/ValueAnimator;)Landroid/animation/ValueAnimator;',
@@ -55,6 +62,9 @@ ORDER BY d.source_path, d.entry_name, m.method_descriptor;
 SELECT d.source_path, d.entry_name, m.field_descriptor
 FROM class_fields m JOIN dex_files d USING (file_id)
 WHERE m.field_descriptor IN (
+ 'Lcom/miui/home/launcher/Launcher;->mAppTransitionManager:Lcom/miui/home/recents/LauncherAppTransitionManager;',
+ 'Lcom/miui/home/launcher/Launcher$PerformLaunchAction;->this$0:Lcom/miui/home/launcher/Launcher;',
+ 'Lcom/miui/home/launcher/Launcher$PerformLaunchAction;->mIntent:Landroid/content/Intent;',
  'Lcom/android/systemui/shared/recents/model/GroupedRecentTaskInfoCompat;->mMainTaskInfo:Landroid/app/ActivityManager$RecentTaskInfo;',
  'Lcom/miui/home/launcher/DragController;->mDragging:Z',
  'Lcom/miui/home/launcher/DragController;->mLauncher:Lcom/miui/home/launcher/Launcher;',
@@ -128,3 +138,16 @@ WHERE a.method_class = 'Lcom/android/systemui/shared/recents/system/ActivityMana
   AND a.field IN ('Landroid/app/ActivityManager$RecentTaskInfo;->topActivity:Landroid/content/ComponentName;',
                   'Landroid/app/ActivityManager$RecentTaskInfo;->baseIntent:Landroid/content/Intent;')
 ORDER BY a.method, a.field;
+
+-- Verify the shortcut's synchronous transition and all three branches of the recent task options.
+SELECT d.entry_name, c.method, c.ordinal, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE (c.method = 'Lcom/miui/home/recents/views/TaskView;->getActivityOptions(Lcom/miui/home/launcher/Launcher;ZZ)Landroid/app/ActivityOptions;'
+       AND c.callee_name IN ('getActivityLaunchOptions', 'makeCustomAnimation'))
+   OR (c.method = 'Lcom/miui/home/launcher/Launcher$PerformLaunchAction;->run()V'
+       AND c.callee_name = 'startActivity')
+   OR (c.method = 'Lcom/miui/home/launcher/Launcher;->startActivity(Landroid/content/Intent;Ljava/lang/Object;Landroid/view/View;)V'
+       AND c.callee_name = 'getActivityLaunchOptions')
+   OR (c.method_class = 'Lcom/miui/home/recents/QuickstepAppTransitionManagerImpl;'
+       AND c.method_name = 'getActivityLaunchOptions' AND c.callee_name = 'hasControlRemoteAppTransitionPermission')
+ORDER BY c.method, c.ordinal;

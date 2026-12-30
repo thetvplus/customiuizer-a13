@@ -16,7 +16,6 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
-import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.mods.utils.HookScope
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
@@ -24,7 +23,6 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallba
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
-import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,32 +30,23 @@ object SystemFreeformAndMultiWindowHooks {
 
     val fwApps = ConcurrentHashMap<String, Pair<Float, Rect?>>()
 
-    fun serializeFwApps(): String {
-        val data = StringBuilder()
-        for ((key, value) in fwApps) {
-            data.append(key).append(":").append(value.first).append(":")
-            data.append(value.second?.flattenToString() ?: "-").append("|")
-        }
-        return data.toString().replaceFirst(Regex("\\|$"), "")
+    fun serializeFwApps(): String = fwApps.entries.joinToString("|") { (pkg, options) ->
+        "$pkg:${options.first}:${options.second?.flattenToString() ?: "-"}"
     }
 
     fun unserializeFwApps(data: String?) {
         fwApps.clear()
-        if (data == null || "" == data) return
-        val dataArr = data.split('|')
-        for (appData in dataArr) {
-            if ("" == appData) continue
-            val appDataArr = appData.split(":")
-            fwApps[appDataArr[0]] = Pair(appDataArr[1].toFloat(), if ("-" == appDataArr[2]) null else Rect.unflattenFromString(appDataArr[2]))
+        StickyWindowSettings.forEachWindow(data) { pkg, scale, bounds ->
+            fwApps[pkg] = Pair(scale, bounds)
         }
     }
 
     fun storeFwAppsInSetting(context: Context) {
-        Settings.Global.putString(context.contentResolver, HookUtils.modulePkg + ".fw.apps", serializeFwApps())
+        Settings.Global.putString(context.contentResolver, StickyWindowSettings.KEY, serializeFwApps())
     }
 
     fun restoreFwAppsInSetting(context: Context) {
-        unserializeFwApps(Settings.Global.getString(context.contentResolver, HookUtils.modulePkg + ".fw.apps"))
+        unserializeFwApps(Settings.Global.getString(context.contentResolver, StickyWindowSettings.KEY))
     }
 
     fun getTaskPackageName(thisObject: Any, taskId: Int): String? {
@@ -80,7 +69,7 @@ object SystemFreeformAndMultiWindowHooks {
     }
 
     private fun patchActivityOptions(mContext: Context, options: ActivityOptions?, pkgName: String): ActivityOptions {
-        var opt = options ?: ActivityOptions.makeBasic()
+        val opt = options ?: ActivityOptions.makeBasic()
         XposedHelpers.callMethod(opt, "setLaunchWindowingMode", 5)
         XposedHelpers.callMethod(opt, "setMiuiConfigFlag", 2)
 
@@ -139,13 +128,30 @@ object SystemFreeformAndMultiWindowHooks {
         })
     }
 
+    private class RecentWindowLaunch(val context: Context, val pkg: String, val restoring: Boolean)
+
+    private fun prepareRecentWindow(supervisor: Any, taskId: Int, safeOptions: Any): RecentWindowLaunch? {
+        val options = XposedHelpers.callMethod(safeOptions, "getOptions", supervisor) as? ActivityOptions
+        if (options != null && XposedHelpers.callMethod(options, "getLaunchRootTask") != null) return null
+        val pkg = getTaskPackageName(supervisor, taskId, options) ?: return null
+        if (StickyWindowSettings.isBlocked(pkg)) return null
+        val floating = options != null && XposedHelpers.callMethod(options, "getLaunchWindowingMode") == 5
+        val restoring = fwApps.containsKey(pkg)
+        if (floating == restoring) return null
+        val service = XposedHelpers.getObjectField(supervisor, "mService")
+        val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return null
+        if (restoring) {
+            val patched = patchActivityOptions(context, options, pkg)
+            XposedHelpers.setObjectField(safeOptions, "mOriginalOptions", patched)
+        }
+        return RecentWindowLaunch(context, pkg, restoring)
+    }
+
     @JvmStatic
     fun StickyFloatingWindowsHook(lpparam: SystemServerStartingParam) {
-        val fwBlackList = listOf("com.miui.securitycenter", "com.miui.home", "com.android.camera")
-
         ModuleHelper.hookAllMethods("com.android.server.wm.ActivityStarterInjector", lpparam.classLoader, "modifyLaunchActivityOptionIfNeed", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null || !Modifier.isPublic(param.member.modifiers) || param.getArgsCount() <= 5) return
+                if (param.isSkipped || param.throwable != null || !Modifier.isPublic(param.member.modifiers) || param.getArgsCount() <= 5) return
                 val intent = param.getArg(5) as? Intent ?: return
                 val pkgName = intent.component?.packageName ?: return
                 val mContext: Context? = try {
@@ -155,7 +161,7 @@ object SystemFreeformAndMultiWindowHooks {
                     val mService = XposedHelpers.getObjectField(param.getArg(0), "mService")
                     XposedHelpers.getObjectField(mService, "mContext") as? Context
                 }
-                if (mContext == null || fwBlackList.contains(pkgName)) return
+                if (mContext == null || StickyWindowSettings.isBlocked(pkgName)) return
 
                 val options = param.result as? ActivityOptions
                 val windowingMode = if (options == null) -1 else XposedHelpers.callMethod(options, "getLaunchWindowingMode") as? Int ?: -1
@@ -175,38 +181,25 @@ object SystemFreeformAndMultiWindowHooks {
         })
 
         ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskSupervisor", lpparam.classLoader, "startActivityFromRecents", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.getArgsCount() != 4) return
-                val safeOptions = param.getArg(3) ?: return
-                val pkg = XposedHelpers.removeAdditionalInstanceField(safeOptions, "startPackageName") as? String ?: return
-                if (param.throwable != null || (param.result as? Int ?: return) < 0) return
-                val service = XposedHelpers.getObjectField(param.thisObject, "mService")
-                val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
-                if (fwApps.putIfAbsent(pkg, Pair(0f, null)) == null) storeFwAppsInSetting(context)
-            }
-
-            override fun before(param: BeforeHookCallback) {
-                if (param.getArgsCount() != 4) return
-                val safeOptions = param.getArg(3) ?: return
-                val options = XposedHelpers.callMethod(safeOptions, "getOptions", param.thisObject) as? ActivityOptions
-                if (options != null) {
-                    val windowToken = XposedHelpers.callMethod(options, "getLaunchRootTask")
-                    if (windowToken != null) return
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                if (chain.args.size != 4) return chain.proceed()
+                val supervisor = chain.thisObject ?: return chain.proceed()
+                val taskId = chain.getArg(2) as? Int ?: return chain.proceed()
+                val safeOptions = chain.getArg(3) ?: return chain.proceed()
+                val launch = ModuleHelper.guarded<RecentWindowLaunch?>("sticky.prepare", null) {
+                    prepareRecentWindow(supervisor, taskId, safeOptions)
+                } ?: return chain.proceed()
+                val result = chain.proceed()
+                // SDK 33 ActivityManager.isStartResultSuccessful excludes cancellation and abort results.
+                if (result is Int && result in 0..99) ModuleHelper.guarded("sticky.started") {
+                    if (launch.restoring) {
+                        val intent = Intent(StickyWindowSettings.DISMISS_RECENTS).setPackage("com.miui.home")
+                        launch.context.sendBroadcast(intent.putExtra("package", launch.pkg))
+                    } else if (fwApps.putIfAbsent(launch.pkg, Pair(0f, null)) == null) {
+                        storeFwAppsInSetting(launch.context)
+                    }
                 }
-                val pkgName = getTaskPackageName(param.thisObject ?: return, param.getArg(2) as? Int ?: return, options)
-                if (pkgName == null || fwBlackList.contains(pkgName)) return
-                val windowingMode = if (options == null) -1 else XposedHelpers.callMethod(options, "getLaunchWindowingMode") as? Int ?: -1
-                if (windowingMode == 5) {
-                    if (!fwApps.containsKey(pkgName)) XposedHelpers.setAdditionalInstanceField(safeOptions, "startPackageName", pkgName)
-                } else if (fwApps.containsKey(pkgName)) {
-                    val mService = XposedHelpers.getObjectField(param.thisObject, "mService")
-                    val mContext = XposedHelpers.getObjectField(mService, "mContext") as? Context ?: return
-                    val patched = patchActivityOptions(mContext, options, pkgName)
-                    XposedHelpers.setObjectField(safeOptions, "mOriginalOptions", patched)
-                    val intent = Intent(GlobalActions.ACTION_PREFIX + "dismissRecentsWhenFreeWindowOpen")
-                    intent.putExtra("package", pkgName)
-                    mContext.sendBroadcast(intent)
-                }
+                return result
             }
         })
 
@@ -232,7 +225,7 @@ object SystemFreeformAndMultiWindowHooks {
                 if (skip == true || param.throwable != null) return
                 val stack = param.getArg(1) ?: return
                 val pkg = XposedHelpers.callMethod(stack, "getStackPackageName") as? String ?: return
-                if (pkg in fwBlackList || !fwApps.containsKey(pkg)) return
+                if (StickyWindowSettings.isBlocked(pkg) || !fwApps.containsKey(pkg)) return
                 val service = XposedHelpers.getObjectField(param.thisObject, "mService")
                 val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
                 if (fwApps.remove(pkg) != null) storeFwAppsInSetting(context)
@@ -246,11 +239,12 @@ object SystemFreeformAndMultiWindowHooks {
 
         ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskManagerService", lpparam.classLoader, "launchSmallFreeFormWindow", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.isSkipped || param.throwable != null) return
                 val taskId = XposedHelpers.getObjectField(param.getArg(0), "taskId")
                 val mMiuiFreeFormManagerService = XposedHelpers.getObjectField(param.thisObject, "mMiuiFreeFormManagerService")
                 val miuiFreeFormActivityStack = XposedHelpers.callMethod(mMiuiFreeFormManagerService, "getMiuiFreeFormActivityStack", taskId)
                 val pkgName = XposedHelpers.callMethod(miuiFreeFormActivityStack, "getStackPackageName") as? String ?: return
-                if (fwBlackList.contains(pkgName)) return
+                if (StickyWindowSettings.isBlocked(pkgName)) return
                 if (!fwApps.containsKey(pkgName)) {
                     fwApps[pkgName] = Pair(0f, null)
                     val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
@@ -261,6 +255,7 @@ object SystemFreeformAndMultiWindowHooks {
 
         ModuleHelper.findAndHookMethod("com.android.server.wm.ActivityTaskManagerService", lpparam.classLoader, "onSystemReady", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.isSkipped || param.throwable != null) return
                 val service = param.thisObject
                 val mContext = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
                 restoreFwAppsInSetting(mContext)
@@ -298,7 +293,7 @@ object SystemFreeformAndMultiWindowHooks {
                 if (skipFreeFormStateClear) {
                     XposedHelpers.setAdditionalInstanceField(param.thisObject, "skipFreeFormStateClear", false)
                 } else {
-                    if (fwBlackList.contains(pkgName)) return
+                    if (StickyWindowSettings.isBlocked(pkgName)) return
                     val mMiuiFreeFormManagerService = XposedHelpers.getObjectField(param.thisObject, "mMiuiFreeFormManagerService")
                     val miuiFreeFormActivityStack = XposedHelpers.callMethod(mMiuiFreeFormManagerService, "getMiuiFreeFormActivityStack", param.getArg(0))
                     if (fwApps.containsKey(pkgName)) {

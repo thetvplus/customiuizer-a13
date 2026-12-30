@@ -43,6 +43,12 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 
 七份桌面包的 DEX 头摘要不符，以下[列表过滤调用链](../../tools/dexsql/launcher_appearance_contract.sql)仅作线索。`getRecentTasksForceIncludingTaskIdIfValid` 根据 `needRemoveTask` 的结果调用列表迭代器的 `remove`。单任务过滤先读 `topActivity`，缺失时再读 `baseIntent` 的组件。模块按主任务匹配应用，保留原生已过滤的结果与异常。SDK 33 主机测试覆盖了这两种组件来源和名单更新，设备上还需确认返回桌面、任务恢复和分屏组合。
 
+### 浮动窗口记住状态
+
+- 六套 [services](../../tools/dexsql/maintenance_targets.sql) 都声明了四参数的 `ActivityTaskSupervisor.startActivityFromRecents`，返回整数。启动选项由 `SafeActivityOptions.getOptions(ActivityTaskSupervisor)` 读取。框架包的 DEX 头摘要不符，`ActivityManager.isStartResultSuccessful` 的 0 至 99 范围另用 Robolectric 的 SDK 33 框架字节码核对。此入口仅在系统返回成功时记录新的窗口状态或发送关闭最近任务的广播。
+- [七份桌面包](../../tools/dexsql/launcher_appearance_contract.sql)的相关解码仅作线索。`PerformLaunchAction.run` 同步进入桌面启动和转场逻辑。`TaskView.getActivityOptions(Launcher, boolean, boolean)` 分别选用桌面转场、任务卡片转场或自定义动画。仅对完整包名匹配的桌面转场切换到卡片分支。接收广播的容器在脱离窗口时释放，替换前的回调不再操作界面。
+- 主机测试还覆盖记录损坏、同名前缀、嵌套启动、容器替换和重新挂载。实机待验包括小窗启动、全屏切回、最近任务关闭时机和广播送达。POCO 仅作对照，保留小米桌面的安装范围。
+
 ### 停用通知中心亮度滑块
 
 - 六套 SystemUI 的[调用链](../../tools/dexsql/maintenance_targets.sql)显示，通知中心、独立亮度对话框和镜像窗口共用滑块工厂。`BrightnessSliderView.dispatchTouchEvent` 先向镜像转发，再向子控件分发。仅拦截子控件触摸会漏掉镜像，按滑块类型全局拦截则会影响对话框。

@@ -228,6 +228,15 @@ WHERE method = 'Lcom/android/systemui/settings/brightness/ToggleSeekBar;->onTouc
                  'Landroid/widget/SeekBar;->onTouchEvent(Landroid/view/MotionEvent;)Z')
 ORDER BY callee;
 
+-- Remembered windows: verify the recents launch result and safe options owner in services.
+SELECT d.entry_name, m.method_descriptor
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE m.method_descriptor IN (
+    'Lcom/android/server/wm/ActivityTaskSupervisor;->startActivityFromRecents(IIILcom/android/server/wm/SafeActivityOptions;)I',
+    'Lcom/android/server/wm/SafeActivityOptions;->getOptions(Lcom/android/server/wm/ActivityTaskSupervisor;)Landroid/app/ActivityOptions;',
+    'Lcom/android/server/wm/RootWindowContainer;->anyTaskForId(IILandroid/app/ActivityOptions;Z)Lcom/android/server/wm/Task;'
+) ORDER BY m.method_descriptor;
+
 -- MIUI gestures: status bar and control center share the display controller, not touch state.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
