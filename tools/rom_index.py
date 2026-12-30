@@ -15,7 +15,7 @@ import sys
 import tempfile
 import zipfile
 
-from tools.rom_catalog import SCOPES, dex_entries, dexsql_executable, identity, locate, sha256
+from tools.rom_catalog import SCOPES, batches, dex_entries, dexsql_executable, identity, locate, sha256
 
 
 def stamp(path):
@@ -274,14 +274,17 @@ def search(db, root, rows, args):
             else:
                 missing[i] = key
         if missing:
-            output = run_query(exe, root / owner["path"], cache if saved["stamp"] else None,
-                               [sql[i] for i in missing])
-            calls += 1
-            for (i, key), data in zip(missing.items(), tables(output, len(missing))):
-                matches[i] = data
-                encoded = json.dumps(data, separators=(",", ":"))
-                if len(encoded) <= 65536:
-                    pending.append((key, encoded))
+            def execute(group):
+                return run_query(exe, root / owner["path"], cache if saved["stamp"] else None,
+                                 [sql[i] for i in group])
+
+            for indices, output in batches(list(missing), execute):
+                calls += 1
+                for i, data in zip(indices, tables(output, len(indices))):
+                    matches[i] = data
+                    encoded = json.dumps(data, separators=(",", ":"))
+                    if len(encoded) <= 65536:
+                        pending.append((missing[i], encoded))
         for i, query in enumerate(queries):
             data = matches[i]
             query["results"].append(dict(

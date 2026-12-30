@@ -73,6 +73,50 @@ class RomCatalogTest(unittest.TestCase):
         self.assertEqual([base + sql, base + sql[:2], base + sql[2:], base + sql[2:3]],
                          [call.args[0] for call in run.call_args_list])
 
+    def test_decode_uses_the_declaring_file_even_when_a_reference_precedes_it(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"reference"))
+            archive.writestr("classes2.dex", self.dex(b"definition"))
+        name = "Lpkg/Clock;->updateTime()V"
+        target = {"file_id": 1, "method_descriptor": name}
+        args = [str(self.root), "services", "--decode", name, "--decode", name]
+        found = catalog.subprocess.CompletedProcess([], 0, json.dumps(target).encode())
+        with patch.object(catalog.subprocess, "run", side_effect=[found, catalog.subprocess.CompletedProcess([], 0)]) as run, \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(0, catalog.main(args))
+        lookup, decode = [call.args[0] for call in run.call_args_list]
+        self.assertIn("FROM class_methods", lookup[-1])
+        self.assertEqual(lookup[-1].count(name), 1)
+        self.assertEqual(decode[1:], ["decode", "--input", str(self.path), "--file-id", "1", "--method", name])
+        for rows in ([], [target, dict(target, file_id=0)]):
+            data = "\n".join(map(json.dumps, rows)).encode()
+            with self.subTest(rows=rows), patch.object(catalog.subprocess, "run",
+                    return_value=catalog.subprocess.CompletedProcess([], 0, data)) as run, \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(1, catalog.main(args))
+                run.assert_called_once()
+
+    def test_decode_rejects_unverified_code_and_ambiguous_input(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"corrupt", stale=True))
+            archive.writestr("classes2.dex", self.dex(b"ok"))
+        name = "Lpkg/C;->f()I"
+        with patch.object(catalog.subprocess, "run") as run, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            for args in (["services", "--decode", name], ["services", "settings", "--decode", name],
+                         ["services", "--dex", "classes2.dex", "--decode", "f"]):
+                self.assertEqual(1, catalog.main([str(self.root), *args]))
+            run.assert_not_called()
+        data = json.dumps({"method_descriptor": name, "file_id": 0}).encode()
+        with patch.object(catalog.subprocess, "run", side_effect=[
+                catalog.subprocess.CompletedProcess([], 0, data), catalog.subprocess.CompletedProcess([], 9)]) as run, \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(9, catalog.main([str(self.root), "services", "--dex", "classes2.dex", "--decode", name]))
+        first, second = [call.args[0] for call in run.call_args_list]
+        selected = Path(second[second.index("--input") + 1])
+        self.assertEqual(first[first.index("--input") + 1], str(selected))
+        self.assertEqual(selected.name, "classes2.dex")
+        self.assertFalse(selected.exists())
+
     def test_wrong_sdk_and_damaged_secondary_dex_stop_before_query(self):
         with zipfile.ZipFile(self.path, "w") as archive:
             archive.writestr("classes.dex", self.dex(b"first"))
@@ -248,6 +292,26 @@ class RomCatalogTest(unittest.TestCase):
         self.assertEqual(self.index(*args)["answer_hits"], 1)
         self.path.write_bytes(b"changed")
         self.index(*args, error="Host changed")
+
+    @patch.object(rom_index, "engine", return_value=("dexsql", "v2"))
+    @patch.object(rom_index, "run")
+    def test_index_splits_long_commands_and_never_caches_a_partial_answer(self, run, _engine):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"body"))
+        too_long = OSError()
+        too_long.winerror = 206
+        run.side_effect = ["", "| entry_name |\n| classes.dex |"]
+        self.index("update")
+        args = ["compare", "class", "TypeA", "TypeB", "--component", "services", "--limit", "1"]
+        first, second = "| dex_row |\n| V41:V42 |", "| dex_row |\n| V43:V44 |"
+        run.side_effect = [too_long, first, ValueError("batch failed")]
+        self.index(*args, error="batch failed")
+        self.assertEqual(self.index("status")["answers"], 0)
+        run.side_effect = [too_long, first, second]
+        result = self.index(*args)
+        self.assertEqual(result["dexsql_calls"], 2)
+        self.assertEqual([q["results"][0]["rows"] for q in result["queries"]], [[["A", "B"]], [["C", "D"]]])
+        self.assertEqual(self.index(*args)["answer_hits"], 2)
 
     def test_incomplete_dexsql_batch_is_not_an_empty_result(self):
         with self.assertRaisesRegex(ValueError, "Expected 2"):

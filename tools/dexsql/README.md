@@ -18,13 +18,13 @@ python -m tools.rom_index search callers 'Lcom/android/systemui/SystemUIApplicat
 - `update` 按 [SCOPES](../rom_catalog.py) 的明确路径找宿主，检查系统版本和分区一致性。只写样本父目录的 `.index`。增量更新复用未变化文件的结果，按 SHA-256 共享官方缓存。替换镜像且保留时间戳、缓存损坏或需重新取证时用 `update --rebuild`。
 - 从 0.1.1 升级后运行一次 `update`。新版使用 `cache.dxa3`，缓存查询需同时传入原件。Windows 版 0.2.0 有时成功退出却未写出文件，此时工具校验原件的 DEX 条目后直接查询，`status` 中的 `direct` 单独统计这些输入。已登记的缓存损坏或丢失仍会报错。
 - `search` 和 `compare` 共用检索，按内容列出所有匹配来源。用 `--rom` 按目录名子串筛选，`launcher` 同时覆盖小米和 POCO 桌面。只列发现的宿主，先用 `locate` 核对覆盖。不要用一个 ROM 的文件编号关联另一个 ROM。
-- 同批可查 1–16 个不同的 `class / method / field / string / callers / callees / accesses` 同类目标。默认字面子串，`--exact` 精确匹配。每个目标在每份内容中默认返回 20 行，最多 100 行，按 `next_offset` 用 `--offset` 续查。字符串展示前 240 个字符与总长度。
+- 同批可查 1–16 个不同的 `class / method / field / string / callers / callees / accesses` 同类目标。默认字面子串，`--exact` 精确匹配。每个目标在每份内容中默认返回 20 行，最多 100 行，按 `next_offset` 用 `--offset` 续查。字符串展示前 240 个字符与总长度。Windows 命令行过长时按查询拆批，保持顺序。任一批失败都不写入本轮结果。
 - `DEX_STATIC` 表示通过 DEX 检查的静态命中。仅 SHA-1 头摘要不一致时标记整个宿主为 `CLUE_ONLY`，列出异常条目。用 `--strict` 排除这些宿主。DEX 头、长度、分卷序号、ZIP 条目 CRC 或 Adler-32 错误不能放行。检查不覆盖 APK 签名、其他资源及动态加载的 DEX。
 - 每次查询核对选中来源及共享缓存绑定的原件。结果缓存上限 128 条，每条至多 64 KiB。`--fresh` 跳过结果复用，由官方引擎重新查询。检查 `skipped` 和分页，零行不能证明运行时不存在目标。
 
 ## 从解包目录查询
 
-在仓库根目录运行。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers` 和 `--accesses` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
+在仓库根目录运行。每次传入一个 ROM 根目录，`--query`、`--definitions`、`--callers`、`--accesses` 和 `--decode` 均可重复。相同输入和查询只处理一次。Windows 在启动 DexSQL 前报告命令行过长时，目录工具按完整 SQL 语句拆成小批，保留全部输入、顺序和行数限制，任一批失败即停止。
 
 ```sh
 python -m tools.rom_catalog "$ROM" services --query telephony_contract --query telephony_callers
@@ -40,9 +40,12 @@ python -m tools.rom_catalog "$ROM" systemui miui-services --query ui_rendering_c
 python -m tools.rom_catalog "$ROM" systemui --accesses 'Lcom/android/systemui/statusbar/policy/BluetoothControllerImpl;->mIsActive:Z'
 python -m tools.rom_catalog "$ROM" services --definitions 'Lcom/android/server/TelephonyRegistry$Record;'
 python -m tools.rom_catalog "$ROM" systemui --callers 'Lcom/android/systemui/SystemUIApplication;->onCreate()V'
+python -m tools.rom_catalog "$ROM" systemui --decode 'Lcom/miui/clock/MiuiBaseClock;->updateTime()V'
 ```
 
 `--definitions` 接受完整类、方法或字段描述符。类查询包含该类及其直接声明的成员。`--callers` 追直接调用，`--accesses` 区分读写。结果的 `source_path` 与 `entry_name` 指向声明或访问所在文件。不要把另一个 DEX 的同号索引当成同一个成员。
+
+`--decode` 在单个宿主中按完整方法描述符查 `class_methods`，再带声明所在分卷的 `file_id` 解码。若前一分卷仅有引用，DexSQL 0.2.0 直接按方法名解码可能报未找到。指定范围内无声明时停止，有多份声明时用 `--dex` 指定要核对的分卷。查询的 `--limit` 不截断声明检查。
 
 只传目录和作用域即可检查文件。支持 `framework`、`miui-framework`、`services`、`miui-services`、`systemui`、`plugin`、`screenshot`、`settings`、`home` 和 `security` 等作用域，完整列表见 `--help`。按 system / product 属性核对 SDK 与系统版本，只选明确的分区路径，拒绝重复候选。输出文件 SHA-256，检查主 DEX 与多 DEX 序号连续性，逐个核对 ZIP CRC、SHA-1 头摘要及 Adler-32。默认整包检查中任一失败则本批不执行查询。显式添加 `--clues` 时，单独的 SHA-1 头摘要不一致可作线索，输出标明涉及条目。此检查不覆盖 APK 资源或签名，也不能证明固件来源。需核查剩余独立输入时另起一批。使用 `--limit` 时只取样，不据此统计总量。
 
