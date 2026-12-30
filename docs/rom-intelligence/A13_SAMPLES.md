@@ -19,6 +19,15 @@
 
 六套 SystemUI 均声明 `SystemUIApplication.onCreate()V`、`KeyguardPINView.onFinishInflate()V` 和 `View[][]` 类型的 `mViews`。实际主题布局仍须在运行时核对。
 
+### 安全中心应用排序与详情
+
+[维护查询](../../tools/dexsql/maintenance_targets.sql)中，两套 xaga、zeus、veux 和 viva 的安全中心通过 DEX 校验。fuxi 仅作线索。五套已校验样本的调用关系一致。
+
+- `AppManagerMainActivity` 同时持有 `ManageFragment` 和 `AppFragment`。前者在 `onSaveInstanceState` 保存 `current_sory_type`，在 `onActivityCreated(Bundle)` 读取该键。初始排序只应用于尚未保存选择的列表。
+- `AMAppInfomationActivity` 把 `am_app_pkgname` 和 `am_app_uid` 写入片段参数。`AMAppInformationFragment.onCreatePreferences` 从参数取得包名和用户，再查询 `PackageInfo`。添加信息行的方法名称随版本变化，均可定位到唯一的三个字符串参数、无返回值的实例方法。
+
+SDK 33 主机测试覆盖排序恢复、页面替换、同名原生条目和跨用户启动。实机仍需核对应用列表旋转、详情页返回及分身应用启动。
+
 ### 桌面、模糊与截图
 
 [界面调用链查询](../../tools/dexsql/ui_rendering_contract.sql) 逐包核对上述六套 ROM 的 SystemUI、miui-services、桌面和截图，另查 veux 的 POCO 桌面。七个桌面包和六个截图包均通过 Android SDK 的 APK v3 校验。DEX 头摘要不符的结果仍标为 `CLUE_ONLY`，另用 `decode` 核对原包的调用顺序和分支。

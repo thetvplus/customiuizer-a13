@@ -182,10 +182,37 @@ WHERE method_kind IS NOT NULL
   AND name = 'onClickInfoItem'
 ORDER BY file_id, descriptor;
 
+-- SecurityCenter: distinguish the app list from the landing page and trace the app-info arguments.
+SELECT DISTINCT method, value FROM method_strings
+WHERE method_class LIKE 'Lcom/miui/appmanager/%'
+  AND value IN ('current_sory_type','current_sort_type','am_app_pkgname','am_app_uid')
+ORDER BY method, value;
+
+SELECT d.entry_name, f.field_descriptor FROM class_fields f JOIN dex_files d USING (file_id)
+WHERE (f.class_descriptor = 'Lcom/miui/appmanager/AppManagerMainActivity;' AND f.field_descriptor LIKE '%Fragment;')
+   OR (f.class_descriptor = 'Lcom/miui/appmanager/fragment/AMAppInformationFragment;'
+       AND f.field_descriptor LIKE '%:Landroid/content/pm/PackageInfo;')
+ORDER BY d.entry_name, f.field_descriptor;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (method_class = 'Lcom/miui/appmanager/fragment/ManageFragment;'
+       AND method_name IN ('onActivityCreated','onSaveInstanceState') AND callee_name IN ('getInt','putInt'))
+   OR (method_class = 'Lcom/miui/appmanager/AMAppInfomationActivity;' AND method_name = 'onCreate'
+       AND callee_name IN ('getIntent','getIntExtra','getStringExtra','setArguments'))
+   OR (method_class = 'Lcom/miui/appmanager/fragment/AMAppInformationFragment;'
+       AND callee_name IN ('getArguments','getUserId','getKey','setKey','addPreference'))
+ORDER BY method, callee;
+
 -- SecurityCenter: app details and battery handler. Compare only validated DEX entries.
 SELECT d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE (m.class_descriptor = 'Lcom/miui/appmanager/ApplicationsDetailsActivity;' AND m.method_name IN ('initView', 'onClick'))
+   OR (m.class_descriptor = 'Lcom/miui/appmanager/fragment/AMAppInformationFragment;'
+       AND (m.method_name IN ('onCreatePreferences','onPreferenceTreeClick')
+            OR m.method_descriptor LIKE '%(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V'))
+   OR (m.class_descriptor = 'Landroidx/preference/PreferenceFragmentCompat;'
+       AND m.method_name IN ('findPreference','getPreferenceScreen')
+       AND EXISTS (SELECT 1 FROM classes WHERE descriptor = 'Lcom/miui/appmanager/fragment/AMAppInformationFragment;'))
    OR (m.class_descriptor LIKE 'Lcom/miui/powercenter/BatteryFragment$%;' AND m.method_name = 'handleMessage')
 ORDER BY d.entry_name, m.method_descriptor;
 

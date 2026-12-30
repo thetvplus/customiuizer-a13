@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
@@ -73,7 +74,6 @@ import java.util.Arrays
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.atomic.AtomicBoolean
 
 @SuppressLint("StaticFieldLeak")
 object Various {
@@ -82,12 +82,56 @@ object Various {
         "com.lbe.security.miui", "com.miui.securitycenter", "com.miui.packageinstaller"
     )
 
+    private const val APP_INFO_ROW = "customiuizer.appInfoRow"
+
+    private class AppInfoPage(
+        val fragment: Any, val screen: Any, val activity: Activity, val pkg: String, val app: ApplicationInfo, val version: Long
+    )
+
+    // Additional fields must not retain the host through its preference hierarchy.
+    private class AppInfoRow(val key: String, val title: String, page: AppInfoPage) {
+        private val fragment = WeakReference(page.fragment)
+        private val screen = WeakReference(page.screen)
+        private val activity = WeakReference(page.activity)
+        private val pkg = page.pkg
+        private val uid = page.app.uid
+
+        fun belongsTo(page: AppInfoPage) = fragment.get() === page.fragment && screen.get() === page.screen &&
+            activity.get() === page.activity && pkg == page.pkg && uid == page.app.uid
+    }
+
+    private class AppInfoAccess(fragment: Class<*>, private val host: Class<*>) {
+        private val info = fragment.declaredFields.single {
+            it.type == PackageInfo::class.java && !Modifier.isStatic(it.modifiers)
+        }.apply { isAccessible = true }
+        private val getActivity = fragment.getMethod("getActivity")
+        private val arguments = fragment.getMethod("getArguments")
+        private val screen = fragment.getMethod("getPreferenceScreen")
+        val find = fragment.getMethod("findPreference", CharSequence::class.java)
+        val add = XposedHelpers.findMethodsByExactParameters(
+            fragment, Void.TYPE, String::class.java, String::class.java, String::class.java
+        ).single { !Modifier.isStatic(it.modifiers) }
+
+        fun current(fragment: Any): AppInfoPage? {
+            val activity = getActivity.invoke(fragment) as? Activity ?: return null
+            if (!host.isInstance(activity) || activity.isFinishing || activity.isDestroyed) return null
+            val args = arguments.invoke(fragment) as? Bundle ?: return null
+            val target = info.get(fragment) as? PackageInfo ?: return null
+            val pkg = args.getString("am_app_pkgname") ?: return null
+            val app = target.applicationInfo ?: return null
+            if (pkg.isBlank() || pkg != target.packageName || pkg != app.packageName ||
+                app.uid < 0 || app.uid != args.getInt("am_app_uid", -1)) return null
+            return AppInfoPage(fragment, screen.invoke(fragment) ?: return null, activity, pkg, app, target.longVersionCode)
+        }
+    }
+
     @JvmStatic
     fun AppInfoHook(lpparam: PackageReadyParam) {
         val loader = lpparam.classLoader
         val fragmentClass = XposedHelpers.findClassIfExists(
             "com.miui.appmanager.fragment.AMAppInformationFragment", loader
         ) ?: return
+        val activityClass = XposedHelpers.findClassIfExists("com.miui.appmanager.AMAppInfomationActivity", loader) ?: return
         val preferenceClass = XposedHelpers.findClassIfExists("androidx.preference.Preference", loader) ?: return
         val create = XposedHelpers.findMethodExactIfExists(
             fragmentClass, "onCreatePreferences", Bundle::class.java, String::class.java
@@ -95,109 +139,79 @@ object Various {
         val click = XposedHelpers.findMethodExactIfExists(
             fragmentClass, "onPreferenceTreeClick", preferenceClass
         )?.takeIf { it.returnType == Boolean::class.javaPrimitiveType } ?: return
-        val (packageField, addPreference, getActivity) = try {
-            val packageField = XposedHelpers.findFirstFieldByExactType(fragmentClass, PackageInfo::class.java)
-            val addPreference = XposedHelpers.findMethodsByExactParameters(
-                fragmentClass, Void.TYPE, String::class.java, String::class.java, String::class.java
-            ).singleOrNull() ?: return
-            val getActivity = fragmentClass.getMethod("getActivity")
-            if (!Activity::class.java.isAssignableFrom(getActivity.returnType)) return
-            Triple(packageField, addPreference, getActivity)
+        val access = try {
+            AppInfoAccess(fragmentClass, activityClass)
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             return
         }
-        val clickHandle = ModuleHelper.hookMethod(click, appInfoPreferenceClickHook(packageField, getActivity)) ?: return
+        val clickHandle = ModuleHelper.hookMethod(click, appInfoPreferenceClickHook(access)) ?: return
         val createHandle = ModuleHelper.hookMethod(create, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.throwable != null) return
                 val fragment = param.thisObject ?: return
-                val info = packageField.get(fragment) as? PackageInfo ?: return
-                val activity = getActivity.invoke(fragment) as? Activity ?: return
-                val resources = ModuleHelper.getModuleRes(activity)
-                fun row(key: String, title: Int, value: String?) {
-                    addPreference.invoke(fragment, key, resources.getString(title), value)
+                val page = access.current(fragment) ?: return
+                val resources = ModuleHelper.getModuleRes(page.activity)
+                fun row(key: String, title: Int, value: String, clickable: Boolean = false) {
+                    if (access.find.invoke(fragment, key) != null) return
+                    val label = resources.getString(title)
+                    access.add.invoke(fragment, key, label, value)
+                    if (!clickable) return
+                    val preference = access.find.invoke(fragment, key) ?: return
+                    XposedHelpers.setAdditionalInstanceField(preference, APP_INFO_ROW, AppInfoRow(key, label, page))
                 }
-                val app = info.applicationInfo
-                row("apk_versioncode", R.string.appdetails_apk_version_code, info.versionCode.toString())
-                row("apk_filename", R.string.appdetails_apk_file, app?.sourceDir)
-                row("data_path", R.string.appdetails_data_path, app?.dataDir)
-                row("app_uid", R.string.appdetails_app_uid, app?.uid?.toString())
-                row("target_sdk", R.string.appdetails_sdk, app?.targetSdkVersion?.toString())
-                row("open_in_store", R.string.appdetails_playstore, "")
-                row("launch_app", R.string.appdetails_launch, "")
+                row("apk_versioncode", R.string.appdetails_apk_version_code, page.version.toString())
+                row("apk_filename", R.string.appdetails_apk_file, page.app.sourceDir.orEmpty(), clickable = true)
+                row("data_path", R.string.appdetails_data_path, page.app.dataDir.orEmpty(), clickable = true)
+                row("app_uid", R.string.appdetails_app_uid, page.app.uid.toString())
+                row("target_sdk", R.string.appdetails_sdk, page.app.targetSdkVersion.toString())
+                row("open_in_store", R.string.appdetails_playstore, "", clickable = true)
+                row("launch_app", R.string.appdetails_launch, "", clickable = true)
             }
         })
         if (createHandle == null) clickHandle.unhook()
     }
 
-    private fun appInfoPreferenceClickHook(packageField: Field, getActivity: Method) = object : MethodHook() {
+    private fun appInfoPreferenceClickHook(access: AppInfoAccess) = object : MethodHook() {
         override fun before(param: BeforeHookCallback) {
-            val frag = param.thisObject ?: return
+            val fragment = param.thisObject ?: return
             val preference = param.getArg(0) ?: return
-            val key = XposedHelpers.callMethod(preference, "getKey") as? String ?: return
-            if (key != "apk_filename" && key != "data_path" && key != "open_in_store" && key != "launch_app") return
-            val act = getActivity.invoke(frag) as? Activity ?: return
-            val packageInfo = packageField.get(frag) as? PackageInfo ?: return
-            when (key) {
-                "apk_filename" -> {
-                    val title = XposedHelpers.callMethod(preference, "getTitle") as? CharSequence
-                    (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-                        ClipData.newPlainText(title, packageInfo.applicationInfo?.sourceDir)
-                    )
-                    Toast.makeText(act, act.resources.getIdentifier("app_manager_copy_pkg_to_clip", "string", act.packageName), Toast.LENGTH_SHORT).show()
-                    param.returnAndSkip(true)
-                }
-                "data_path" -> {
-                    val title = XposedHelpers.callMethod(preference, "getTitle") as? CharSequence
-                    (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-                        ClipData.newPlainText(title, packageInfo.applicationInfo?.dataDir)
-                    )
-                    Toast.makeText(act, act.resources.getIdentifier("app_manager_copy_pkg_to_clip", "string", act.packageName), Toast.LENGTH_SHORT).show()
-                    param.returnAndSkip(true)
+            val row = XposedHelpers.getAdditionalInstanceField(preference, APP_INFO_ROW) as? AppInfoRow ?: return
+            val page = access.current(fragment) ?: return
+            if (!row.belongsTo(page) || access.find.invoke(fragment, row.key) !== preference) return
+            // Only module-created actions carry a binding. A failed launch must not dispatch a second click.
+            param.returnAndSkip(true)
+            val act = page.activity
+            when (row.key) {
+                "apk_filename", "data_path" -> {
+                    val path = if (row.key == "apk_filename") page.app.sourceDir else page.app.dataDir
+                    if (path.isNullOrEmpty()) return
+                    val clipboard = act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+                    clipboard.setPrimaryClip(ClipData.newPlainText(row.title, path))
+                    val copied = act.resources.getIdentifier("app_manager_copy_pkg_to_clip", "string", act.packageName)
+                    if (copied != 0) Toast.makeText(act, copied, Toast.LENGTH_SHORT).show()
                 }
                 "open_in_store" -> {
-                    try {
-                        val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + packageInfo.packageName))
-                        launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        act.startActivity(launchIntent)
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + packageInfo.packageName))
-                        launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        act.startActivity(launchIntent)
+                    fun open(uri: String) {
+                        act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri + page.pkg))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
                     }
-                    param.returnAndSkip(true)
+                    try {
+                        open("market://details?id=")
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        open("https://play.google.com/store/apps/details?id=")
+                    }
                 }
                 "launch_app" -> {
-                    var launchIntent = act.packageManager.getLaunchIntentForPackage(packageInfo.packageName)
-                    if (launchIntent == null) {
-                        try {
-                            Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.appdetails_nolaunch), Toast.LENGTH_SHORT).show()
-                        } catch (t: Throwable) {
-                            RuntimeFatality.throwIfFatal(t)
-                            XposedHelpers.log(t)
-                        }
+                    val launch = act.packageManager.getLaunchIntentForPackage(page.pkg)
+                    if (launch == null) {
+                        Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.appdetails_nolaunch), Toast.LENGTH_SHORT).show()
                     } else {
-                        var user = 0
-                        try {
-                            val uid = act.intent.getIntExtra("am_app_uid", -1)
-                            user = XposedHelpers.callStaticMethod(UserHandle::class.java, "getUserId", uid) as? Int ?: 0
-                        } catch (t: Throwable) {
-                            RuntimeFatality.throwIfFatal(t)
-                            XposedHelpers.log(t)
-                        }
-
-                        launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        if (user != 0) try {
-                            XposedHelpers.callMethod(act, "startActivityAsUser", launchIntent, XposedHelpers.newInstance(UserHandle::class.java, user))
-                        } catch (t: Throwable) {
-                            RuntimeFatality.throwIfFatal(t)
-                            XposedHelpers.log(t)
-                        } else {
-                            act.startActivity(launchIntent)
-                        }
+                        val user = UserHandle.getUserHandleForUid(page.app.uid)
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        if (user == Process.myUserHandle()) act.startActivity(launch)
+                        else XposedHelpers.callMethod(act, "startActivityAsUser", launch, user)
                     }
-                    param.returnAndSkip(true)
                 }
             }
         }
@@ -205,77 +219,73 @@ object Various {
 
     @JvmStatic
     fun checkBundle(context: Context?, bundle: Bundle?): Bundle? {
-        if (context == null) {
-            XposedHelpers.log("AppsDefaultSortHook", "Context is null!")
-            return null
+        if (context == null) return null
+        val option = MainModule.mPrefs.getStringAsInt("various_appsort", 1)
+        if (option !in 2..4 || bundle?.containsKey("current_sory_type") == true ||
+            bundle?.containsKey("current_sort_type") == true) return bundle
+        // Initial order only. A recreated list owns its saved choice and the caller owns the Bundle.
+        return (bundle?.let(::Bundle) ?: Bundle()).apply {
+            putInt("current_sory_type", option - 1)
+            putInt("current_sort_type", option - 1)
         }
-        var newBundle = bundle ?: Bundle()
-        var order = MainModule.mPrefs.getStringAsInt("various_appsort", 1)
-        order -= 1
-        newBundle.putInt("current_sory_type", order)
-        newBundle.putInt("current_sort_type", order)
-        return newBundle
+    }
+
+    private fun applyInitialSort(param: BeforeHookCallback, context: Context?) {
+        val original = param.getArg(0) as? Bundle
+        val updated = checkBundle(context, original) ?: return
+        if (updated !== original) param.args[0] = updated
     }
 
     @JvmStatic
     fun AppsDefaultSortHook(lpparam: PackageReadyParam) {
-        val onActivityCreatedInstalled = AtomicBoolean(false)
-        val xfragCls = XposedHelpers.findClassIfExists("androidx.fragment.app.Fragment", lpparam.classLoader)
-        val fragmentCls = XposedHelpers.findClassIfExists("android.app.Fragment", lpparam.classLoader)
-        val activityCls = XposedHelpers.findClassIfExists("com.miui.appmanager.AppManagerMainActivity", lpparam.classLoader)
-        if (activityCls != null) {
-            val fragType = findDeclaredFragmentFieldType(activityCls, xfragCls, fragmentCls)
-            if (fragType != null) {
-                tryInstallSortOnActivityCreated(fragType, onActivityCreatedInstalled)
-            }
+        val loader = lpparam.classLoader
+        // ManageFragment consumes the order. AppFragment is a different page in the same activity.
+        XposedHelpers.findClassIfExists("com.miui.appmanager.fragment.ManageFragment", loader)?.let {
+            tryInstallSortOnActivityCreated(it)
+            return
         }
 
-        ModuleHelper.findAndHookMethod("com.miui.appmanager.AppManagerMainActivity", lpparam.classLoader, "onCreate", Bundle::class.java, object : MethodHook() {
+        val activity = XposedHelpers.findClassIfExists("com.miui.appmanager.AppManagerMainActivity", loader) ?: return
+        val androidX = XposedHelpers.findClassIfExists("androidx.fragment.app.Fragment", loader)
+        val platform = XposedHelpers.findClassIfExists("android.app.Fragment", loader)
+        fun fragments(host: Class<*>) = host.declaredFields.filter { field ->
+            !Modifier.isStatic(field.modifiers) &&
+                (androidX?.isAssignableFrom(field.type) == true || platform?.isAssignableFrom(field.type) == true)
+        }
+        fun installList(fields: List<Field>): Boolean {
+            val type = fields.singleOrNull()?.type ?: return false
+            if (type == androidX || type == platform || type.name == "com.miui.appmanager.fragment.AppFragment") return false
+            return tryInstallSortOnActivityCreated(type)
+        }
+        val declared = fragments(activity)
+        if (declared.isNotEmpty()) {
+            installList(declared)
+            return
+        }
+
+        // Older hosts may declare the list only on a runtime subclass, or use the activity itself.
+        ModuleHelper.findAndHookMethod(activity, "onCreate", Bundle::class.java, object : MethodHook() {
+            private var installed = false
             override fun before(param: BeforeHookCallback) {
-                param.args[0] = checkBundle(param.thisObject as? Context, param.getArg(0) as? Bundle)
-                if (onActivityCreatedInstalled.get()) return
-                val runtimeClass = param.thisObject?.javaClass ?: return
-                val fragType = findDeclaredFragmentFieldType(runtimeClass, xfragCls, fragmentCls)
-                if (fragType == null) return
-                tryInstallSortOnActivityCreated(fragType, onActivityCreatedInstalled)
+                if (installed) return
+                val host = param.thisObject as? Activity ?: return
+                val fields = if (host.javaClass == activity) declared else fragments(host.javaClass)
+                if (fields.isEmpty()) applyInitialSort(param, host)
+                else installed = installList(fields)
             }
         })
     }
 
-    private fun findDeclaredFragmentFieldType(
-        hostClass: Class<*>,
-        xfragCls: Class<*>?,
-        fragmentCls: Class<*>?
-    ): Class<*>? {
-        for (field in hostClass.declaredFields) {
-            if ((fragmentCls != null && fragmentCls.isAssignableFrom(field.type)) ||
-                (xfragCls != null && xfragCls.isAssignableFrom(field.type))
-            ) {
-                return field.type
-            }
-        }
-        return null
-    }
-
-    private fun tryInstallSortOnActivityCreated(fragmentClass: Class<*>, installed: AtomicBoolean): Boolean {
-        if (installed.get()) return true
+    private fun tryInstallSortOnActivityCreated(fragmentClass: Class<*>): Boolean {
         return try {
-            val unhooks = XposedHelpers.hookAllMethods(fragmentClass, "onActivityCreated", object : MethodHook() {
+            val created = XposedHelpers.findMethodExactIfExists(fragmentClass, "onActivityCreated", Bundle::class.java)
+                ?.takeIf { it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) } ?: return false
+            val getContext = fragmentClass.getMethod("getContext")
+            ModuleHelper.hookMethod(created, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    try {
-                        param.args[0] = checkBundle(
-                            XposedHelpers.callMethod(param.thisObject, "getContext") as? Context,
-                            param.getArg(0) as? Bundle
-                        )
-                    } catch (t: Throwable) {
-                        RuntimeFatality.throwIfFatal(t)
-                        XposedHelpers.log("AppsDefaultSortHook", t.message)
-                    }
+                    applyInitialSort(param, getContext.invoke(param.thisObject) as? Context)
                 }
-            })
-            val ok = unhooks.isNotEmpty()
-            if (ok) installed.set(true)
-            ok
+            }) != null
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log("AppsDefaultSortHook", t.message)
