@@ -29,7 +29,9 @@
 | 返回手势 | 七个桌面包都在创建和配置变更时调用无参 `initScreenSizeAndDensity`。旋转时 `setSize` 复用默认宽度。竖屏分屏可能已占满整条边，底部窗口不参与侧边高度计算。 |
 | 桌面动画与最近任务 | `getSpringForce(FFF)` 的第三参是刚度，`RectFSpringAnim.initAllAnimations` 另读六个字段。最近任务进入与手势复位有提前返回路径，完整模糊会异步提交进度。壁纸动画由 `animateWallpaperZoom` 更新状态并按需调用 `animateZoomOutTo`。 |
 | 多窗口 | 六份 miui-services 均声明 `inResizeBlackList(String)`。桌面菜单先检查任务组合、跨设备流转和投屏，再调用包级浮窗判断。按住任务时需复测菜单状态与无障碍提示。 |
-| 截图预览 | MIUI 14 读取静态 `h0.G0`，HyperOS 1 读取实例 `i.R`。显示、触摸和拖放共用超时，长截图引导独立计时。实机复查连续截图、超时重置及无障碍延时。 |
+| 截图预览 | 显示、触摸和拖放共用超时，长截图引导独立计时。HyperOS 1 为每个预览初始化实例字段 `i.R`。四份 MIUI 14 样本仅提供线索，构造时会读回静态字段 `h0.G0`，可能沿用上次的 12 秒无障碍延时。 |
+
+SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍后仍沿用 12 秒的问题。只有静态时长为 12 秒、用户选择更短时长且确认无障碍已关闭时，才缩短这项延时。实机仍需复查同一进程内切换无障碍、连续截图和拖放后的超时重置。
 
 六套 SystemUI 均命中 `MiuiCollapsedStatusBarFragment.initMiuiViewsOnViewCreated(View)`、`NavigationBar.onInit()`、`NavigationBar.getView()` 和 `PipTaskOrganizer.onTaskAppeared(RunningTaskInfo, SurfaceControl)`。画中画均存在 `mLeash`、`mPipTransitionState` 以及事务工厂。六份 MIUIScreenshot 清单均声明 `READ_FRAME_BUFFER`。运行时仍需验证实际发送权限、连续截图、旋转重建、隐藏状态和画中画任务切换。
 

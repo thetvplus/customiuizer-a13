@@ -9,14 +9,19 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
+import android.view.accessibility.AccessibilityManager
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.MediaHookFailureBoundaryTest.MiuiPreview
+import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
+import tv.withaibuild.customiuizer.utils.FakeXposedInterface
 import tv.withaibuild.customiuizer.utils.GetPathUtils
 import java.io.IOException
 import java.io.OutputStream
@@ -28,6 +33,34 @@ class ScreenshotConfigTest {
     private val previous = prefs.asMap()
 
     @After fun restore() = prefs.replaceSnapshot(previous)
+
+    @Test fun miuiDoesNotCarryOverTheAccessibilityDelayToTheNextOrdinaryPreview() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(AccessibilityManager::class.java)!!
+        val accessibility = shadowOf(manager)
+        val previousModule = XposedHelpers.moduleInst
+        val previousDelay = MiuiPreview.G0
+        FakeXposedInterface.reset()
+        try {
+            XposedHelpers.moduleInst = FakeXposedInterface.create()
+            prefs.replaceSnapshot(mapOf("pref_key_system_screenshot_floattime" to 5))
+            assertTrue(ScreenshotConfig.installTimeout(MiuiPreview::class.java, true))
+            val hook = FakeXposedInterface.recordedHooks.single()
+            accessibility.setEnabled(true)
+            MiuiPreview.G0 = 12_000
+            hook.intercept(MiuiPreview(context, null), context, null)
+            assertEquals(12_000, MiuiPreview.G0)
+            accessibility.setEnabled(false)
+            hook.intercept(MiuiPreview(null, null), null, null)
+            assertEquals(12_000, MiuiPreview.G0)
+            hook.intercept(MiuiPreview(context, null), context, null)
+            assertEquals(5000, MiuiPreview.G0)
+        } finally {
+            MiuiPreview.G0 = previousDelay
+            XposedHelpers.moduleInst = previousModule
+            FakeXposedInterface.reset()
+        }
+    }
 
     @Test fun metadataFollowsTheSwitchWithoutMutatingTheCallersValues() {
         val insert = ScreenshotConfig.Metadata(true)

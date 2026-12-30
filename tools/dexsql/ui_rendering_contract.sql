@@ -52,3 +52,13 @@ WHERE c.callee = 'Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z'
 GROUP BY d.entry_name, f.field
 HAVING COUNT(DISTINCT f.method) >= 2
 ORDER BY f.field;
+
+-- A static preview timeout can carry the accessibility delay into the next instance.
+SELECT DISTINCT d.entry_name, f.method, a.kind, f.field, f.using_type
+FROM method_field_accesses f JOIN dex_files d USING (file_id)
+JOIN class_fields a ON a.file_id = f.file_id AND a.field_idx = f.field_idx
+JOIN method_calls c ON c.file_id = f.file_id AND c.method_idx = f.method_idx
+WHERE f.method_name = '<init>'
+  AND f.field IN ('Lcom/miui/screenshot/h0;->G0:I', 'Lcom/miui/screenshot/i;->R:I')
+  AND c.callee = 'Landroid/view/accessibility/AccessibilityManager;->isEnabled()Z'
+ORDER BY f.method, f.using_type;
