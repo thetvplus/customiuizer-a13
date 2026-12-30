@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.net.wifi.ScanResult
 import android.os.Handler
 import android.provider.Settings
 import android.view.View
@@ -234,8 +235,10 @@ object SystemStatusBarMoreHooks {
                 val text = label.get(param.thisObject) as? TextView ?: return
                 if (!text.isVisible) return
                 val rendered = text.text.toString().toIntOrNull() ?: return
+                // 802.11be has framework code 8. SystemUI labels that generation Wi-Fi 7.
                 val standard = code.getInt(input)
-                if (standard > 0 && rendered != standard) text.text = String.format(text.textLocale, "%d", standard)
+                val generation = if (standard == ScanResult.WIFI_STANDARD_11BE) 7 else standard
+                if (generation > 0 && rendered != generation) text.text = String.format(text.textLocale, "%d", generation)
             }
         })
     }
@@ -261,14 +264,15 @@ object SystemStatusBarMoreHooks {
 
     @JvmStatic
     fun NetworkIndicatorWifi(lpparam: PackageReadyParam) {
-        val hideWifiActivity = object : MethodHook() {
+        val view = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.StatusBarWifiView", lpparam.classLoader) ?: return
+        val indicator = XposedHelpers.findFieldIfExists(view, "mWifiActivityView") ?: return
+        ModuleHelper.hookAllMethods(view, "applyWifiState", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.throwable != null || param.isSkipped || param.getArgsCount() != 1 || param.getArg(0) == null) return
                 if (!MainModule.mPrefs.getBoolean("system_networkindicator_wifi")) return
-                val activity = XposedHelpers.getObjectField(param.thisObject, "mWifiActivityView") as? View ?: return
+                val activity = indicator.get(param.thisObject) as? View ?: return
                 if (activity.isVisible) activity.visibility = View.INVISIBLE
             }
-        }
-        ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarWifiView", lpparam.classLoader, "applyWifiState", hideWifiActivity)
+        })
     }
 }

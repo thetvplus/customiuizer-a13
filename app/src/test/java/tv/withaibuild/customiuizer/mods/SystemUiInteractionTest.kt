@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.res.FakeResources
 import android.content.res.Resources
+import android.net.wifi.ScanResult
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
@@ -493,6 +494,11 @@ class SystemUiInteractionTest {
             assertEquals("$code", wifi.mWifiStandardView.text.toString())
         }
         assertEquals(2, updates)
+        for (code in listOf(ScanResult.WIFI_STANDARD_11BE, ScanResult.WIFI_STANDARD_11BE, ScanResult.WIFI_STANDARD_11AX)) {
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(code, true)))
+            assertEquals(if (code == ScanResult.WIFI_STANDARD_11BE) "7" else "6", wifi.mWifiStandardView.text.toString())
+        }
+        assertEquals(4, updates)
         val failure = IllegalStateException("host")
         assertSame(failure, assertThrows(IllegalStateException::class.java) {
             invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(7, false))) { throw failure }
@@ -502,6 +508,33 @@ class SystemUiInteractionTest {
         wifi.mWifiStandardView.text = custom
         invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true)))
         assertEquals(custom, wifi.mWifiStandardView.text.toString())
+    }
+
+    @Test fun wifiStandardPreservesTheHostWifi7LabelAndSkipsMeteredViews() {
+        MainModule.mPrefs["system_statusbaricons_wifistandard"] = "2"
+        SystemStatusBarMoreHooks.DisplayWifiStandardHook(param)
+        val wifi = StatusBarWifiView(context)
+        val label = wifi.mWifiStandardView
+        val shared = WifiIconState(ScanResult.WIFI_STANDARD_11BE, false)
+        var updates = 0
+        label.doAfterTextChanged { updates++ }
+        repeat(2) { index ->
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(shared)) { args ->
+                val input = args.single() as WifiIconState
+                assertTrue(input.showWifiStandard)
+                assertEquals(ScanResult.WIFI_STANDARD_11BE, input.wifiStandard)
+                if (index == 0) label.text = "7"
+            }
+            assertEquals("7", label.text.toString())
+            assertFalse(shared.showWifiStandard)
+            assertEquals(1, updates)
+        }
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(shared)) {
+            label.visibility = View.GONE
+            label.text = "6"
+        }
+        assertEquals(View.GONE, label.visibility)
+        assertEquals("6", label.text.toString())
     }
 
     @Test fun clearingTheMobileOverrideRestoresTheNativeName() {
@@ -565,6 +598,11 @@ class SystemUiInteractionTest {
         assertThrows(IllegalStateException::class.java) {
             invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true))) { error("host") }
         }
+        assertEquals(View.VISIBLE, activity.visibility)
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(null))
+        assertEquals(View.VISIBLE, activity.visibility)
+        MainModule.mPrefs["system_networkindicator_wifi"] = false
+        update()
         assertEquals(View.VISIBLE, activity.visibility)
     }
 }

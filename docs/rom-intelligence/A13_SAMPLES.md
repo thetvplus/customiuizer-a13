@@ -254,7 +254,7 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 - 三份 services 的 `AlarmManagerService$5.getNextAlarmClock(int)` 先调用 `handleIncomingUser`，再将用户编号交给 `getNextAlarmClockImpl(int)`。兼容逻辑仅在主用户应用查询主用户时使用系统服务上下文的时钟设置。缺失、解析失败或宿主抛错时保留原结果。
 - 两套 MIUI 14 的 `MiuiNextAlarmControllerImpl` 按当前用户检查 `next_alarm_clock_formatted`。策略回调先更新 `mHasAlarm`，再由 `onMiuiAlarmChanged()` 同步两侧图标。基类 `updateAlarm()` 是空方法，不能用它代替可见性回调。
-- `StatusBarWifiView.applyWifiState` 先比较状态，再把副本交给 `initViewState` 或 `updateState`。解码显示 xaga 只在显示标志改变时更新标准数字，fuxi 还检查标准编号及计量标志。仅当原生显示标志与选择不同时向宿主传副本。蓝牙由 `updateBluetooth()` 写入 `mSlotBluetooth`。电量数字、百分号和充电图标在 `updateChargeAndText()` 分别处理。
+- `StatusBarWifiView.applyWifiState` 先比较状态，再把副本交给 `initViewState` 或 `updateState`。两套 xaga 和 zeus 只在显示标志改变时刷新标准数字。fuxi、veux 和 viva 的初始化与后续更新会把 802.11be 的编号 8 显示为 7，更新时还检查标准编号及计量标志。仅当原生显示标志与选择不同时向宿主传副本。漫游时，如果系统没有更新数字，模块会按相同规则刷新，并保留隐藏状态和自定义文字。六套均有流量箭头字段 `mWifiActivityView`，安装时检查该字段。蓝牙由 `updateBluetooth()` 写入 `mSlotBluetooth`。电量数字、百分号和充电图标在 `updateChargeAndText()` 分别处理。
 - 设备验证仍需覆盖跨用户闹钟显示、时区与语言切换、Wi-Fi 漫游、蓝牙连接和主题电池布局。
 
 ## 通知取色与复用

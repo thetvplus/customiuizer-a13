@@ -84,6 +84,14 @@ object CatalogContracts {
                     className = "com.android.systemui.statusbar.StatusBarWifiView",
                     memberName = "applyWifiState"
                 )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "StatusBarWifiView.mWifiActivityView",
+                    operation = HookOperation.FIELD_RESOLUTION,
+                    className = "com.android.systemui.statusbar.StatusBarWifiView",
+                    memberName = "mWifiActivityView"
+                )
             )
         )
     )
