@@ -34,6 +34,44 @@ WHERE (c.method LIKE 'Lcom/android/server/wm/MiuiFreeFormGestureController;->not
           'Lcom/miui/server/input/util/ShortCutActionsUtils;->triggerFunction(Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;Z)Z'))
 ORDER BY d.source_path, d.entry_name, c.method, c.callee;
 
+-- Floating windows: pair services with miui-services, then decode the boolean passed for split.
+SELECT method_descriptor FROM class_methods
+WHERE (class_descriptor = 'Lcom/android/server/wm/ActivityTaskManagerService;'
+       AND method_name IN ('onSystemReady', 'resizeTask', 'launchSmallFreeFormWindow'))
+   OR (class_descriptor = 'Lcom/android/server/wm/ConfigurationContainer;'
+       AND method_name IN ('getRequestedOverrideBounds', 'inFreeformWindowingMode'))
+   OR (class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormActivityStack;'
+       AND method_name IN ('getStackPackageName', 'getFreeFormScale'))
+   OR method_descriptor = 'Lcom/android/server/wm/MiuiFreeFormManagerService;->getMiuiFreeFormActivityStack(I)Lcom/android/server/wm/MiuiFreeFormActivityStackStub;'
+   OR (class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormGesturePointerEventListener;'
+       AND method_name IN ('startFullScreenFromFreeFormAnimation', 'startFullScreenFromSmallAnimation'))
+   OR (class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormWindowMotionHelper;' AND method_name = 'startGestureAnimation')
+   OR (class_descriptor = 'Lcom/android/server/wm/MiuiFreeFormWindowController;' AND method_name = 'startContentAnimation')
+ORDER BY method_descriptor;
+
+SELECT field_descriptor FROM class_fields
+WHERE (class_descriptor = 'Lcom/android/server/wm/ActivityTaskManagerService;'
+       AND field_name IN ('mGlobalLock', 'mMiuiFreeFormManagerService'))
+   OR field_descriptor = 'Lcom/android/server/wm/MiuiFreeFormActivityStack;->mTask:Lcom/android/server/wm/Task;'
+ORDER BY field_descriptor;
+
+-- Automatic transitions may be posted. A request can return before dispatching any animation.
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (callee_class = 'Lcom/android/server/wm/MiuiFreeFormGesturePointerEventListener;'
+       AND callee_name IN ('startFullScreenFromFreeFormAnimation', 'startFullScreenFromSmallAnimation',
+                           'resetStateBeforEnterSplit'))
+   OR (method_class IN ('Lcom/android/server/wm/MiuiFreeFormGesturePointerEventListener;',
+                        'Lcom/android/server/wm/MiuiFreeFormSmallWindowMotionHelper;')
+       AND method_name IN ('startFullScreenFromFreeFormAnimation', 'startFullScreenFromSmallAnimation',
+                           'startShowFullScreenWindow', 'resetStateBeforEnterSplit')
+       AND callee_name IN ('startGestureAnimation', 'startContentAnimation', 'startShowFullScreenWindow',
+                           'notifyFullScreenWidnowModeStart', 'notifyFullScreenWindowModeStart'))
+   OR (method = 'Lcom/android/server/wm/ActivityTaskManagerService;->resizeTask(ILandroid/graphics/Rect;I)Z'
+       AND callee_name IN ('enforceTaskPermission', 'canResizeTask', 'resize'))
+   OR (method = 'Lcom/android/server/wm/Task;->resize(Landroid/graphics/Rect;IZ)Z'
+       AND callee_name IN ('setBounds', 'ensureActivityConfiguration', 'saveLaunchingStateIfNeeded'))
+ORDER BY method, callee;
+
 -- Screen-off keys: check inherited fields in both service jars, then decode the callers for flags and extras.
 SELECT field_descriptor FROM class_fields
 WHERE class_descriptor IN ('Lcom/android/server/policy/PhoneWindowManager;',
@@ -577,6 +615,13 @@ SELECT field_descriptor FROM class_fields
 WHERE (class_descriptor = 'Lcom/android/keyguard/KeyguardPINView;' AND field_name = 'mViews')
    OR (class_descriptor = 'Lcom/android/systemui/statusbar/policy/MiuiStatusBarClockController;'
        AND field_name = 'mClockListeners');
+
+-- Keep framework defaults separate from the service calls and from remembered windows.
+SELECT DISTINCT method, field FROM method_field_accesses
+WHERE method_class = 'Landroid/util/MiuiMultiWindowAdapter;'
+  AND method_name IN ('getFreeformBlackList', 'getFreeformBlackListFromCloud')
+  AND field_name = 'FREEFORM_BLACK_LIST'
+ORDER BY method, field;
 
 -- miui-services references do not establish definitions in miui-framework.
 SELECT descriptor, method_kind FROM methods

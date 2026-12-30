@@ -94,7 +94,7 @@ done
 | `telephony_contract.sql` / `telephony_callers.sql` | 同一 ROM 的 services.jar；API 33 监听记录、分发器及直接调用链。 |
 | `notification_channel_contract.sql` | 同一 ROM 的 SystemUI、Settings、boot framework；渠道设置 ABI 与公开入口，配合 Manifest 与 decode。 |
 | `notification_click_contract.sql` | SystemUI 的通知点击、代发包名与原生窗口参数，services 的分享入口。按需单独查询 framework 和 miui-framework 的声明。 |
-| `maintenance_targets.sql` | 核对 services、Home、安全中心和 SystemUI 的声明与实际调用，包括熄屏按键、最近任务启动选项、独立通知音量、手电筒状态、指纹反馈、菜单和强制关闭签名、侧边栏控件与采样器的调用、电池处理方法读取的弱引用、亮度滑杆的归属、边距、触摸分发、镜像窗口显示顺序和提交。见 [样本结果](../../docs/rom-intelligence/A13_SAMPLES.md)。 |
+| `maintenance_targets.sql` | 核对 services、miui-services、miui-framework、Home、安全中心和 SystemUI 的声明与实际调用，包括熄屏按键、最近任务启动选项、浮动窗口尺寸、全屏转场和分屏、独立通知音量、手电筒状态、指纹反馈、菜单和强制关闭签名、侧边栏控件与采样器的调用、电池处理方法读取的弱引用、亮度滑杆的归属、边距、触摸分发、镜像窗口显示顺序和提交。见 [样本结果](../../docs/rom-intelligence/A13_SAMPLES.md)。 |
 
 1. 先查 [A13 样本](../../docs/rom-intelligence/A13_SAMPLES.md) 与 Hook 调用者。输入、范围和结果已确认则直接复用。来源更换或缺失的 DEX 影响结论时，核对 SHA-256、ZIP 条目 CRC 和有关 DEX 的头摘要。输出成功仍可能来自损坏条目。
 2. 先找定义，记录宿主、split 和 `dex_files.entry_name`；已知描述符直接筛选。发现候选可搜名称或具体调用者，再按完整成员描述符及 ClassLoader 绑定。依赖关系按 `file_id` 连接。比较不同 ROM 只用完整描述符与输入身份。

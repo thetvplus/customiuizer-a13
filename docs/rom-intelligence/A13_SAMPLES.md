@@ -46,8 +46,11 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 ### 浮动窗口记住状态
 
 - 六套 [services](../../tools/dexsql/maintenance_targets.sql) 都声明了四参数的 `ActivityTaskSupervisor.startActivityFromRecents`，返回整数。启动选项由 `SafeActivityOptions.getOptions(ActivityTaskSupervisor)` 读取。框架包的 DEX 头摘要不符，`ActivityManager.isStartResultSuccessful` 的 0 至 99 范围另用 Robolectric 的 SDK 33 框架字节码核对。此入口仅在系统返回成功时记录新的窗口状态或发送关闭最近任务的广播。
+- 六套 services 的 `ActivityTaskManagerService.resizeTask` 先检查权限和任务能否调整尺寸，再调用 `Task.resize`。后者可在 `setBounds` 之后因 Activity 需要重建而返回 false。原调用正常返回后，模块核对当前浮窗模式和任务实际收到的边界，尺寸或缩放改变才保存。
+- 六套 miui-services 的自动全屏请求可在启动动画前返回，也可通过 Handler 延后执行。`MiuiFreeFormGesturePointerEventListener` 从普通或迷你小窗进入全屏时，按实际传给 `startGestureAnimation` 或 `startContentAnimation` 的窗口栈保留记录。手动全屏和进入分屏共用完成回调。分屏路径 `resetStateBeforEnterSplit` 传入 true，保留记录。手动全屏经两参重载传入 false，清除对应应用的记录。
+- 「记住状态」只恢复模块自己的记录，不注册额外的全屏广播接收器。六套 miui-framework 的 `getFreeformBlackList` 和云端读取方法都引用 `FREEFORM_BLACK_LIST`，因 DEX 头摘要不符仅作线索。黑名单由「禁用黑名单」单独控制。
 - [七份桌面包](../../tools/dexsql/launcher_appearance_contract.sql)的相关解码仅作线索。`PerformLaunchAction.run` 同步进入桌面启动和转场逻辑。`TaskView.getActivityOptions(Launcher, boolean, boolean)` 分别选用桌面转场、任务卡片转场或自定义动画。仅对完整包名匹配的桌面转场切换到卡片分支。接收广播的容器在脱离窗口时释放，替换前的回调不再操作界面。
-- 主机测试还覆盖记录损坏、同名前缀、嵌套启动、容器替换和重新挂载。实机待验包括小窗启动、全屏切回、最近任务关闭时机和广播送达。POCO 仅作对照，保留小米桌面的安装范围。
+- 主机测试还覆盖记录损坏、同名前缀、嵌套启动、容器重新挂载、大小调整失败、分屏和两窗口交错转场。实机待验包括小窗启动、尺寸恢复、分屏和全屏切回、最近任务关闭时机和广播送达。POCO 仅作对照，保留小米桌面的安装范围。
 
 ### 停用通知中心亮度滑块
 
@@ -65,7 +68,7 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 
 下文中的“四套”与未标地区的 xaga 指早期复核，xaga 为国行 `TLOCNXM`，veux 为印尼 `V816.0.9.0.TKCIDXM`。旧的分卷缺口只描述当时输入，不能套用到新解包。旧样本未覆盖 zeus、印度 xaga 或新版 veux 的运行时行为。
 
-四套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。miui-framework 的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
+六套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。miui-framework 的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
 
 ## VPN 自动开关
 

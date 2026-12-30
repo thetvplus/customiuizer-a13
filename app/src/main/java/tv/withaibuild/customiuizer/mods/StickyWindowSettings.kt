@@ -41,7 +41,8 @@ internal object StickyWindowSettings {
             } catch (_: NumberFormatException) {
                 continue
             }
-            consume(parts[0], scale, bounds)
+            // Older versions also saved empty bounds during a fullscreen transition.
+            consume(parts[0], scale, bounds?.takeUnless { it.isEmpty })
         }
     }
 }

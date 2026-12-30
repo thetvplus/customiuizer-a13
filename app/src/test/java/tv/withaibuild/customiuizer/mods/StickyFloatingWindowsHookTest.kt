@@ -5,16 +5,22 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
+import android.util.MiuiMultiWindowAdapter
 import android.util.Pair
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import com.android.server.wm.MiuiFreeFormActivityStack
 import com.android.server.wm.MiuiFreeFormGestureController
+import com.android.server.wm.MiuiFreeFormGesturePointerEventListener
+import com.android.server.wm.MiuiFreeFormWindowController
+import com.android.server.wm.MiuiFreeFormWindowMotionHelper
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.SystemFreeformAndMultiWindowHooks.fwApps
@@ -43,11 +49,33 @@ class StickyFloatingWindowsHookTest {
         assertEquals(setOf("maps", "notes"), fwApps.keys)
     }
 
-    private class Service(@JvmField val mContext: Context)
+    @Test fun legacyEmptyBoundsRetainTheAppWithoutApplyingInvalidGeometry() {
+        SystemFreeformAndMultiWindowHooks.unserializeFwApps("maps:0.7:0 0 0 0|notes:0.6:50 20 30 400")
+        assertEquals(setOf("maps", "notes"), fwApps.keys)
+        assertNull(fwApps.getValue("maps").second)
+        assertNull(fwApps.getValue("notes").second)
+    }
+
+    private class Windows {
+        val stacks = mutableMapOf(
+            23 to MiuiFreeFormActivityStack("org.maps"),
+            41 to MiuiFreeFormActivityStack("org.notes")
+        )
+        fun getMiuiFreeFormActivityStack(id: Int) = stacks[id]
+    }
+
+    private class Service(@JvmField val mContext: Context) {
+        val controller = MiuiFreeFormGestureController(mContext)
+        @JvmField val mGlobalLock = Any()
+        @JvmField val mMiuiFreeFormManagerService = Windows()
+        @JvmField val mRootWindowContainer = Root()
+        fun stack(id: Int) = mMiuiFreeFormManagerService.stacks.getValue(id)
+    }
     private class Task(pkg: String) {
         @JvmField val intent = Intent().setComponent(ComponentName(pkg, "Main"))
     }
     private class Root {
+        fun anyTaskForId(id: Int, mode: Int) = Task(if (id == 23) "org.maps" else "org.notes")
         fun anyTaskForId(id: Int, mode: Int, options: ActivityOptions, restore: Boolean) = Task("org.maps")
     }
     private class Supervisor(context: Context) {
@@ -58,13 +86,179 @@ class StickyFloatingWindowsHookTest {
         fun getOptions(supervisor: Supervisor): ActivityOptions = value
     }
 
-    @Test fun cancelledAndFailedRecentLaunchesDoNotMarkAnAppAsFloating() {
+    private fun install(): Service {
         FakeXposedInterface.reset()
         XposedHelpers.moduleInst = FakeXposedInterface.create()
         val prefs = PrefMap<String, Any>()
         prefs["system_fw_sticky"] = true
         val server = refinementRuntime(prefs).lpparam as SystemServerStartingParam
         SystemFreeformAndMultiWindowHooks.StickyFloatingWindowsHook(server)
+        return Service(RuntimeEnvironment.getApplication())
+    }
+
+    // Robolectric owns the AOSP service class. Use its actual method with a MIUI-shaped receiver.
+    private fun Service.dispatch(name: String, args: List<Any?>, result: Any? = null, failure: Throwable? = null): Any? {
+        val record = FakeXposedInterface.recordedHooks.single {
+            it.executable.name == name && it.executable.parameterCount == args.size
+        }
+        val chain = FakeChain(record.executable, this, args, result, failure)
+        return try {
+            record.hook.intercept(chain)
+        } finally {
+            assertEquals(1, chain.proceedCount)
+        }
+    }
+
+    private fun Service.resize(id: Int, bounds: Rect?, applied: Boolean = true, error: Throwable? = null) =
+        dispatch("resizeTask", listOf(id, bounds, 0), applied, error)
+
+    private fun Service.finish(stack: MiuiFreeFormActivityStack, split: Boolean = false) {
+        invokeRecordedRomHook(controller, "notifyFullScreenWindowModeStart",
+            listOf(if (split) 3 else 1, stack, split))
+    }
+
+    @Test fun rememberingWindowsLeavesTheSystemBlacklistAlone() {
+        val service = install()
+        fwApps["org.notes"] = Pair(0f, null)
+        SystemFreeformAndMultiWindowHooks.storeFwAppsInSetting(service.mContext)
+        fwApps.clear()
+        val blocked = MiuiMultiWindowAdapter.FREEFORM_BLACK_LIST
+        blocked.add("com.android.camera")
+        try {
+            service.dispatch("onSystemReady", emptyList())
+            assertEquals(setOf("org.notes"), fwApps.keys)
+            assertEquals(listOf("com.android.camera"), blocked)
+            assertFalse(shadowOf(RuntimeEnvironment.getApplication()).registeredReceivers.any {
+                it.intentFilter.hasAction("miui.intent.action_launch_fullscreen_from_freeform")
+            })
+        } finally {
+            blocked.clear()
+        }
+    }
+
+    @Test fun deniedOrFailedResizesPreserveSavedBoundsAndHostErrors() {
+        val service = install()
+        val original = Pair(0.6f, Rect(10, 20, 130, 240))
+        fwApps["org.maps"] = original
+        val request = Rect(0, 0, 1200, 1900)
+        val failure = SecurityException("resize denied")
+        assertSame(failure, assertThrows(SecurityException::class.java) {
+            service.resize(23, request, error = failure)
+        })
+        assertSame(original, fwApps["org.maps"])
+        assertEquals(false, service.resize(23, request, applied = false))
+        assertSame(original, fwApps["org.maps"])
+        service.stack(23).mTask.floating = false
+        assertEquals(true, service.resize(23, service.stack(23).mTask.bounds))
+        assertSame(original, fwApps["org.maps"])
+    }
+
+    @Test fun relaunchMayReturnFalseAfterApplyingBoundsAndDuplicateResizesAreIgnored() {
+        val service = install()
+        val stack = service.stack(23)
+        fwApps["org.maps"] = Pair(0f, null)
+        val request = Rect(stack.mTask.bounds)
+        assertEquals(false, service.resize(23, request, applied = false))
+        val saved = fwApps.getValue("org.maps")
+        assertEquals(Pair(0.75f, request), saved)
+        assertEquals(true, service.resize(23, request))
+        assertSame(saved, fwApps["org.maps"])
+        request.setEmpty()
+        assertEquals(stack.mTask.bounds, saved.second)
+        assertEquals(true, service.resize(23, request))
+        stack.scale = Float.NaN
+        assertEquals(true, service.resize(23, stack.mTask.bounds))
+        assertSame(saved, fwApps["org.maps"])
+        SystemFreeformAndMultiWindowHooks.restoreFwAppsInSetting(service.mContext)
+        assertEquals(saved, fwApps.getValue("org.maps"))
+    }
+
+    @Test fun enteringSplitScreenDoesNotForgetTheWindow() {
+        val service = install()
+        fwApps["org.maps"] = Pair(0.6f, null)
+        service.finish(service.stack(23), split = true)
+        assertEquals(setOf("org.maps"), fwApps.keys)
+        service.finish(service.stack(23))
+        assertTrue(fwApps.isEmpty())
+    }
+
+    @Test fun unmatchedBroadcastCannotMaskANewManualTransition() {
+        val service = install()
+        val receiver = service.controller.FreeFormReceiver()
+        fwApps["org.notes"] = Pair(0.6f, null)
+        val other = Intent("miui.intent.action_launch_fullscreen_from_freeform")
+            .putExtra("packageName", "org.missing").putExtra("userID", 0)
+        if (FakeXposedInterface.findHook(receiver.javaClass.name, "onReceive") == null) {
+            receiver.onReceive(service.mContext, other)
+        } else {
+            invokeRecordedRomHook(receiver, "onReceive", listOf(service.mContext, other))
+        }
+        service.finish(service.stack(41))
+        assertTrue(fwApps.isEmpty())
+    }
+
+    @Test fun automaticFullscreenProtectsOnlyItsOwnStackUntilCompletion() {
+        val service = install()
+        val maps = service.stack(23)
+        val notes = service.stack(41)
+        val saved = Pair(0.6f, Rect(5, 8, 200, 240))
+        fwApps["org.maps"] = saved
+        fwApps["org.notes"] = Pair(0f, null)
+        val pointer = MiuiFreeFormGesturePointerEventListener()
+        invokeRecordedRomHook(pointer, "startFullScreenFromFreeFormAnimation", listOf(maps, "desktop")) {
+            invokeRecordedRomHook(MiuiFreeFormWindowController(), "startContentAnimation",
+                listOf(1, "org.maps", 3, maps))
+        }
+        service.resize(41, notes.mTask.bounds)
+        assertEquals(notes.mTask.bounds, fwApps["org.notes"]?.second)
+        service.finish(notes)
+        service.resize(23, maps.mTask.bounds)
+        service.finish(maps)
+        assertEquals(setOf("org.maps"), fwApps.keys)
+        assertSame(saved, fwApps["org.maps"])
+        service.finish(maps)
+        assertTrue(fwApps.isEmpty())
+    }
+
+    @Test fun miniWindowGestureProtectsSynchronousResizeButManualAndCancelledStartsDoNot() {
+        val service = install()
+        val maps = service.stack(23)
+        val pointer = MiuiFreeFormGesturePointerEventListener()
+        val motion = MiuiFreeFormWindowMotionHelper()
+        val saved = Pair(0.6f, Rect(5, 8, 200, 240))
+        fwApps["org.maps"] = saved
+        invokeRecordedRomHook(pointer, "startFullScreenFromSmallAnimation", listOf(maps)) {
+            invokeRecordedRomHook(motion, "startGestureAnimation", listOf(6, maps)) {
+                service.resize(23, maps.mTask.bounds)
+            }
+        }
+        service.finish(maps)
+        assertSame(saved, fwApps["org.maps"])
+        invokeRecordedRomHook(pointer, "startFullScreenFromFreeFormAnimation", listOf(maps)) { null }
+        service.finish(maps)
+        assertTrue(fwApps.isEmpty())
+
+        fwApps["org.maps"] = saved
+        val failure = IllegalStateException("animation failed")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(pointer, "startFullScreenFromFreeFormAnimation", listOf(maps)) {
+                invokeRecordedRomHook(motion, "startGestureAnimation", listOf(15, maps)) { throw failure }
+            }
+        })
+        service.finish(maps)
+        assertTrue(fwApps.isEmpty())
+
+        fwApps["org.maps"] = saved
+        invokeRecordedRomHook(pointer, "startFullScreenFromFreeFormAnimation", listOf(maps)) {
+            invokeRecordedRomHook(motion, "startGestureAnimation", listOf(15, maps))
+        }
+        invokeRecordedRomHook(motion, "startGestureAnimation", listOf(15, maps))
+        service.finish(maps)
+        assertTrue(fwApps.isEmpty())
+    }
+
+    @Test fun cancelledAndFailedRecentLaunchesDoNotMarkAnAppAsFloating() {
+        install()
         val record = FakeXposedInterface.recordedHooks.single {
             it.executable.name == "startActivityFromRecents" && it.executable.parameterCount == 4
         }
@@ -90,13 +284,7 @@ class StickyFloatingWindowsHookTest {
     }
 
     @Test fun hyperOsOnlyClearsTheReturningAppAfterASuccessfulTransition() {
-        FakeXposedInterface.reset()
-        XposedHelpers.moduleInst = FakeXposedInterface.create()
-        val prefs = PrefMap<String, Any>()
-        prefs["system_fw_sticky"] = true
-        // Robolectric owns AOSP's task manager. The full MIUI contract is exercised on the JVM.
-        val server = refinementRuntime(prefs).lpparam as SystemServerStartingParam
-        SystemFreeformAndMultiWindowHooks.StickyFloatingWindowsHook(server)
+        install()
 
         val context = RuntimeEnvironment.getApplication()
         val controller = MiuiFreeFormGestureController(context)

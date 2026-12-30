@@ -3,10 +3,7 @@ package tv.withaibuild.customiuizer.mods
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Rect
-import android.os.Bundle
-import android.os.UserHandle
 import android.provider.Settings
 import android.util.MiuiMultiWindowUtils
 import android.util.Pair
@@ -49,17 +46,9 @@ object SystemFreeformAndMultiWindowHooks {
         unserializeFwApps(Settings.Global.getString(context.contentResolver, StickyWindowSettings.KEY))
     }
 
-    fun getTaskPackageName(thisObject: Any, taskId: Int): String? {
-        return getTaskPackageName(thisObject, taskId, false, null)
-    }
-
-    fun getTaskPackageName(thisObject: Any, taskId: Int, options: ActivityOptions?): String? {
-        return getTaskPackageName(thisObject, taskId, options != null, options)
-    }
-
-    fun getTaskPackageName(thisObject: Any, taskId: Int, withOptions: Boolean, options: ActivityOptions?): String? {
+    private fun getTaskPackageName(thisObject: Any, taskId: Int, options: ActivityOptions?): String? {
         val mRootWindowContainer = XposedHelpers.getObjectField(thisObject, "mRootWindowContainer") ?: return null
-        val task = if (withOptions) {
+        val task = if (options != null) {
             XposedHelpers.callMethod(mRootWindowContainer, "anyTaskForId", taskId, 2, options, true)
         } else {
             XposedHelpers.callMethod(mRootWindowContainer, "anyTaskForId", taskId, 0)
@@ -149,7 +138,9 @@ object SystemFreeformAndMultiWindowHooks {
 
     @JvmStatic
     fun StickyFloatingWindowsHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityStarterInjector", lpparam.classLoader, "modifyLaunchActivityOptionIfNeed", object : MethodHook() {
+        val loader = lpparam.classLoader
+        val stackType = XposedHelpers.findClassIfExists("com.android.server.wm.MiuiFreeFormActivityStack", loader) ?: return
+        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityStarterInjector", loader, "modifyLaunchActivityOptionIfNeed", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.isSkipped || param.throwable != null || !Modifier.isPublic(param.member.modifiers) || param.getArgsCount() <= 5) return
                 val intent = param.getArg(5) as? Intent ?: return
@@ -173,14 +164,13 @@ object SystemFreeformAndMultiWindowHooks {
                         if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
                         XposedHelpers.log(t)
                     }
-                } else if (windowingMode == 5 && !fwApps.containsKey(pkgName)) {
-                    fwApps[pkgName] = Pair(0f, null)
-                    storeFwAppsInSetting(mContext)
+                } else if (windowingMode == 5) {
+                    rememberWindow(mContext, pkgName)
                 }
             }
         })
 
-        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskSupervisor", lpparam.classLoader, "startActivityFromRecents", object : MethodHook() {
+        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskSupervisor", loader, "startActivityFromRecents", object : MethodHook() {
             override fun intercept(chain: XposedInterface.Chain): Any? {
                 if (chain.args.size != 4) return chain.proceed()
                 val supervisor = chain.thisObject ?: return chain.proceed()
@@ -195,35 +185,32 @@ object SystemFreeformAndMultiWindowHooks {
                     if (launch.restoring) {
                         val intent = Intent(StickyWindowSettings.DISMISS_RECENTS).setPackage("com.miui.home")
                         launch.context.sendBroadcast(intent.putExtra("package", launch.pkg))
-                    } else if (fwApps.putIfAbsent(launch.pkg, Pair(0f, null)) == null) {
-                        storeFwAppsInSetting(launch.context)
+                    } else {
+                        rememberWindow(launch.context, launch.pkg)
                     }
                 }
                 return result
             }
         })
 
-        ModuleHelper.findAndHookMethod("com.android.server.wm.MiuiFreeFormGestureController\$FreeFormReceiver", lpparam.classLoader, "onReceive", Context::class.java, Intent::class.java, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val intent = param.getArg(1) as? Intent ?: return
-                val action = intent.action
-                if ("miui.intent.action_launch_fullscreen_from_freeform" == action) {
-                    val parentThis = XposedHelpers.getSurroundingThis(param.thisObject)
-                    XposedHelpers.setAdditionalInstanceField(parentThis, "skipFreeFormStateClear", true)
-                }
-            }
-        })
+        val automatic = AutomaticFullscreen(stackType)
+        val pointer = "com.android.server.wm.MiuiFreeFormGesturePointerEventListener"
+        ModuleHelper.hookAllMethods(pointer, loader, "startFullScreenFromFreeFormAnimation", automatic)
+        ModuleHelper.hookAllMethods(pointer, loader, "startFullScreenFromSmallAnimation", automatic)
+        ModuleHelper.hookAllMethods("com.android.server.wm.MiuiFreeFormWindowMotionHelper", loader, "startGestureAnimation", automatic.dispatch)
+        ModuleHelper.hookAllMethods("com.android.server.wm.MiuiFreeFormWindowController", loader, "startContentAnimation", automatic.dispatch)
 
         val controller = "com.android.server.wm.MiuiFreeFormGestureController"
-        val legacy = XposedHelpers.findMethodExactIfExists(controller, lpparam.classLoader, "notifyFullScreenWidnowModeStart",
-            Integer.TYPE, "com.android.server.wm.MiuiFreeFormActivityStack", java.lang.Boolean.TYPE)
+        val legacy = XposedHelpers.findMethodExactIfExists(controller, loader, "notifyFullScreenWidnowModeStart",
+            Int::class.javaPrimitiveType, stackType, Boolean::class.javaPrimitiveType)
         val fullscreen = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 // Both ROM families delegate the two-argument overload to the three-argument one.
-                if (param.getArgsCount() != 3 || param.getArg(2) !is Boolean) return
-                val skip = XposedHelpers.removeAdditionalInstanceField(param.thisObject, "skipFreeFormStateClear")
-                if (skip == true || param.throwable != null) return
+                if (param.getArgsCount() != 3) return
                 val stack = param.getArg(1) ?: return
+                val fromAnimation = XposedHelpers.removeAdditionalInstanceField(stack, AUTOMATIC_FULLSCREEN)
+                // resetStateBeforEnterSplit passes true, even though it shares this callback.
+                if (fromAnimation == true || param.getArg(2) != false || param.isSkipped || param.throwable != null) return
                 val pkg = XposedHelpers.callMethod(stack, "getStackPackageName") as? String ?: return
                 if (StickyWindowSettings.isBlocked(pkg) || !fwApps.containsKey(pkg)) return
                 val service = XposedHelpers.getObjectField(param.thisObject, "mService")
@@ -232,79 +219,114 @@ object SystemFreeformAndMultiWindowHooks {
             }
         }
         if (legacy != null) {
-            ModuleHelper.hookAllMethods(controller, lpparam.classLoader, "notifyFullScreenWidnowModeStart", fullscreen)
+            ModuleHelper.hookAllMethods(controller, loader, "notifyFullScreenWidnowModeStart", fullscreen)
         } else {
-            ModuleHelper.hookAllMethods(controller, lpparam.classLoader, "notifyFullScreenWindowModeStart", fullscreen)
+            ModuleHelper.hookAllMethods(controller, loader, "notifyFullScreenWindowModeStart", fullscreen)
         }
 
-        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskManagerService", lpparam.classLoader, "launchSmallFreeFormWindow", object : MethodHook() {
+        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskManagerService", loader, "launchSmallFreeFormWindow", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.isSkipped || param.throwable != null) return
-                val taskId = XposedHelpers.getObjectField(param.getArg(0), "taskId")
-                val mMiuiFreeFormManagerService = XposedHelpers.getObjectField(param.thisObject, "mMiuiFreeFormManagerService")
-                val miuiFreeFormActivityStack = XposedHelpers.callMethod(mMiuiFreeFormManagerService, "getMiuiFreeFormActivityStack", taskId)
-                val pkgName = XposedHelpers.callMethod(miuiFreeFormActivityStack, "getStackPackageName") as? String ?: return
-                if (StickyWindowSettings.isBlocked(pkgName)) return
-                if (!fwApps.containsKey(pkgName)) {
-                    fwApps[pkgName] = Pair(0f, null)
-                    val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                    storeFwAppsInSetting(mContext)
-                }
+                val service = param.thisObject ?: return
+                val info = param.getArg(0) ?: return
+                val stack = windowStack(service, XposedHelpers.getIntField(info, "taskId")) ?: return
+                val pkg = XposedHelpers.callMethod(stack, "getStackPackageName") as? String ?: return
+                if (StickyWindowSettings.isBlocked(pkg)) return
+                val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
+                rememberWindow(context, pkg)
             }
         })
 
-        ModuleHelper.findAndHookMethod("com.android.server.wm.ActivityTaskManagerService", lpparam.classLoader, "onSystemReady", object : MethodHook() {
+        ModuleHelper.findAndHookMethod("com.android.server.wm.ActivityTaskManagerService", loader, "onSystemReady", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.isSkipped || param.throwable != null) return
-                val service = param.thisObject
-                val mContext = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
-                restoreFwAppsInSetting(mContext)
-                val MiuiMultiWindowAdapter = XposedHelpers.findClass("android.util.MiuiMultiWindowAdapter", lpparam.classLoader)
-                val blackList = XposedHelpers.getStaticObjectField(MiuiMultiWindowAdapter, "FREEFORM_BLACK_LIST") as? MutableList<*> ?: return
-                blackList.clear()
-                val freeformReceiver = object : android.content.BroadcastReceiver() {
-                    override fun onReceive(context: Context, intent: Intent) {
-                        ModuleHelper.guarded {
-                            val action = intent.action
-                            if ("miui.intent.action_launch_fullscreen_from_freeform" == action) {
-                                XposedHelpers.setAdditionalInstanceField(service, "skipFreeFormStateClear", true)
-                            }
-                        }
-                    }
-                }
-                ModuleHelper.registerModuleReceiver(
-                    mContext,
-                    "system.freeFormFullscreenReceiver",
-                    freeformReceiver,
-                    IntentFilter("miui.intent.action_launch_fullscreen_from_freeform"),
-                    Context.RECEIVER_EXPORTED
-                )
+                val context = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
+                restoreFwAppsInSetting(context)
             }
         })
 
-        ModuleHelper.hookAllMethods("com.android.server.wm.ActivityTaskManagerService", lpparam.classLoader, "resizeTask", object : MethodHook() {
+        ModuleHelper.findAndHookMethod("com.android.server.wm.ActivityTaskManagerService", loader, "resizeTask",
+            Int::class.javaPrimitiveType, Rect::class.java, Int::class.javaPrimitiveType, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.isSkipped || param.throwable != null || param.result !is Boolean || fwApps.isEmpty()) return
+                    val service = param.thisObject ?: return
+                    val bounds = param.getArg(1) as? Rect ?: return
+                    if (bounds.isEmpty) return
+                    saveWindowBounds(service, param.getArg(0) as Int, bounds)
+                }
+            })
+    }
+
+    private fun rememberWindow(context: Context, pkg: String) {
+        if (fwApps.containsKey(pkg)) return
+        if (fwApps.putIfAbsent(pkg, Pair(0f, null)) == null) storeFwAppsInSetting(context)
+    }
+
+    private fun windowStack(service: Any, taskId: Int): Any? {
+        val manager = XposedHelpers.getObjectField(service, "mMiuiFreeFormManagerService") ?: return null
+        return XposedHelpers.callMethod(manager, "getMiuiFreeFormActivityStack", taskId)
+    }
+
+    private fun saveWindowBounds(service: Any, taskId: Int, bounds: Rect) {
+        val context = XposedHelpers.getObjectField(service, "mContext") as? Context ?: return
+        val lock = XposedHelpers.getObjectField(service, "mGlobalLock") ?: return
+        synchronized(lock) {
+            val stack = windowStack(service, taskId) ?: return
+            if (XposedHelpers.getAdditionalInstanceField(stack, AUTOMATIC_FULLSCREEN) == true) return
+            val task = XposedHelpers.getObjectField(stack, "mTask") ?: return
+            if (XposedHelpers.callMethod(task, "inFreeformWindowingMode") != true) return
+            // Task.resize may return false after applying the bounds and relaunching the activity.
+            if (XposedHelpers.callMethod(task, "getRequestedOverrideBounds") != bounds) return
+            val pkg = XposedHelpers.callMethod(stack, "getStackPackageName") as? String ?: return
+            val previous = fwApps[pkg] ?: return
+            if (StickyWindowSettings.isBlocked(pkg)) return
+            val scale = XposedHelpers.callMethod(stack, "getFreeFormScale") as? Float ?: return
+            if (!scale.isFinite() || scale <= 0f || (previous.first == scale && previous.second == bounds)) return
+            if (!fwApps.replace(pkg, previous, Pair(scale, Rect(bounds)))) return
+        }
+        storeFwAppsInSetting(context)
+    }
+
+    private const val AUTOMATIC_FULLSCREEN = "sticky.automaticFullscreen"
+
+    // Automatic requests can be ignored, posted to a Handler or dispatched immediately.
+    // Mark only the stack that actually starts an animation. A manual gesture supersedes it.
+    private class AutomaticFullscreen(private val stackType: Class<*>) : MethodHook() {
+        private val scope = HookScope()
+
+        override fun intercept(chain: XposedInterface.Chain): Any? {
+            if (fwApps.isEmpty()) return chain.proceed()
+            val stack = chain.args.firstOrNull()?.takeIf(stackType::isInstance) ?: return chain.proceed()
+            return try {
+                scope.proceed(chain, stack)
+            } catch (failure: Throwable) {
+                XposedHelpers.removeAdditionalInstanceField(stack, AUTOMATIC_FULLSCREEN)
+                throw failure
+            }
+        }
+
+        val dispatch = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val pkgName = getTaskPackageName(param.thisObject ?: return, param.getArg(0) as? Int ?: 0) ?: return
-                val skipClear = XposedHelpers.getAdditionalInstanceField(param.thisObject, "skipFreeFormStateClear")
-                var skipFreeFormStateClear = false
-                if (skipClear != null) {
-                    skipFreeFormStateClear = skipClear as? Boolean ?: false
-                }
-                if (skipFreeFormStateClear) {
-                    XposedHelpers.setAdditionalInstanceField(param.thisObject, "skipFreeFormStateClear", false)
+                val stack = stackOf(param) ?: return
+                if (scope.owns(stack)) {
+                    XposedHelpers.setAdditionalInstanceField(stack, AUTOMATIC_FULLSCREEN, true)
                 } else {
-                    if (StickyWindowSettings.isBlocked(pkgName)) return
-                    val mMiuiFreeFormManagerService = XposedHelpers.getObjectField(param.thisObject, "mMiuiFreeFormManagerService")
-                    val miuiFreeFormActivityStack = XposedHelpers.callMethod(mMiuiFreeFormManagerService, "getMiuiFreeFormActivityStack", param.getArg(0))
-                    if (fwApps.containsKey(pkgName)) {
-                        val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                        val sScale = XposedHelpers.callMethod(miuiFreeFormActivityStack, "getFreeFormScale") as? Float ?: 0f
-                        fwApps[pkgName] = Pair(sScale, Rect(param.getArg(1) as? Rect ?: return))
-                        storeFwAppsInSetting(mContext)
-                    }
+                    XposedHelpers.removeAdditionalInstanceField(stack, AUTOMATIC_FULLSCREEN)
                 }
             }
-        })
+
+            override fun after(param: AfterHookCallback) {
+                if (param.throwable == null && !param.isSkipped) return
+                val stack = stackOf(param) ?: return
+                XposedHelpers.removeAdditionalInstanceField(stack, AUTOMATIC_FULLSCREEN)
+            }
+
+            private fun stackOf(param: HookerClassHelper.HookCallback): Any? {
+                val count = param.getArgsCount()
+                if (count != 2 && count != 4) return null
+                return param.getArg(count - 1)?.takeIf(stackType::isInstance)
+            }
+        }
     }
 
     @JvmStatic

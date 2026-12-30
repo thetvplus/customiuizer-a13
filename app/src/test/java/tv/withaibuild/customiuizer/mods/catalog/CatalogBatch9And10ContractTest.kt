@@ -138,7 +138,10 @@ class CatalogBatch9And10ContractTest {
             setOf(
                 "ActivityStarterInjector.modifyLaunchActivityOptionIfNeed",
                 "ActivityTaskSupervisor.startActivityFromRecents",
-                "MiuiFreeFormGestureController\$FreeFormReceiver.onReceive",
+                "MiuiFreeFormGesturePointerEventListener.startFullScreenFromFreeFormAnimation",
+                "MiuiFreeFormGesturePointerEventListener.startFullScreenFromSmallAnimation",
+                "MiuiFreeFormWindowMotionHelper.startGestureAnimation",
+                "MiuiFreeFormWindowController.startContentAnimation",
                 "MiuiFreeFormGestureController.notifyFullScreenWidnowModeStart",
                 "MiuiFreeFormGestureController.notifyFullScreenWindowModeStart",
                 "ActivityTaskManagerService.launchSmallFreeFormWindow",
