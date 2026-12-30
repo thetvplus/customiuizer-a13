@@ -1194,11 +1194,11 @@
     <string name="system_vpnauto_owned">已由本功能连接</string>
     <string name="system_vpnauto_existing">已保留原有 VPN 连接</string>
     <string name="system_vpnauto_protected">已保留系统始终开启或锁定模式 VPN</string>
-    <string name="system_vpnauto_paused">已尊重手动操作，退出全部触发应用并重新打开后恢复</string>
+    <string name="system_vpnauto_paused">手动操作后已暂停自动连接。退出全部触发应用，再打开其中一个即可恢复。</string>
     <string name="system_vpnauto_failed">未能连接，请检查所选配置、客户端设置及后台连接支持。</string>
     <string name="system_vpnauto_disabled">VPN 自动开关已关闭</string>
     <string name="system_vpnauto_unavailable">当前不可用，请检查模块激活状态，首次启用后需重启设备。</string>
-    <string name="system_vpnauto_configure">请选择有效的 VPN 目标，以及 1–256 个触发应用。</string>
+    <string name="system_vpnauto_configure">请选择一个 VPN 和 1–%1$d 个触发应用。</string>
     <string name="system_vpnauto_delay">自动断开延迟</string>
     <string name="system_vpnauto_delay_summary">默认 3 秒，0 秒立即断开。等待期间重新打开触发应用会取消断开。修改延迟时计入已等待的时间。</string>
     <string name="system_vpnauto_networks">网络规则</string>
@@ -1209,11 +1209,12 @@
     <string name="system_vpnauto_mobile">移动数据</string>
     <string name="system_vpnauto_all_wifi">所有 Wi-Fi</string>
     <string name="system_vpnauto_add_wifi">手动添加 Wi-Fi</string>
-    <string name="system_vpnauto_wifi_summary">按名称精确匹配。BSSID 留空可匹配所有同名接入点。只有添加当前 Wi-Fi 时才会请求位置权限。</string>
+    <string name="system_vpnauto_wifi_summary">按名称精确匹配。BSSID 留空可匹配所有同名接入点。</string>
     <string name="system_vpnauto_wifi_list">已选 Wi-Fi</string>
     <string name="system_vpnauto_excluded">当前网络已排除，暂停自动连接</string>
     <string name="system_vpnauto_waiting_network">正在等待联网或识别 Wi-Fi，暂不自动连接。</string>
     <string name="system_vpnauto_current">添加当前 Wi-Fi</string>
+    <string name="system_vpnauto_current_summary">只有读取当前 Wi-Fi 名称时才会请求精确位置权限。也可以手动输入名称。</string>
     <string name="system_vpnauto_ssid">SSID</string>
     <string name="system_vpnauto_bssid">BSSID（可选）</string>
     <string name="system_vpnauto_edit">编辑网络规则</string>

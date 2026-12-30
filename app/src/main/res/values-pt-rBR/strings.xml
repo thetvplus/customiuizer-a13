@@ -868,7 +868,7 @@
     <string name="search_input_description">Pesquisar mods</string>
     <string name="wifi_networks">Redes Wi-Fi</string>
     <string name="wifi_location_title">Configurações de localização</string>
-    <string name="wifi_location_summ">Com a localização desativada, você pode selecionar o ponto de acesso atual. Ative a localização para buscar redes próximas.</string>
+    <string name="wifi_location_summ">Com a localização desativada, você pode selecionar o ponto de acesso atual se o sistema o identificar. Ative a localização para buscar redes próximas.</string>
     <string name="wifi_category1">Redes confiáveis</string>
     <string name="wifi_category2">Redes disponíveis</string>
     <string name="bt_fetch_devices_title">Buscar lista de dispositivos</string>
@@ -1162,7 +1162,7 @@
     <string name="system_vpnauto_title">VPN automática</string>
     <string name="system_vpnauto_summary">Conectar uma VPN ao abrir qualquer aplicativo selecionado</string>
     <string name="system_vpnauto_enable_summary">Reinicie o dispositivo após ativar pela primeira vez. Depois, as regras podem ser alteradas sem reiniciar.</string>
-    <string name="system_vpnauto_target">Um único destino VPN</string>
+    <string name="system_vpnauto_target">Conexão VPN</string>
     <string name="system_vpnauto_source">Origem da VPN</string>
     <string name="system_vpnauto_client">Aplicativo VPN</string>
     <string name="system_vpnauto_client_summary">Selecione um aplicativo. Configure e conecte manualmente uma vez primeiro. É necessário suporte à conexão em segundo plano; alguns clientes exibem brevemente a tela de conexão.</string>
@@ -1187,7 +1187,7 @@
     <string name="system_vpnauto_failed">Não foi possível conectar. Verifique o perfil, a configuração do cliente e o suporte à conexão em segundo plano.</string>
     <string name="system_vpnauto_disabled">VPN automática desativada</string>
     <string name="system_vpnauto_unavailable">Indisponível. Verifique a ativação do módulo e reinicie após ativar pela primeira vez.</string>
-    <string name="system_vpnauto_configure">Selecione um destino VPN e entre 1 e 256 aplicativos para ativá-la.</string>
+    <string name="system_vpnauto_configure">Selecione um destino VPN e entre 1 e %1$d aplicativos para ativá-la.</string>
     <string name="system_vpnauto_delay">Atraso para desconectar</string>
     <string name="system_vpnauto_delay_summary">Padrão: 3 segundos. 0 desconecta imediatamente. Reabrir um aplicativo selecionado cancela a contagem. Alterações no atraso incluem o tempo já esperado.</string>
     <string name="system_vpnauto_networks">Regras de rede</string>
@@ -1202,7 +1202,8 @@
     <string name="system_vpnauto_wifi_list">Redes Wi-Fi selecionadas</string>
     <string name="system_vpnauto_excluded">Conexão automática pausada nesta rede excluída</string>
     <string name="system_vpnauto_waiting_network">Conexão automática pausada até identificar a rede ou o Wi-Fi.</string>
-    <string name="system_vpnauto_current">Adicionar rede conectada</string>
+    <string name="system_vpnauto_current">Adicionar rede Wi-Fi atual</string>
+    <string name="system_vpnauto_current_summary">A permissão de localização precisa só é solicitada para ler o nome da rede Wi-Fi. Você também pode digitá-lo.</string>
     <string name="system_vpnauto_ssid">SSID</string>
     <string name="system_vpnauto_bssid">BSSID (opcional)</string>
     <string name="system_vpnauto_edit">Editar regra de rede</string>

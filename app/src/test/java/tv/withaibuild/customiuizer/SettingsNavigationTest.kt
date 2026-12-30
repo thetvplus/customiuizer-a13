@@ -218,6 +218,44 @@ class SettingsNavigationTest {
         }
     }
 
+    @Test fun vpnConfigurationShowsTheTriggerLimitInEveryAppLanguage() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        for (tag in AppLocaleController.buildLocaleDisplayData(app).second) {
+            if (tag == "auto") continue
+            val config = android.content.res.Configuration(app.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(tag))
+            val localized = app.createConfigurationContext(config)
+            val limit = VpnAutoSwitchSettings.MAX_APPS
+            val message = localized.getString(R.string.system_vpnauto_configure, limit)
+            val number = String.format(localized.resources.configuration.locales[0], "%d", limit)
+            assertTrue("$tag - $message", message.contains(number))
+        }
+    }
+
+    @Test @Config(qualifiers = "ar-ldrtl-w411dp-h891dp")
+    fun arabicVpnSearchAllowsManualWifiEntryWithoutLocation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(activity.application).denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            assertEquals(View.LAYOUT_DIRECTION_RTL, activity.resources.configuration.layoutDirection)
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("VPN BSSID")
+            val title = activity.getString(R.string.system_vpnauto_add_wifi)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(key + "add").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("منزل 5G")
+            compose.onNodeWithTag("vpn.bssid").performTextInput("AA:BB:CC:DD:EE:FF")
+            compose.onNodeWithTag("vpn.bssid").performImeAction()
+            compose.runOnIdle {
+                val saved = AppHelper.getSharedPrefs(activity).getStringSet(key + "exclude_networks", null)
+                assertEquals(setOf("aa:bb:cc:dd:ee:ff|منزل 5G"), saved)
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+        }
+    }
+
     @Test fun vpnNetworkTypesAreEditableWithoutRequestingLocation() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
@@ -244,7 +282,10 @@ class SettingsNavigationTest {
                 assertFalse(prefs.getBoolean(key + "exclude_wifi", true))
                 assertNull(shadowOf(activity).lastRequestedPermission)
             }
-            click(key + "current")
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "current"))
+            compose.onNodeWithTag(key + "current")
+                .assertTextContains(activity.getString(R.string.system_vpnauto_current_summary))
+                .performClick()
             compose.runOnIdle {
                 val request = requireNotNull(shadowOf(activity).lastRequestedPermission)
                 assertEquals(setOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION), request.requestedPermissions.toSet())
@@ -293,6 +334,9 @@ class SettingsNavigationTest {
                 val profile = compose.onNodeWithTag(key + "profile")
                 val status = compose.onNodeWithTag(key + "status")
                 profile.assertIsEnabled().assertTextContains("Saved profile")
+                reply = Bundle().apply { putString("status", "CONFIGURE") }
+                status.performClick()
+                status.assertTextContains(activity.getString(R.string.system_vpnauto_configure, VpnAutoSwitchSettings.MAX_APPS))
                 reply = null
                 status.performClick()
                 profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))

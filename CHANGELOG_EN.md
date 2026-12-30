@@ -6,7 +6,7 @@
 
 ### Networks
 
-- Added Automatic VPN under System → Other. Open a selected app to connect a VPN client or a saved IKEv2 profile. Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Restart the device after first enabling the feature.
+- Added Automatic VPN under System → Other. Open a selected app to connect a VPN client or a saved IKEv2 profile. Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Restart the device after first enabling the feature.
 - With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. Manual, always-on and lockdown VPN connections are preserved.
 - With Location off, the trusted Wi-Fi list can show the current access point when the system identifies it. Nearby scans still require Location.
 

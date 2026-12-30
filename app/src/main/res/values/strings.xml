@@ -1203,19 +1203,19 @@
     <string name="settings_page_indicator">Page indicator</string>
 
     <string name="system_vpnauto_title">Automatic VPN</string>
-    <string name="system_vpnauto_summary">Connect one VPN when any selected app opens</string>
+    <string name="system_vpnauto_summary">Connect to the selected VPN when you open any selected app</string>
     <string name="system_vpnauto_enable_summary">Restart the device after first enabling. Rules can then be changed without restarting.</string>
     <string name="system_vpnauto_target">VPN connection</string>
     <string name="system_vpnauto_source">VPN source</string>
     <string name="system_vpnauto_client">VPN app</string>
-    <string name="system_vpnauto_client_summary">Select one app. Configure it and connect manually once first. Requires background connection support. Some clients briefly show their connection screen.</string>
+    <string name="system_vpnauto_client_summary">Choose one VPN app that supports background connections. Set it up and connect manually once. Some apps briefly show a connection screen.</string>
     <string name="system_vpnauto_profile">System VPN profile</string>
     <string name="system_vpnauto_profile_summary">Select one IKEv2 profile already saved in system VPN settings</string>
     <string name="system_vpnauto_rules">App rules</string>
     <string name="system_vpnauto_apps">Trigger apps</string>
-    <string name="system_vpnauto_apps_summary">Select multiple apps. Returning home or switching apps keeps the VPN connected.</string>
-    <string name="system_vpnauto_close">Disconnect after apps exit</string>
-    <string name="system_vpnauto_close_summary">Wait until all selected apps are removed from recents, then disconnect after the configured delay. Only close a connection started by this feature.</string>
+    <string name="system_vpnauto_apps_summary">You can select multiple apps. Returning to the home screen or switching apps keeps the VPN connected.</string>
+    <string name="system_vpnauto_close">Disconnect after all selected apps exit</string>
+    <string name="system_vpnauto_close_summary">After all selected apps are removed from Recents, the VPN disconnects after the selected delay. This only affects connections started by this feature.</string>
     <string name="system_vpnauto_status">Current status</string>
     <string name="system_vpnauto_loading">Reading system VPN options…</string>
     <string name="system_vpnauto_no_profiles">No supported saved profile. Add an IKEv2 profile in system VPN settings first.</string>
@@ -1226,18 +1226,18 @@
     <string name="system_vpnauto_owned">Connected by this feature</string>
     <string name="system_vpnauto_existing">Existing VPN preserved</string>
     <string name="system_vpnauto_protected">System always-on or lockdown VPN preserved</string>
-    <string name="system_vpnauto_paused">Manual change preserved. Reopen a trigger app after all trigger apps exit</string>
+    <string name="system_vpnauto_paused">Automatic connection paused after a manual change. Close all selected apps and reopen one to resume.</string>
     <string name="system_vpnauto_failed">Could not connect. Check the selected profile, client setup and background connection support.</string>
     <string name="system_vpnauto_disabled">Automatic VPN is off</string>
     <string name="system_vpnauto_unavailable">Unavailable. Check module activation and restart after first enabling.</string>
-    <string name="system_vpnauto_configure">Select a VPN target and between 1 and 256 trigger apps.</string>
+    <string name="system_vpnauto_configure">Choose a VPN and the apps that start it (1–%1$d).</string>
     <string name="system_vpnauto_delay">Disconnect delay</string>
     <string name="system_vpnauto_delay_summary">The default delay is 3 seconds. 0 disconnects immediately. Reopening a trigger app cancels the countdown. Delay changes include time already waited.</string>
     <string name="system_vpnauto_networks">Network rules</string>
     <string name="system_vpnauto_network_mode">Apply automatic VPN to</string>
     <string name="system_vpnauto_network_exclude">All except selected networks</string>
     <string name="system_vpnauto_network_include">Selected networks only</string>
-    <string name="system_vpnauto_networks_summary">In “Selected networks only” mode, selecting nothing pauses automatic connections. On leaving an allowed network, automatic disconnection immediately closes only a VPN started by this feature. Returning reconnects if a trigger app is still in Recents.</string>
+    <string name="system_vpnauto_networks_summary">With “Selected networks only”, choosing no networks pauses automatic connections. If automatic disconnection is on, leaving an allowed network immediately closes the VPN started by this feature. Returning reconnects it if a selected app is still in Recents.</string>
     <string name="system_vpnauto_mobile">Mobile data</string>
     <string name="system_vpnauto_all_wifi">All Wi-Fi networks</string>
     <string name="system_vpnauto_add_wifi">Add Wi-Fi manually</string>
@@ -1246,7 +1246,8 @@
     <string name="system_vpnauto_hex_ssid" translatable="false">%1$s (HEX)</string>
     <string name="system_vpnauto_excluded">Automatic connection paused on this excluded network</string>
     <string name="system_vpnauto_waiting_network">Waiting for a network or for Wi-Fi details. Automatic connection is paused.</string>
-    <string name="system_vpnauto_current">Add connected network</string>
+    <string name="system_vpnauto_current">Add current Wi-Fi network</string>
+    <string name="system_vpnauto_current_summary">Only this step requests precise location access to read the Wi-Fi name. You can also enter the name manually.</string>
     <string name="system_vpnauto_ssid">SSID</string>
     <string name="system_vpnauto_bssid">BSSID (optional)</string>
     <string name="system_vpnauto_edit">Edit network rule</string>

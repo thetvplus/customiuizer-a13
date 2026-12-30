@@ -867,7 +867,7 @@
     <string name="search_input_description">Поиск модов</string>
     <string name="wifi_networks">Wi-Fi сети</string>
     <string name="wifi_location_title">Настройки местоположения</string>
-    <string name="wifi_location_summ">Текущую точку доступа можно выбрать и при выключенной геолокации. Для поиска сетей поблизости включите геолокацию.</string>
+    <string name="wifi_location_summ">Если система распознаёт текущую точку доступа, её можно выбрать и при выключенной геолокации. Для поиска сетей поблизости включите геолокацию.</string>
     <string name="wifi_category1">Доверенные сети</string>
     <string name="wifi_category2">Доступные сети</string>
     <string name="bt_fetch_devices_title">Загрузить устройства</string>
@@ -1161,7 +1161,7 @@
     <string name="system_vpnauto_title">Автопереключение VPN</string>
     <string name="system_vpnauto_summary">Подключать одну VPN при открытии выбранных приложений</string>
     <string name="system_vpnauto_enable_summary">После первого включения перезагрузите устройство. Затем правила можно менять без перезагрузки.</string>
-    <string name="system_vpnauto_target">Одна целевая VPN</string>
+    <string name="system_vpnauto_target">Подключение VPN</string>
     <string name="system_vpnauto_source">Источник VPN</string>
     <string name="system_vpnauto_client">Приложение VPN</string>
     <string name="system_vpnauto_client_summary">Выберите одно приложение. Сначала настройте его и один раз подключитесь вручную. Нужна поддержка фонового подключения; некоторые клиенты ненадолго показывают экран подключения.</string>
@@ -1186,7 +1186,7 @@
     <string name="system_vpnauto_failed">Не удалось подключиться. Проверьте профиль, настройки клиента и поддержку фонового подключения.</string>
     <string name="system_vpnauto_disabled">Автопереключение VPN выключено</string>
     <string name="system_vpnauto_unavailable">Недоступно. Проверьте активацию модуля и перезагрузите устройство после первого включения.</string>
-    <string name="system_vpnauto_configure">Выберите VPN и от 1 до 256 приложений для её запуска.</string>
+    <string name="system_vpnauto_configure">Выберите VPN и от 1 до %1$d приложений для её запуска.</string>
     <string name="system_vpnauto_delay">Задержка отключения</string>
     <string name="system_vpnauto_delay_summary">По умолчанию: 3 секунды. 0 отключает сразу. Повторное открытие выбранного приложения отменяет отсчёт. При изменении задержки учитывается уже прошедшее время.</string>
     <string name="system_vpnauto_networks">Правила для сетей</string>
@@ -1201,7 +1201,8 @@
     <string name="system_vpnauto_wifi_list">Выбранные сети Wi-Fi</string>
     <string name="system_vpnauto_excluded">В этой сети автоматическое подключение приостановлено</string>
     <string name="system_vpnauto_waiting_network">Автоподключение приостановлено до определения сети или данных Wi-Fi.</string>
-    <string name="system_vpnauto_current">Добавить текущую сеть</string>
+    <string name="system_vpnauto_current">Добавить текущую сеть Wi-Fi</string>
+    <string name="system_vpnauto_current_summary">Доступ к точному местоположению запрашивается только для чтения имени сети Wi-Fi. Имя можно ввести вручную.</string>
     <string name="system_vpnauto_ssid">SSID</string>
     <string name="system_vpnauto_bssid">BSSID (необязательно)</string>
     <string name="system_vpnauto_edit">Изменить правило сети</string>

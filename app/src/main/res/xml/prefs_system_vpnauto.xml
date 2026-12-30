@@ -78,6 +78,7 @@
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_system_vpnauto_current"
 			android:title="@string/system_vpnauto_current"
+			android:summary="@string/system_vpnauto_current_summary"
 			android:dependency="pref_key_system_vpnauto_exclude_wifi" />
 		<tv.withaibuild.customiuizer.prefs.PreferenceEx
 			android:key="pref_key_system_vpnauto_add"

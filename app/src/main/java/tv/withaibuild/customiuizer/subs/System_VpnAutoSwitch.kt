@@ -273,7 +273,9 @@ class System_VpnAutoSwitch : SubFragment() {
             "CONFIGURE" -> R.string.system_vpnauto_configure
             else -> R.string.system_vpnauto_unavailable
         }
-        row<Preference>("status").setSummary(resource)
+        row<Preference>("status").summary = if (resource == R.string.system_vpnauto_configure) {
+            getString(resource, Settings.MAX_APPS)
+        } else getText(resource)
         // The store can change while this page is paused. Never offer a previous response.
         val keys = profiles?.getStringArrayList("keys")
         val names = profiles?.getStringArrayList("names")

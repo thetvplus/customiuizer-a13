@@ -875,7 +875,7 @@
     <string name="search_input_description">Vyhledávání modů</string>
     <string name="wifi_networks">Sítě Wi-Fi</string>
     <string name="wifi_location_title">Nastavení polohy</string>
-    <string name="wifi_location_summ">Připojený přístupový bod lze vybrat i při vypnuté poloze. Pro vyhledání okolních sítí zapněte polohu.</string>
+    <string name="wifi_location_summ">Pokud systém rozpozná připojený přístupový bod, můžete ho vybrat i při vypnuté poloze. Pro vyhledání okolních sítí zapněte polohu.</string>
     <string name="wifi_category1">Důvěryhodné sítě</string>
     <string name="wifi_category2">Dostupné sítě</string>
     <string name="bt_fetch_devices_title">Získat seznam zařízení</string>
@@ -1170,7 +1170,7 @@
     <string name="system_vpnauto_title">Automatická VPN</string>
     <string name="system_vpnauto_summary">Připojit jednu VPN při otevření vybrané aplikace</string>
     <string name="system_vpnauto_enable_summary">Po prvním zapnutí restartujte zařízení. Další změny pravidel nevyžadují restart.</string>
-    <string name="system_vpnauto_target">Jeden cíl VPN</string>
+    <string name="system_vpnauto_target">Připojení VPN</string>
     <string name="system_vpnauto_source">Zdroj VPN</string>
     <string name="system_vpnauto_client">Aplikace VPN</string>
     <string name="system_vpnauto_client_summary">Vyberte jednu aplikaci. Nejprve ji nastavte a jednou se připojte ručně. Musí podporovat připojení na pozadí; některé aplikace krátce zobrazí obrazovku připojení.</string>
@@ -1195,7 +1195,7 @@
     <string name="system_vpnauto_failed">Připojení se nezdařilo. Zkontrolujte profil, nastavení klienta a podporu připojení na pozadí.</string>
     <string name="system_vpnauto_disabled">Automatická VPN je vypnutá</string>
     <string name="system_vpnauto_unavailable">Nedostupné. Zkontrolujte aktivaci modulu a po prvním zapnutí restartujte zařízení.</string>
-    <string name="system_vpnauto_configure">Vyberte cíl VPN a 1 až 256 spouštěcích aplikací.</string>
+    <string name="system_vpnauto_configure">Vyberte cíl VPN a 1 až %1$d spouštěcích aplikací.</string>
     <string name="system_vpnauto_delay">Prodleva odpojení</string>
     <string name="system_vpnauto_delay_summary">Výchozí hodnota: 3 sekundy. 0 odpojí okamžitě. Opětovné otevření vybrané aplikace zruší odpojení. Změna prodlevy započítá již uplynulý čas.</string>
     <string name="system_vpnauto_networks">Pravidla sítě</string>
@@ -1210,7 +1210,8 @@
     <string name="system_vpnauto_wifi_list">Vybrané sítě Wi-Fi</string>
     <string name="system_vpnauto_excluded">Automatické připojení je v této vyloučené síti pozastaveno</string>
     <string name="system_vpnauto_waiting_network">Čeká se na síť nebo údaje o Wi-Fi. Automatické připojení je pozastaveno.</string>
-    <string name="system_vpnauto_current">Přidat připojenou síť</string>
+    <string name="system_vpnauto_current">Přidat aktuální síť Wi-Fi</string>
+    <string name="system_vpnauto_current_summary">O přístup k přesné poloze vás požádáme jen při čtení názvu sítě Wi-Fi. Název můžete zadat i ručně.</string>
     <string name="system_vpnauto_ssid">SSID</string>
     <string name="system_vpnauto_bssid">BSSID (volitelné)</string>
     <string name="system_vpnauto_edit">Upravit pravidlo sítě</string>
