@@ -91,11 +91,13 @@ ORDER BY method, callee;
 -- Notification colors: retain native summary and tint reset paths on row reuse.
 SELECT method_descriptor FROM class_methods
 WHERE (class_descriptor='Lcom/android/systemui/statusbar/notification/row/NotificationContentInflaterInjector;'
-       AND method_name IN ('handle3thThemeColor','createMiuiContentView','createMiuiExpandedView','createMiuiPublicView'))
+       AND method_name IN ('handle3thThemeColor','createMiuiRemoteViews','createMiuiContentView','createMiuiExpandedView','createMiuiPublicView'))
    OR (class_descriptor='Lcom/android/systemui/statusbar/notification/row/ExpandableNotificationRow;'
        AND method_name IN ('onNotificationUpdated','updateNotificationColor'))
    OR (class_descriptor='Lcom/miui/systemui/graphics/AppIconsManager;' AND method_name='getAppIconBitmap')
    OR (class_descriptor='Lcom/android/systemui/monet/ColorScheme;' AND method_name IN ('<init>','getAccent1'))
+   OR (class_descriptor='Lcom/android/systemui/statusbar/notification/row/wrapper/NotificationViewWrapper;'
+       AND method_name='wrap')
    OR method_descriptor IN (
       'Lcom/android/systemui/statusbar/notification/row/HybridGroupManager;->bindFromNotificationWithStyle(Lcom/android/systemui/statusbar/notification/row/HybridNotificationView;Landroid/view/View;Landroid/service/notification/StatusBarNotification;ILandroid/view/ViewGroup;)Lcom/android/systemui/statusbar/notification/row/HybridNotificationView;',
       'Lcom/android/systemui/statusbar/notification/row/wrapper/NotificationViewWrapper;->getCustomBackgroundColor()I')
@@ -109,8 +111,13 @@ WHERE (class_descriptor='Lcom/android/systemui/monet/ColorScheme;' AND field_nam
    OR field_descriptor='Lcom/android/systemui/statusbar/notification/row/ActivatableNotificationView;->mCurrentBackgroundTint:I'
 ORDER BY field_descriptor;
 
+-- Decode the caller for the order of the host and app Contexts on each build.
 SELECT DISTINCT method, callee FROM method_calls
-WHERE (method='Lcom/miui/systemui/graphics/AppIconsManager;->getAppIconBitmap(Ljava/lang/String;)Landroid/graphics/Bitmap;'
+WHERE (method LIKE 'Lcom/android/systemui/statusbar/notification/row/NotificationContentInflaterInjector;->createMiuiRemoteViews(%'
+       AND callee_name IN ('createMiuiContentView','createMiuiExpandedView','createMiuiPublicView'))
+   OR (method LIKE 'Lcom/android/systemui/statusbar/notification/row/NotificationContentInflaterInjector;->build%'
+       AND callee LIKE 'Lcom/android/systemui/statusbar/notification/row/NotificationContentInflaterInjector$BuilderRemoteViews;-><init>(%')
+   OR (method='Lcom/miui/systemui/graphics/AppIconsManager;->getAppIconBitmap(Ljava/lang/String;)Landroid/graphics/Bitmap;'
        AND callee_name IN ('myUserId','getAppIconBitmap'))
    OR (method='Lcom/android/systemui/statusbar/notification/row/ActivatableNotificationView;->setBackgroundTintColor(I)V'
        AND callee_name='setTint')

@@ -10,6 +10,10 @@
 - With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. Manual, always-on and lockdown VPN connections are preserved.
 - With Location off, the trusted Wi-Fi list can show the current access point when the system identifies it. Nearby scans still require Location.
 
+### Notifications
+
+- Fixed text colors on collapsed notifications on some HyperOS 1 devices. Custom layouts keep their original styling. Compact notifications avoid redundant button layout updates when rebound.
+
 ## r2612 — 2026-12-27
 
 `versionCode 147`. For MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.

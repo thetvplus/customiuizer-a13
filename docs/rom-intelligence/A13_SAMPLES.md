@@ -256,7 +256,9 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 
 xaga 与 fuxi 的 [SystemUI 查询](../../tools/dexsql/systemui_interactions.sql)和解码确认，`handle3thThemeColor(Context, Builder)` 以 Context 为首参。`AppIconsManager.getAppIconBitmap(String)` 传入 SystemUI 自身的用户编号，双参版按包名、用户编号取图标。A13 的 `ColorScheme` 直接提供 List 色阶。
 
-`ActivatableNotificationView.setBackgroundTintColor(int)` 写入实际色值。恢复默认色时转为 `NotificationBackgroundView.setTint(0)` 清除滤镜。保留该路径及摘要背景判断，比较带透明度的最终颜色。veux、viva 仅在有效 DEX 中确认 Monet 色阶相关成员，未据此确认通知行。实机复核分身、分组折叠、主题切换和通知更新。
+`ActivatableNotificationView.setBackgroundTintColor(int)` 写入实际色值。恢复默认色时转为 `NotificationBackgroundView.setTint(0)` 清除滤镜。保留该路径及摘要背景判断，比较带透明度的最终颜色。实机复核分身、分组折叠、主题切换和通知更新。
+
+当前六套 SystemUI 全部分卷通过校验。DexSQL 0.2.0 在 `classes2.dex` 中确认 `NotificationContentInflaterInjector.createMiuiRemoteViews` 调用收起模板时，四套 MIUI 14 传入 `(builder, compact, host)`，veux 和 viva 传入 `(builder, compact, host, app)`。第四参对应 `InflationProgress.packageContext`。展开和公开模板使用 `(builder, host)`。文字颜色只写入宿主创建的 `BuilderRemoteViews`，保留应用自带布局和焦点通知。六套的紧凑通知入口均为 `NotificationViewWrapper.wrap(Context, View, ExpandableNotificationRow)`。
 
 ## 磁贴与键盘返回图标
 

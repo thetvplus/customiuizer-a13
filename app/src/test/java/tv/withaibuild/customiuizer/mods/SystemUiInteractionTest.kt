@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
@@ -12,6 +13,10 @@ import android.content.res.FakeResources
 import android.content.res.Resources
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.RemoteViews
 import androidx.core.net.toUri
 import androidx.core.widget.doAfterTextChanged
 import com.android.systemui.Dependency
@@ -28,6 +33,9 @@ import com.android.systemui.statusbar.views.MiuiBatteryMeterView
 import com.android.systemui.statusbar.phone.StatusBarSignalPolicy.WifiIconState
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
+import com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector
+import com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector.BuilderRemoteViews
+import com.android.systemui.statusbar.notification.row.wrapper.NotificationViewWrapper
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import miui.util.HapticFeedbackUtil
 import org.junit.After
@@ -319,6 +327,97 @@ class SystemUiInteractionTest {
             assertEquals(primary, XposedHelpers.getIntField(colors, "mPrimaryTextColor"))
             assertEquals(3, XposedHelpers.getIntField(colors, "mSecondaryTextColor"))
         }
+    }
+
+    @Test fun notificationTextUsesTheSystemUiContextOnBothContentSignatures() {
+        MainModule.mPrefs["system_colorizenotifs"] = "2"
+        SystemNotificationAndShareHooks.ColorizeNotificationCardHook(param)
+        val host = object : ContextWrapper(context) {
+            private val table = object : FakeResources() {
+                override fun getIdentifier(name: String, defType: String?, defPackage: String?): Int = when (name) {
+                    "title" -> 101
+                    "text" -> 102
+                    else -> 0
+                }
+            }
+            override fun getResources(): Resources = table
+        }
+        val builder = Notification.Builder(context, "alerts")
+        val notification = XposedHelpers.getObjectField(builder, "mN") as Notification
+        val app = context.applicationInfo
+        XposedHelpers.callMethod(notification.extras, "putParcelable", "android.appInfo", app)
+        SystemNotificationAndShareHooks.NotificationPalette(app, host.resources.configuration.isNightModeActive,
+            1, 2, 3, 4).attachTo(notification)
+        fun apply(name: String, args: List<Any>, views: RemoteViews) {
+            val hook = FakeXposedInterface.recordedHooks.single {
+                it.executable.declaringClass === NotificationContentInflaterInjector::class.java &&
+                    it.executable.name == name && it.executable.parameterCount == args.size
+            }
+            val chain = FakeChain(hook.executable, null, args, views, null)
+            assertSame(views, hook.hook.intercept(chain))
+            assertEquals(1, chain.proceedCount)
+            assertNull(chain.proceedArgs)
+        }
+        val short = listOf(builder, false, host)
+        val extended = short + context
+        // The extra argument belongs to the posting app. Resolve IDs on the first call.
+        for ((name, args) in listOf("createMiuiContentView" to extended, "createMiuiContentView" to short,
+            "createMiuiExpandedView" to listOf(builder, host), "createMiuiPublicView" to listOf(builder, host))) {
+            val views = BuilderRemoteViews(context.packageName)
+            apply(name, args, views)
+            assertEquals(listOf(101 to 2, 102 to 3), views.colors)
+        }
+        val custom = object : RemoteViews(context.packageName, android.R.layout.simple_list_item_2) {
+            var writes = 0
+            override fun setTextColor(viewId: Int, color: Int) { writes++ }
+        }
+        apply("createMiuiContentView", extended, custom)
+        apply("createMiuiExpandedView", listOf(builder, host), custom)
+        assertEquals(0, custom.writes)
+    }
+
+    @Test fun compactActionsOnlyRelayoutChangedViewsAndKeepHorizontalMargins() {
+        SystemNotificationAndShareHooks.CompactNotificationsHook(param)
+        val hook = FakeXposedInterface.recordedHooks.single { it.executable.declaringClass == NotificationViewWrapper::class.java }
+        assertEquals(3, hook.executable.parameterCount)
+        val container = FrameLayout(context).apply {
+            id = resources.getIdentifier("actions_container", "id", "android")
+            assertNotEquals(0, id)
+        }
+        val actions = object : LinearLayout(context) {
+            var writes = 0
+            override fun setLayoutParams(params: ViewGroup.LayoutParams) { writes++; super.setLayoutParams(params) }
+        }
+        actions.setPadding(1, 2, 3, 4)
+        container.addView(actions, FrameLayout.LayoutParams(100, 80))
+        val button = object : View(context) {
+            var writes = 0
+            override fun setLayoutParams(params: ViewGroup.LayoutParams) { writes++; super.setLayoutParams(params) }
+        }
+        actions.addView(button, LinearLayout.LayoutParams(50, 85).apply { setMargins(6, 7, 8, 9) })
+        val wrapper = NotificationViewWrapper(container)
+        fun wrap() {
+            val chain = FakeChain(hook.executable, null, listOf(context, container, ExpandableNotificationRow(context)), wrapper, null)
+            assertSame(wrapper, hook.hook.intercept(chain))
+            assertEquals(1, chain.proceedCount)
+        }
+        wrap()
+        val height = Math.round(39 * context.resources.displayMetrics.density)
+        assertEquals(height, actions.layoutParams.height)
+        assertEquals(0, actions.paddingRight)
+        val lp = button.layoutParams as LinearLayout.LayoutParams
+        assertEquals(height, lp.height)
+        assertEquals(listOf(6, 0, 8, 0), listOf(lp.leftMargin, lp.topMargin, lp.rightMargin, lp.bottomMargin))
+        actions.writes = 0
+        button.writes = 0
+        wrap()
+        assertEquals(0, actions.writes)
+        assertEquals(0, button.writes)
+        lp.topMargin = 4
+        wrap()
+        assertEquals(0, actions.writes)
+        assertEquals(1, button.writes)
+        assertEquals(0, lp.topMargin)
     }
 
     @Test fun notificationTintFollowsTheSelectedUserAndCurrentTheme() {
