@@ -197,7 +197,7 @@
 	<string-array name="global_toggles">
 		<item>@string/array_global_toggle_wifi</item>
 		<item>@string/array_global_toggle_bt</item>
-		<item>@string/array_global_toggle_gps</item>
+		<item>@string/system_secureqs_location_title</item>
 		<item>@string/array_global_toggle_nfc</item>
 		<item>@string/array_global_toggle_sound</item>
 		<item>@string/array_global_toggle_brightness</item>

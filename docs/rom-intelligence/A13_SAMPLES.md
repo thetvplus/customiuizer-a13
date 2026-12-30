@@ -103,9 +103,18 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 
 ## 全局动作
 
-- `systemui_interactions.sql` 和 `Dependency` 反汇编显示，四套样本都注册了 `LocationController`，定位磁贴调用 `isLocationEnabled()Z` 和 `setLocationEnabled(Z)Z`。xaga、fuxi 还能确认控制器声明与 `CentralSurfacesImpl.start()V`。veux、viva 的系统界面仅核对 `classes.dex`，不能由调用点推断其他分卷完整。
-- 用 `maintenance_targets.sql` 核对四套 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。xaga、fuxi 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。xaga、fuxi、veux 的 `services.jar` 可确认 `AccessibilityManagerService(Context)`，viva 的有效单卷未覆盖该声明。
-- 四套系统界面和桌面的 Manifest 均请求 `android.permission.STATUS_BAR`，veux 的国际版桌面也请求此权限。静态声明不证明实机授权。验收时分别确认桌面和系统界面发送的动作可到达，并核对用户切换、蓝牙刷新和首页重启。
+[无线开关查询](../../tools/dexsql/radio_actions.sql)覆盖[六套 Android 13 样本](#当前六套样本)。以下为通过 DEX 校验的静态证据。
+
+- 六份 services 都声明了 `AccessibilityManagerService(Context)`。[系统界面查询](../../tools/dexsql/systemui_interactions.sql)在六份样本中都能定位 `CentralSurfacesImpl.start()`、`Dependency.get(Class)` 和定位磁贴调用的 `isLocationEnabled`、`setLocationEnabled`。
+- 六份系统界面的 `classes2.dex` 均有定位和热点控制器的实现。定位控制器检查当前用户的限制，受限时返回 `false`。热点控制器的 `isHotspotReady` 只接受已关闭、已开启或失败状态。`isHotspotTransient` 还检查请求是否仍在等待。请求尚未结束时，再次调用 `setHotspotEnabled` 会直接返回。
+- 六份 Wi-Fi 服务的 `setWifiEnabled` 都有拒绝分支。内部方法会调用 `handleWifiToggled`，并可向工作线程投递任务。蓝牙管理服务通过消息控制开关，fuxi、veux、zeus 的实现在 services，viva 和两份 xaga 的实现在蓝牙 APEX 的 `service-bluetooth.jar`。六份 NFC 应用的 `classes3.dex` 都通过 `EnableDisableTask.execute` 发起切换，系统界面的 `MiuiNfcTile.isNfcReady` 调用 `NfcAdapter.getAdapterState` 排除两个过渡状态。请求返回值不能证明开关已生效。
+- 六份系统界面的 `DataUsageController` 按订阅创建 `TelephonyManager`。六份 TeleService 的 `ITelephony.Stub` 实现都有按订阅和原因读写移动数据的方法，viva 的类名已混淆。框架中默认订阅与数据订阅的取值差异因 DEX 头摘要不符仅作线索。米客 A13 只对当前默认数据卡的用户开关发出请求，读取后换卡则取消。
+- 主机测试覆盖系统拒绝、缺少适配器、切换中重复操作、默认数据卡变动和接收器替换。实机仍需核对双卡切换、系统授权弹窗、飞行模式和热点限制，以及操作后的实际状态。
+
+窗口策略和发送权限也核对了上述六套样本。
+
+- [窗口策略查询](../../tools/dexsql/maintenance_targets.sql)覆盖六份 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。fuxi、zeus 和两份 xaga 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。
+- 使用 AAPT2 核对六份系统界面、六份小米桌面和一份 POCO 桌面的 Manifest，均声明 `android.permission.STATUS_BAR`。静态声明不证明实机授权。验收时分别确认桌面和系统界面发送的动作可到达，并核对用户切换、蓝牙刷新和首页重启。
 
 ## 熄屏按键与指纹反馈
 

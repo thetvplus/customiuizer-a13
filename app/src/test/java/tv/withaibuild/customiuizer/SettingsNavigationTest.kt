@@ -726,6 +726,37 @@ class SettingsNavigationTest {
         }
     }
 
+    @Test fun toggleEditorRestoresHotspotDraftAndKeepsLocationUntilConfirmation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val previous = AppHelper.appPrefs
+            val key = "pref_key_system_lockscreenshortcuts_right"
+            val hotspot = activity.getString(R.string.system_statusbaricons_hotspot_title)
+            AppHelper.appPrefs = prefs
+            try {
+                fun current() = controller.get().supportFragmentManager.findFragmentById(R.id.fragment_container)
+                prefs.edit().putInt("${key}_action", 10).putInt("${key}_toggle", 3).apply()
+                compose.runOnIdle {
+                    val args = Bundle().apply { putString("key", key) }
+                    (current() as MainFragment).openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit,
+                        Helpers.ActionBarType.Edit, R.string.launcher_gestures_action)
+                }
+                compose.onNodeWithText(activity.getString(R.string.system_secureqs_location_title)).performClick()
+                compose.onNodeWithText(hotspot).performScrollTo().performClick()
+                compose.waitForIdle()
+                controller.recreate()
+                compose.onNodeWithText(hotspot).assertIsDisplayed()
+                assertEquals(3, prefs.getInt("${key}_toggle", -1))
+                compose.runOnIdle { (current() as MultiAction).confirmEdit() }
+                assertEquals(10, prefs.getInt("${key}_toggle", -1))
+                assertEquals(hotspot, AppHelper.getActionNameLocal(controller.get(), key)?.second)
+            } finally {
+                AppHelper.appPrefs = previous
+            }
+        }
+    }
+
     @Test fun activityPickerSurvivesRecreationAndOnlySavesTheFinalSelection() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()

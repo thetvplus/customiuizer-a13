@@ -760,7 +760,6 @@
     <string name="array_global_actions_clear_notifs">clear notifications</string>
     <string name="array_global_toggle_wifi" translatable="false">Wi-Fi</string>
     <string name="array_global_toggle_bt">Bluetooth</string>
-    <string name="array_global_toggle_gps" translatable="false">GPS</string>
     <string name="array_global_toggle_nfc" translatable="false">NFC</string>
     <string name="array_global_toggle_sound">Sound profile</string>
     <string name="array_global_toggle_brightness">Auto brightness</string>
@@ -866,14 +865,17 @@
 
     <string name="unlimited">Unlimited</string>
 
-    <string name="toggle_wifi_on">Wi-Fi enabled</string>
-    <string name="toggle_wifi_off">Wi-Fi disabled</string>
-    <string name="toggle_bt_on">Bluetooth enabled</string>
-    <string name="toggle_bt_off">Bluetooth disabled</string>
-    <string name="toggle_hotspot_on">Hotspot enabled</string>
-    <string name="toggle_hotspot_off">Hotspot disabled</string>
-    <string name="toggle_nfc_on">NFC enabled</string>
-    <string name="toggle_nfc_off">NFC disabled</string>
+    <string name="toggle_wifi_on">Turning Wi-Fi on…</string>
+    <string name="toggle_wifi_off">Turning Wi-Fi off…</string>
+    <string name="toggle_bt_on">Turning Bluetooth on…</string>
+    <string name="toggle_bt_off">Turning Bluetooth off…</string>
+    <string name="toggle_gps_on">Turning location on…</string>
+    <string name="toggle_gps_off">Turning location off…</string>
+    <string name="toggle_unavailable">Can’t change this setting right now</string>
+    <string name="toggle_hotspot_on">Turning hotspot on…</string>
+    <string name="toggle_hotspot_off">Turning hotspot off…</string>
+    <string name="toggle_nfc_on">Turning NFC on…</string>
+    <string name="toggle_nfc_off">Turning NFC off…</string>
     <string name="toggle_sound_normal">Sound profile: Normal</string>
     <string name="toggle_sound_silent">Sound profile: Silent</string>
     <string name="toggle_sound_vibrate">Sound profile: Vibrate</string>
@@ -881,8 +883,8 @@
     <string name="toggle_autobright_off">Auto brightness disabled</string>
     <string name="toggle_autorotate_on">Auto rotation enabled</string>
     <string name="toggle_autorotate_off">Auto rotation disabled</string>
-    <string name="toggle_mobiledata_on">Mobile data enabled</string>
-    <string name="toggle_mobiledata_off">Mobile data disabled</string>
+    <string name="toggle_mobiledata_on">Turning mobile data on…</string>
+    <string name="toggle_mobiledata_off">Turning mobile data off…</string>
     <string name="qs_toggle_autorotate">Rotation lock</string>
     <string name="qs_toggle_autorotate_off">Unrestricted</string>
     <string name="qs_toggle_autorotate_portrait">Portrait</string>

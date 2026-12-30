@@ -28,6 +28,7 @@ import com.android.systemui.statusbar.StatusBarWifiView
 import com.android.systemui.statusbar.connectivity.MobileSignalController
 import com.android.systemui.statusbar.phone.CentralSurfacesImpl
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy
+import com.android.systemui.statusbar.policy.HotspotController
 import com.android.systemui.statusbar.policy.LocationController
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView
 import com.android.systemui.statusbar.views.MiuiBatteryMeterView
@@ -48,7 +49,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.installers.SystemUiInstaller
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
@@ -80,6 +83,9 @@ class SystemUiInteractionTest {
     }
 
     @After fun tearDown() {
+        ModuleHelper.unregisterModuleReceiver("systemui.restart")
+        ModuleHelper.unregisterModuleReceiver("systemui.globalActions")
+        Dependency.clear()
         HapticFeedbackUtil.events.clear()
         FakeXposedInterface.resetResourceHooks()
         FakeXposedInterface.reset()
@@ -207,6 +213,74 @@ class SystemUiInteractionTest {
             Dependency.clear()
         }
     }
+
+    @Test fun locationRespectsUserRestrictionsAndTheOldReceiverCannotToggleAfterReplacement() {
+        val location = LocationController()
+        Dependency.setMock(LocationController::class.java, location)
+        val host = installToggles()
+        val intent = Intent(GlobalActions.ACTION_PREFIX + "ToggleGPS")
+        val old = toggleReceiver(intent)
+        location.restricted = true
+        old.onReceive(context, intent)
+        assertFalse(location.enabled)
+        assertEquals(context.getString(R.string.toggle_unavailable), ShadowToast.getTextOfLatestToast())
+        location.restricted = false
+        invokeRecordedRomHook(host, "start", emptyList())
+        ShadowToast.reset()
+        old.onReceive(context, intent)
+        assertFalse(location.enabled)
+        assertNull(ShadowToast.getTextOfLatestToast())
+        val current = toggleReceiver(intent)
+        current.onReceive(context, intent)
+        assertTrue(location.enabled)
+        assertEquals(context.getString(R.string.toggle_gps_on), ShadowToast.getTextOfLatestToast())
+        current.onReceive(context, intent)
+        assertFalse(location.enabled)
+        assertEquals(context.getString(R.string.toggle_gps_off), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun hotspotChecksReadinessAndShowsFeedbackOnlyAfterTheRequest() {
+        val hotspot = HotspotController()
+        Dependency.setMock(HotspotController::class.java, hotspot)
+        installToggles()
+        val intent = Intent(GlobalActions.ACTION_PREFIX + "ToggleHotspot")
+        val receiver = toggleReceiver(intent)
+        fun toggle(label: Int) {
+            ShadowToast.reset()
+            receiver.onReceive(context, intent)
+            assertEquals(context.getString(label), ShadowToast.getTextOfLatestToast())
+        }
+        hotspot.ready = false
+        toggle(R.string.toggle_unavailable)
+        hotspot.ready = true
+        hotspot.waiting = true
+        toggle(R.string.toggle_unavailable)
+        hotspot.waiting = false
+        hotspot.supported = false
+        toggle(R.string.toggle_unavailable)
+        assertTrue(hotspot.requests.isEmpty())
+        hotspot.supported = true
+        hotspot.denied = true
+        toggle(R.string.toggle_unavailable)
+        assertEquals(1, ShadowToast.shownToastCount())
+        hotspot.denied = false
+        toggle(R.string.toggle_hotspot_on)
+        hotspot.enabled = true
+        toggle(R.string.toggle_hotspot_off)
+        assertEquals(listOf(true, true, false), hotspot.requests)
+    }
+
+    private fun installToggles(): CentralSurfacesImpl {
+        GlobalActions.setupStatusBar(param, true)
+        return CentralSurfacesImpl().also {
+            it.mContext = context
+            invokeRecordedRomHook(it, "start", emptyList())
+        }
+    }
+
+    private fun toggleReceiver(action: Intent) = shadowOf(context).registeredReceivers.single {
+        it.intentFilter.hasAction(action.action)
+    }.broadcastReceiver
 
     @Test fun onlyEnabledSpecsCanClaimAnUnusedNfcTile() {
         install("system_cc_fpstile")

@@ -80,6 +80,7 @@ done
 | 查询 | 输入与用途 |
 | --- | --- |
 | `vpn_automation_contract.sql` | services 的自动 VPN 入口、设置中的系统配置读写、联网服务的网络回调和 Wi-Fi 开关状态、当前连接、扫描、等待路径与位置访问检查。 |
+| `radio_actions.sql` | 分别查询 SystemUI、services、Wi-Fi APEX 的 `service-wifi.jar`、蓝牙 APEX 的 `service-bluetooth.jar`（如有）、NFC 应用和 TeleService。检查开关请求的应答、异步执行与定位和热点限制。[样本结果](../../docs/rom-intelligence/A13_SAMPLES.md#全局动作) |
 | `alarm_statusbar_contract.sql` | services 的闹钟查询用户与 SystemUI 的闹钟、蓝牙、Wi-Fi、移动网络和电量控件。按控制器核对信号图标、左右图标组的挂接、隐藏列表和屏幕开孔布局。双排状态栏另查时钟绑定、通知父容器、系统图标动画、镜像和深色模式监听。 |
 | `systemui_interactions.sql` | SystemUI 的定位控制器、磁贴、锁屏提示区、键盘返回图标、通知取色、前台状态、设备读数的工作线程和充电状态。核对网速格式、清空路径和视图样式更新，以及右侧读数的图标槽位、显示状态和深色模式监听。另查同一 ROM 的来电组件与接听入口。 |
 | `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。区分蓝牙设备缓存、配对列表和实时连接状态，核对锁屏初始化入口。 |

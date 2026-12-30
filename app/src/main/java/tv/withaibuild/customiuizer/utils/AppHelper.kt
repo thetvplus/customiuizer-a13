@@ -229,18 +229,7 @@ object AppHelper {
             } else if (action == 10) {
                 val what = getIntOfAppPrefs(key + "_toggle", 0)
                 val toggle = modRes.getString(R.string.array_global_actions_toggle)
-                val sub = when (what) {
-                    1 -> modRes.getString(R.string.array_global_toggle_wifi)
-                    2 -> modRes.getString(R.string.array_global_toggle_bt)
-                    3 -> modRes.getString(R.string.array_global_toggle_gps)
-                    4 -> modRes.getString(R.string.array_global_toggle_nfc)
-                    5 -> modRes.getString(R.string.array_global_toggle_sound)
-                    6 -> modRes.getString(R.string.array_global_toggle_brightness)
-                    7 -> modRes.getString(R.string.array_global_toggle_rotation)
-                    8 -> modRes.getString(R.string.array_global_toggle_torch)
-                    9 -> modRes.getString(R.string.array_global_toggle_mobiledata)
-                    else -> ""
-                }
+                val sub = GlobalActions.toggleName(modRes, what)
                 if (!sub.isNullOrEmpty()) pair = Pair(toggle, sub)
             } else if (action == 20) {
                 val pref = getStringOfAppPrefs(key + "_activity", "") ?: ""
