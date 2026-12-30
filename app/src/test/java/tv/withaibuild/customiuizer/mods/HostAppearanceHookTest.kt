@@ -2,11 +2,16 @@ package tv.withaibuild.customiuizer.mods
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
 import android.util.TypedValue
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.widget.TextView
 import com.android.systemui.miui.volume.MiuiVolumeDialogImpl
+import com.android.systemui.shared.recents.model.GroupedRecentTaskInfoCompat
+import com.android.systemui.shared.recents.system.ActivityManagerWrapper
 import com.miui.home.launcher.DeviceConfig
 import com.miui.home.launcher.Launcher
 import com.miui.home.launcher.LauncherState
@@ -58,6 +63,40 @@ class HostAppearanceHookTest {
                 else -> null
             }
         } as PackageReadyParam
+
+    @Test fun recentsFilterUsesTheBaseIntentOnlyWhenTheTopActivityIsMissing() {
+        LauncherSystemHooks.HideFromRecentsHook(launcherParam("com.miui.home"))
+        val wrapper = ActivityManagerWrapper()
+        val task = ActivityManager.RecentTaskInfo()
+        val group = GroupedRecentTaskInfoCompat(task)
+        fun hidden() = invokeRecordedRomHook(wrapper, "needRemoveTask", listOf(group))
+        MainModule.mPrefs["system_hidefromrecents_apps"] = setOf("org.example")
+        assertEquals(false, hidden())
+        task.baseIntent = Intent().setComponent(ComponentName("org.example", "Base"))
+        assertEquals(true, hidden())
+        task.topActivity = ComponentName("org.example.other", "Top")
+        assertEquals(false, hidden())
+        task.topActivity = ComponentName("org.example", "Top")
+        assertEquals(true, hidden())
+        MainModule.mPrefs["system_hidefromrecents_apps"] = emptySet<String>()
+        assertEquals(false, hidden())
+    }
+
+    @Test fun recentsFilterKeepsTheLaunchersDecisionAndException() {
+        LauncherSystemHooks.HideFromRecentsHook(launcherParam("com.miui.home"))
+        val wrapper = ActivityManagerWrapper()
+        val group = GroupedRecentTaskInfoCompat(ActivityManager.RecentTaskInfo().apply {
+            topActivity = ComponentName("org.example", "Top")
+        })
+        MainModule.mPrefs["system_hidefromrecents_apps"] = setOf("org.example")
+        val failure = IllegalStateException("launcher")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(wrapper, "needRemoveTask", listOf(group)) { throw failure }
+        })
+        MainModule.mPrefs["system_hidefromrecents_apps"] = setOf("org.other")
+        assertEquals(true, invokeRecordedRomHook(wrapper, "needRemoveTask", listOf(group)) { true })
+        assertEquals(false, invokeRecordedRomHook(wrapper, "needRemoveTask", listOf(GroupedRecentTaskInfoCompat(null))))
+    }
 
     @Test fun sideGesturesUseFreshDensityAndTheRotatedDisplayInsteadOfThePreviousWindow() {
         Controls.BackGestureAreaHeightHook(launcherParam())

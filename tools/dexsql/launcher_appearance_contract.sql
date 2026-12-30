@@ -2,6 +2,7 @@
 SELECT d.source_path, d.entry_name, m.method_descriptor
 FROM class_methods m JOIN dex_files d USING (file_id)
 WHERE m.method_descriptor IN (
+ 'Lcom/android/systemui/shared/recents/system/ActivityManagerWrapper;->needRemoveTask(Lcom/android/systemui/shared/recents/model/GroupedRecentTaskInfoCompat;)Z',
  'Lcom/android/systemui/shared/recents/model/TaskStack;->getStackTasks()Ljava/util/ArrayList;',
  'Lcom/android/systemui/shared/recents/utilities/AnimationProps;->apply(ILandroid/animation/ValueAnimator;)Landroid/animation/ValueAnimator;',
  'Lcom/android/systemui/shared/recents/utilities/AnimationProps;->isImmediate()Z',
@@ -54,6 +55,7 @@ ORDER BY d.source_path, d.entry_name, m.method_descriptor;
 SELECT d.source_path, d.entry_name, m.field_descriptor
 FROM class_fields m JOIN dex_files d USING (file_id)
 WHERE m.field_descriptor IN (
+ 'Lcom/android/systemui/shared/recents/model/GroupedRecentTaskInfoCompat;->mMainTaskInfo:Landroid/app/ActivityManager$RecentTaskInfo;',
  'Lcom/miui/home/launcher/DragController;->mDragging:Z',
  'Lcom/miui/home/launcher/DragController;->mLauncher:Lcom/miui/home/launcher/Launcher;',
  'Lcom/miui/home/launcher/ItemIcon;->mIconImageView:Lcom/miui/home/launcher/LauncherIconImageView;',
@@ -110,3 +112,19 @@ FROM method_field_accesses a JOIN dex_files d USING (file_id)
 WHERE a.field = 'Lcom/miui/home/recents/views/TaskViewTransform;->translationZ:F'
   AND a.using_type = 'put' AND a.method_name NOT IN ('<init>', 'reset', 'copyFrom', 'fillIn')
 ORDER BY d.source_path, d.entry_name, a.method;
+
+-- Decode the caller to check which list is filtered, then confirm the fallback for a missing top activity.
+SELECT d.entry_name, c.method, c.ordinal, c.callee
+FROM method_calls c JOIN dex_files d USING (file_id)
+WHERE c.method_class = 'Lcom/android/systemui/shared/recents/system/ActivityManagerWrapper;'
+  AND c.method_name = 'getRecentTasksForceIncludingTaskIdIfValid'
+  AND c.callee_name IN ('needRemoveTask', 'remove')
+ORDER BY c.method, c.ordinal;
+
+SELECT DISTINCT d.entry_name, a.method, a.field
+FROM method_field_accesses a JOIN dex_files d USING (file_id)
+WHERE a.method_class = 'Lcom/android/systemui/shared/recents/system/ActivityManagerWrapper;'
+  AND a.method_name = 'needRemoveTask'
+  AND a.field IN ('Landroid/app/ActivityManager$RecentTaskInfo;->topActivity:Landroid/content/ComponentName;',
+                  'Landroid/app/ActivityManager$RecentTaskInfo;->baseIntent:Landroid/content/Intent;')
+ORDER BY a.method, a.field;

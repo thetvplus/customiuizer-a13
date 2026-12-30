@@ -82,7 +82,7 @@ done
 | `systemui_interactions.sql` | SystemUI 的定位控制器、磁贴、锁屏提示区、键盘返回图标、通知取色及前台状态。另查同一 ROM 的来电组件与接听入口。 |
 | `duo_statusbar_contract.sql` | 按所属类和父类核对 SystemUI 的电量、网络、耳机声明、图标状态和蓝牙字段写入位置。 |
 | `ios_volume_style_contract.sql` | SystemUI 加载器、音量窗口显示与模糊、音量百分比与当前音频流、独立通知列、进度图层、临时列、原生拖动和触摸区域。 |
-| `launcher_appearance_contract.sql` | 桌面图标创建、标题显示与存储、Dock 初始化和编辑、横向最近任务卡片、缩放与触摸入口。 |
+| `launcher_appearance_contract.sql` | 桌面图标创建、标题显示与存储、Dock 初始化和编辑、最近任务列表过滤、横向最近任务卡片、缩放与触摸入口。 |
 | `ui_rendering_contract.sql` | 按宿主分别查 SystemUI 模糊、桌面手势与动画、分屏、截图超时与无障碍延时的初始化。用 `decode` 复核分支、字段流向与异步回调。 |
 | `screenshot_candidates.sql` | 分别用 `screenshot` 和 `gallery` 查看截图保存方法及其直接调用方、相册截图目录的声明和读写。按来源、DEX 和方法编号区分候选，用 `decode` 复核位图、流与压缩质量。 |
 | `definition_sources.sql` | 宿主、插件 / split、必要 framework 的 DEX 来源。 |

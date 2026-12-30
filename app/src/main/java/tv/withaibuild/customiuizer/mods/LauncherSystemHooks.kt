@@ -1,6 +1,7 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -91,27 +92,28 @@ object LauncherSystemHooks {
 
     @JvmStatic
     fun HideFromRecentsHook(lpparam: PackageReadyParam) {
-        val activityManagerWrapper = XposedHelpers.findClassIfExists("com.android.systemui.shared.recents.system.ActivityManagerWrapper", lpparam.classLoader)
-        val taskInfoCompat = XposedHelpers.findClassIfExists("com.android.systemui.shared.recents.model.GroupedRecentTaskInfoCompat", lpparam.classLoader)
-        if (taskInfoCompat == null) {
-            XposedHelpers.log("HideFromRecentsHook", "hook failed")
-            return
-        }
-        ModuleHelper.findAndHookMethod(activityManagerWrapper, "needRemoveTask", taskInfoCompat, object : MethodHook() {
+        val loader = lpparam.classLoader
+        val wrapper = XposedHelpers.findClassIfExists(
+            "com.android.systemui.shared.recents.system.ActivityManagerWrapper", loader
+        ) ?: return
+        val group = XposedHelpers.findClassIfExists(
+            "com.android.systemui.shared.recents.model.GroupedRecentTaskInfoCompat", loader
+        ) ?: return
+        val filter = XposedHelpers.findMethodExactIfExists(wrapper, "needRemoveTask", group) ?: return
+        val mainTask = XposedHelpers.findFieldIfExists(group, "mMainTaskInfo") ?: return
+        if (filter.returnType != Boolean::class.javaPrimitiveType || mainTask.type != ActivityManager.RecentTaskInfo::class.java) return
+        ModuleHelper.hookMethod(filter, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.getArg(0) != null) {
-                    val mainTask = XposedHelpers.getObjectField(param.getArg(0), "mMainTaskInfo")
-                    if (mainTask != null) {
-                        val componentName = XposedHelpers.getObjectField(mainTask, "topActivity") as? ComponentName
-                        if (componentName != null) {
-                            val pkgName = componentName.packageName
-                            val selectedApps = MainModule.mPrefs.getStringSet("system_hidefromrecents_apps")
-                            if (selectedApps.contains(pkgName)) {
-                                param.result = true
-                            }
-                        }
-                    }
+                if (param.isSkipped || param.throwable != null || param.result != false) return
+                val selected = MainModule.mPrefs.getStringSet("system_hidefromrecents_apps")
+                if (selected.isEmpty()) return
+                val task = mainTask.get(param.getArg(0) ?: return) as? ActivityManager.RecentTaskInfo ?: return
+                val component = task.topActivity ?: run {
+                    // MIUI also checks for a missing base intent on a restored task.
+                    val base: Intent? = task.baseIntent
+                    base?.component ?: return
                 }
+                if (component.packageName in selected) param.result = true
             }
         })
     }

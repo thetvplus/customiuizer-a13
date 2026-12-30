@@ -39,6 +39,10 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 
 以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
 
+### 最近任务列表过滤
+
+七份桌面包的 DEX 头摘要不符，以下[列表过滤调用链](../../tools/dexsql/launcher_appearance_contract.sql)仅作线索。`getRecentTasksForceIncludingTaskIdIfValid` 根据 `needRemoveTask` 的结果调用列表迭代器的 `remove`。单任务过滤先读 `topActivity`，缺失时再读 `baseIntent` 的组件。模块按主任务匹配应用，保留原生已过滤的结果与异常。SDK 33 主机测试覆盖了这两种组件来源和名单更新，设备上还需确认返回桌面、任务恢复和分屏组合。
+
 ### 停用通知中心亮度滑块
 
 - 六套 SystemUI 的[调用链](../../tools/dexsql/maintenance_targets.sql)显示，通知中心、独立亮度对话框和镜像窗口共用滑块工厂。`BrightnessSliderView.dispatchTouchEvent` 先向镜像转发，再向子控件分发。仅拦截子控件触摸会漏掉镜像，按滑块类型全局拦截则会影响对话框。
