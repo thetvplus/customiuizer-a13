@@ -887,7 +887,6 @@
     <string name="format_d_s">%d сек</string>
     <string name="format_d_m">%d мин</string>
     <string name="format_KBs">%d КБ/с</string>
-    <string name="oneKBs">1 КБ/с</string>
     <string name="Bs">Б/с</string>
     <string name="speedunits">КМГТПЭ</string>
     <string name="white_color">Белый</string>

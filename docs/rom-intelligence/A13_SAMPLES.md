@@ -330,6 +330,15 @@ MIUI 14 的非开孔布局中，zeus 向 `setBlockList` 传入 `Collections.EMPT
 
 实机待验包括开孔与横屏切换、状态栏重建、双卡变更、飞行模式、热点与副 Wi-Fi、网速位置、闹钟与勿扰，以及 VPN 和以太网图标独立更新。
 
+## 状态栏网速
+
+[交互查询](../../tools/dexsql/systemui_interactions.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux 和 viva 的 Android 13 SystemUI。每份三个 DEX 均通过校验。
+
+- 六份的工作线程都调用 `NetworkSpeedController.updateNetworkSpeed()`，汇总系统收发字节并发消息到主线程。常规刷新延迟为 4000 毫秒，立即刷新传入 0。主线程先调用 `formatSpeed(Context, long)`，再把结果传给 `updateText`。隐藏时，`clearNetworkSpeed` 直接向后者传入空值。
+- MIUI 14 的四份样本用 `network_speed_suffix` 合成一个字符串。HyperOS 1 的两份样本返回数字和单位组成的字符串数组，清空时复用两个元素均为空串的数组。AAPT2 核对到的单位包括 `K/s`、`KB/秒` 和 `КБ/с`。
+- 六份 `NetworkSpeedView.applyNetworkSpeedState` 都先调用 `setNetworkSpeed`，再设置可见性。HyperOS 1 在 `onFinishInflate` 绑定数字和单位视图。两种布局都会在 `onDensityOrFontScaleChanged` 重设文字样式。
+- 米客 A13 保留宿主的清空操作。切换网络、网卡集合或统计来源时重新取样。实机待验包括网卡计数接口权限、VPN 与热点的实际流量口径、断网重连、语言切换、固定宽度及两行文字是否裁切。
+
 ## 状态栏设备读数
 
 [工作线程和充电状态查询](../../tools/dexsql/systemui_interactions.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux、viva 的 Android 13 SystemUI。每份三个 DEX 均通过校验。

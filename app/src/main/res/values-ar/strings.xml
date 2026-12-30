@@ -898,7 +898,6 @@
     <string name="format_d_s">%d ث</string>
     <string name="format_d_m">%d د</string>
     <string name="format_KBs">%d كيلوبايت/ث</string>
-    <string name="oneKBs">1 KB/s</string>
     <string name="Bs">B/s</string>
     <string name="speedunits">KMG</string>
     <string name="white_color">أبيض</string>

@@ -1,13 +1,7 @@
 package tv.withaibuild.customiuizer.mods
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.Resources
 import android.graphics.Typeface
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.TrafficStats
 import android.telephony.SubscriptionManager
 import android.util.SparseIntArray
 import android.util.TypedValue
@@ -40,10 +34,7 @@ import tv.withaibuild.customiuizer.mods.utils.installHookGroup
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.util.ArrayList
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 @Suppress("UNUSED_PARAMETER")
@@ -54,32 +45,9 @@ object SystemUIStatusBarHooks {
 
     private var statusbarTextIconLayoutResId = 0
     private val textIconTagId = ResourceHooks.getFakeResId("text_icon_tag")
-    private val viewInitedTag = ResourceHooks.getFakeResId("view_inited_tag")
-    private val netSpeedStyleStateTag = ResourceHooks.getFakeResId("net_speed_style_state")
-    private val netSpeedViewHolderTag = ResourceHooks.getFakeResId("net_speed_view_holder")
-    private val netSpeedStyleAppliedTag = ResourceHooks.getFakeResId("net_speed_style_applied")
     private val mStatusbarTextIcons = ArrayList<WeakReference<View>>()
 
-    private var netSpeedStyleHookLogged = false
-    private var netSpeedViewLogged = false
-    private var initNetSpeedStyleLogged = false
-
-    // Thread-local DecimalFormat for status-bar numeric formatting.
-    // Reuses Formatter state and avoids per-call String.format allocations.
-    private val DF_1DEC = object : ThreadLocal<DecimalFormat>() {
-        override fun initialValue() = DecimalFormat("0.0", DecimalFormatSymbols.getInstance(Locale.getDefault()))
-    }
-
-    private fun format1(value: Float): String = DF_1DEC.get()!!.format(value)
-
     private data class TextIcon(val atRight: Boolean, val iconType: Int)
-
-    /**
-     * Holds the actual number and optional unit TextViews of a NetworkSpeedView
-     * to avoid repeated reflection when the speed text is refreshed.
-     * The holder is stored in the meter view's tag and follows its lifecycle.
-     */
-    private class NetSpeedViewHolder(val numberView: TextView, val unitView: TextView?)
 
     @JvmStatic
     fun setupStatusBar(mContext: Context) {
@@ -101,9 +69,6 @@ object SystemUIStatusBarHooks {
         }
         if (MainModule.mPrefs.getBoolean("system_qs_force_systemfonts")) {
             MainModule.getResHooks().setObjectReplacement("com.android.systemui", "bool", "header_big_time_use_system_font", true)
-        }
-        if (MainModule.mPrefs.getBoolean("system_detailednetspeed_fakedualrow")) {
-            MainModule.getResHooks().setObjectReplacement("com.android.systemui", "string", "network_speed_suffix", "%1\$s\n%2\$s")
         }
         if (MainModule.mPrefs.getBoolean("system_compactnotif")) {
             MainModule.getResHooks().setDensityReplacement("com.android.systemui", "dimen", "notification_row_extra_padding", 0f)
@@ -171,7 +136,7 @@ object SystemUIStatusBarHooks {
         if (hasRightIcon && !MainModule.mPrefs.getBoolean("system_statusbar_dualrows")) {
             val iconHolderClass = StatusBarIconHolder
             if (iconHolderClass != null) {
-            ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, object : MethodHook() {
+            ModuleHelper.hookAllConstructors(NETWORK_SPEED_CONTROLLER, lpparam.classLoader, object : MethodHook() {
                 override fun after(param: AfterHookCallback) {
                     val iconController = XposedHelpers.getObjectField(param.thisObject, "mStatusBarIconController")
                     for (ti in textIcons) {
@@ -707,183 +672,31 @@ object SystemUIStatusBarHooks {
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.views.NetworkSpeedSplitter", lpparam.classLoader, "onNetworkSpeedVisibilityChanged", Int::class.javaPrimitiveType, hideSplitterHook)
     }
 
+    private const val NETWORK_SPEED_CONTROLLER = "com.android.systemui.statusbar.policy.NetworkSpeedController"
+
+    private fun speedFormat(controller: Class<*>): Method? =
+        XposedHelpers.findMethodExactIfExists(controller, "formatSpeed", Context::class.java, Long::class.javaPrimitiveType)
+            ?.takeIf { it.returnType == String::class.java || it.returnType == Array<String>::class.java }
+
+    private fun slowSpeedThreshold(): Long =
+        MainModule.mPrefs.getInt("system_detailednetspeed_lowlevel", 1).coerceIn(1, 1024) * 1024L
+
     @JvmStatic
     fun FormatNetworkSpeedHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, "formatSpeed", Context::class.java, Long::class.javaPrimitiveType, object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val hideLow = MainModule.mPrefs.getBoolean("system_detailednetspeed_low")
-                if (hideLow) {
-                    val lowLevel = MainModule.mPrefs.getInt("system_detailednetspeed_lowlevel", 1) * 1024
-                    val speedVal = param.getArg(1) as? Long ?: 0L
-                    if (speedVal < lowLevel) {
-                        if (newStyle) {
-                            param.returnAndSkip(arrayOf("", ""))
-                        } else {
-                            param.returnAndSkip("")
-                        }
-                    }
-                }
-            }
-
+        val controller = XposedHelpers.findClassIfExists(NETWORK_SPEED_CONTROLLER, lpparam.classLoader) ?: return
+        val format = speedFormat(controller) ?: return
+        ModuleHelper.hookMethod(format, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val hideUnit = MainModule.mPrefs.getBoolean("system_detailednetspeed_secunit")
-                if (hideUnit && !newStyle) {
-                    val speedText = param.result as? String ?: return
-                    param.result = stripNetSpeedSuffix(speedText)
-                }
+                if (param.throwable != null || param.isSkipped) return
+                val text = param.result ?: return
+                val bytes = param.getArg(1) as? Long ?: return
+                val prefs = MainModule.mPrefs
+                val hide = prefs.getBoolean("system_detailednetspeed_low") && bytes < slowSpeedThreshold()
+                val result = NetworkSpeedText.format(text, hide, prefs.getBoolean("system_detailednetspeed_secunit"),
+                    prefs.getBoolean("system_detailednetspeed_fakedualrow"))
+                if (text !== result) param.result = result
             }
         })
-    }
-
-    internal fun stripNetSpeedSuffix(value: String): String {
-        var i = 0
-        while (i + 1 < value.length) {
-            val marker = value[i]
-            if ((marker == '/' || marker == '\'') && value[i + 1] == 's') {
-                val start = if (i > 0 && value[i - 1] == 'B') i - 1 else i
-                return value.removeRange(start, i + 2)
-            }
-            i++
-        }
-        return value
-    }
-
-    /**
-     * Locates the actual number and (optionally) unit TextViews inside a
-     * NetworkSpeedView, caching the result in the meter view's tag.
-     * No reflection is performed on the hot path once the holder is cached.
-     */
-    private fun findOrCreateNetSpeedTextViews(meter: View): NetSpeedViewHolder? {
-        (meter.getTag(netSpeedViewHolderTag) as? NetSpeedViewHolder)?.let { return it }
-        return try {
-            val numberView: TextView
-            val unitView: TextView?
-            if (newStyle) {
-                numberView = meter.findViewWithTag<View>("network_speed_number") as? TextView
-                    ?: (XposedHelpers.getObjectField(meter, "mNetworkSpeedNumberText") as? TextView)
-                    ?: return null
-                unitView = meter.findViewWithTag<View>("network_speed_unit") as? TextView
-                    ?: (XposedHelpers.getObjectField(meter, "mNetworkSpeedUnitText") as? TextView)
-            } else {
-                numberView = meter as? TextView ?: return null
-                unitView = null
-            }
-            val holder = NetSpeedViewHolder(numberView, unitView)
-            meter.setTag(netSpeedViewHolderTag, holder)
-            holder
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            null
-        }
-    }
-
-    /**
-     * Applies the configured network-speed bold typeface to [textView] without
-     * replacing the MIUI font family or accumulating Bold on repeated calls.
-     */
-    private fun applyNetSpeedTypeface(textView: TextView?) {
-        textView ?: return
-        val state = textView.getTag(netSpeedStyleStateTag) as? NetSpeedTypefaceHelper.State
-            ?: NetSpeedTypefaceHelper.State().also { textView.setTag(netSpeedStyleStateTag, it) }
-        NetSpeedTypefaceHelper.apply(textView, MainModule.mPrefs.getBoolean("system_netspeed_bold"), state)
-    }
-
-    /**
-     * Reapplies the network-speed typeface to both the number and unit text views.
-     * Called after [setNetworkSpeed] to recover boldness if the system reset it.
-     */
-    private fun applyNetSpeedStyleToMeter(meter: View) {
-        if ("slot_text_icon" == meter.tag) return
-        val holder = findOrCreateNetSpeedTextViews(meter) ?: return
-        applyNetSpeedTypeface(holder.numberView)
-        holder.unitView?.let { applyNetSpeedTypeface(it) }
-    }
-
-    private fun initNetSpeedStyle(meter: View) {
-        if (meter.getTag(netSpeedStyleAppliedTag) == true) return
-        val isFirst = !initNetSpeedStyleLogged
-        if (isFirst) {
-            initNetSpeedStyleLogged = true
-            XposedHelpers.log("CustoMIUIzer NetSpeed", "initNetSpeedStyle start: meterClass=${meter.javaClass.name}, newStyle=$newStyle, dualRow=${MainModule.mPrefs.getBoolean("system_detailednetspeed") || MainModule.mPrefs.getBoolean("system_detailednetspeed_fakedualrow")}")
-        }
-        try {
-            val holder = findOrCreateNetSpeedTextViews(meter) ?: return
-            val iconTextView = holder.numberView
-            val dualRow = MainModule.mPrefs.getBoolean("system_detailednetspeed") || MainModule.mPrefs.getBoolean("system_detailednetspeed_fakedualrow")
-            var fontSize = MainModule.mPrefs.getInt("system_netspeed_fontsize", 13)
-            if (MainModule.mPrefs.getBoolean("system_netspeed_use_clock_style")) {
-                applyStatusBarClockTextAppearance(iconTextView)
-                holder.unitView?.let { applyStatusBarClockTextAppearance(it) }
-            }
-            if (dualRow) {
-                if (newStyle) {
-                    holder.unitView?.visibility = View.GONE
-                }
-                if (fontSize > 23 || fontSize == 13) fontSize = 16
-            } else {
-                if (fontSize < 20 && fontSize != 13) fontSize = 27
-            }
-            if (dualRow || fontSize != 13) {
-                iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, fontSize * 0.5f)
-            }
-
-            var leftMargin = MainModule.mPrefs.getInt("system_netspeed_leftmargin", 0)
-            leftMargin = HookUtils.dp2px(leftMargin * 0.5f).toInt()
-            var rightMargin = MainModule.mPrefs.getInt("system_netspeed_rightmargin", 0)
-            rightMargin = HookUtils.dp2px(rightMargin * 0.5f).toInt()
-            var topMargin = 0
-            val verticalOffset = MainModule.mPrefs.getInt("system_netspeed_verticaloffset", 8)
-            if (verticalOffset != 8) {
-                topMargin = HookUtils.dp2px((verticalOffset - 8) * 0.5f).toInt()
-            }
-            iconTextView.setPaddingRelative(leftMargin, topMargin, rightMargin, 0)
-
-            val align = MainModule.mPrefs.getStringAsInt("system_detailednetspeed_align", 1)
-            when (align) {
-                2 -> iconTextView.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
-                3 -> iconTextView.textAlignment = View.TEXT_ALIGNMENT_CENTER
-                4 -> iconTextView.textAlignment = View.TEXT_ALIGNMENT_TEXT_END
-            }
-
-            if (dualRow) {
-                val rowSpacing = MainModule.mPrefs.getInt("system_netspeed_rowspacing", 100)
-                val spacing = resolveNetSpeedLineSpacing(fontSize, rowSpacing)
-                iconTextView.setSingleLine(false)
-                iconTextView.maxLines = 2
-                iconTextView.setLineSpacing(0f, spacing)
-            }
-
-            applyNetSpeedTypeface(iconTextView)
-            holder.unitView?.let { applyNetSpeedTypeface(it) }
-            meter.setTag(netSpeedStyleAppliedTag, true)
-
-            if (isFirst) {
-                XposedHelpers.log("CustoMIUIzer NetSpeed", "initNetSpeedStyle completed")
-            }
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            if (isFirst) {
-                XposedHelpers.log("CustoMIUIzer NetSpeed", "initNetSpeedStyle failed: ${t.javaClass.name}: ${t.message}")
-            }
-            throw t
-        }
-    }
-
-    internal fun resolveNetSpeedLineSpacing(fontSize: Int, adjustmentPercent: Int): Float {
-        val baseSpacing = if (fontSize > 17) 0.85f else 0.90f
-        val adjustment = adjustmentPercent.coerceIn(70, 130)
-        return baseSpacing * adjustment / 100f
-    }
-
-    internal const val STATUS_BAR_CLOCK_TEXT_APPEARANCE = "TextAppearance.StatusBar.Clock"
-
-    private fun applyStatusBarClockTextAppearance(textView: TextView) {
-        val styleId = textView.resources.getIdentifier(
-            STATUS_BAR_CLOCK_TEXT_APPEARANCE,
-            "style",
-            "com.android.systemui"
-        )
-        if (styleId != 0) textView.setTextAppearance(styleId)
     }
 
     private val dualRowWeights = Array(5) { (3 + it).toFloat() to (7 - it).toFloat() }
@@ -891,69 +704,6 @@ object SystemUIStatusBarHooks {
     @JvmStatic
     internal fun resolveDualRowsCutoutWeights(leftRatio: Int): Pair<Float, Float> =
         dualRowWeights[leftRatio.coerceIn(3, 7) - 3]
-
-    @JvmStatic
-    fun NetSpeedStyleHook(lpparam: PackageReadyParam) {
-        if (!netSpeedStyleHookLogged) {
-            netSpeedStyleHookLogged = true
-            XposedHelpers.log("CustoMIUIzer NetSpeed", "NetSpeedStyleHook installed, newStyle=$newStyle")
-        }
-        val nsvClass = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.views.NetworkSpeedView", lpparam.classLoader)
-            ?: return
-
-        ModuleHelper.hookAllConstructors(nsvClass, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val meter = param.thisObject as? View ?: return
-                if (!netSpeedViewLogged) {
-                    netSpeedViewLogged = true
-                    XposedHelpers.log("CustoMIUIzer NetSpeed", "NetworkSpeedView created: class=${meter.javaClass.name}, isTextView=${meter is TextView}, isViewGroup=${meter is ViewGroup}, tag=${meter.tag}, newStyle=$newStyle")
-                }
-                val inited = meter.getTag(viewInitedTag)
-                if (inited == null && "slot_text_icon" != meter.tag) {
-                    meter.setTag(viewInitedTag, true)
-                    val fixedWidth = MainModule.mPrefs.getInt("system_netspeed_fixedcontent_width", 10)
-                    if (fixedWidth > 10) {
-                        var lp = meter.layoutParams ?: ViewGroup.LayoutParams(0, -1)
-                        val viewWidth = (meter.resources.displayMetrics.density * fixedWidth).toInt()
-                        lp.width = viewWidth
-                        meter.layoutParams = lp
-                    }
-                    lateinit var attachStateListener: android.view.View.OnAttachStateChangeListener
-                    val initStyleRunnable = Runnable {
-                        ModuleHelper.guarded {
-                            meter.removeOnAttachStateChangeListener(attachStateListener)
-                            initNetSpeedStyle(meter)
-                        }
-                    }
-                    attachStateListener = object : android.view.View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) {}
-                        override fun onViewDetachedFromWindow(v: View) {
-                            v.removeCallbacks(initStyleRunnable)
-                            v.removeOnAttachStateChangeListener(this)
-                        }
-                    }
-                    meter.addOnAttachStateChangeListener(attachStateListener)
-                    meter.postDelayed(initStyleRunnable, 200)
-                }
-            }
-        })
-
-        ModuleHelper.hookAllMethodsSilently(nsvClass, "onFinishInflate", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val meter = param.thisObject as? View ?: return
-                if ("slot_text_icon" == meter.tag) return
-                ModuleHelper.guarded { initNetSpeedStyle(meter) }
-            }
-        })
-
-        ModuleHelper.hookAllMethods(nsvClass, "setNetworkSpeed", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val meter = param.thisObject as? View ?: return
-                if ("slot_text_icon" == meter.tag) return
-                applyNetSpeedStyleToMeter(meter)
-            }
-        })
-    }
 
     @JvmStatic
     fun MobileTypeSingleHook(lpparam: PackageReadyParam) {
@@ -1149,93 +899,16 @@ object SystemUIStatusBarHooks {
         })
     }
 
-    private const val NANOS_PER_SECOND = 1_000_000_000.0
     private const val NET_SPEED_STATE_TAG = "customiuizerNetSpeedState"
-
-    internal class NetSpeedRuntimeState {
-        var lastMeasureNanos: Long = 0
-        var lastTxBytes: Long = 0
-        var lastRxBytes: Long = 0
-        var currentTxBytes: Long = 0
-        var currentRxBytes: Long = 0
-        var txBytesPerSecond: Long = 0
-        var rxBytesPerSecond: Long = 0
-
-        fun resetBaseline() {
-            lastMeasureNanos = 0
-            lastTxBytes = 0
-            lastRxBytes = 0
-            currentTxBytes = 0
-            currentRxBytes = 0
-            txBytesPerSecond = 0
-            rxBytesPerSecond = 0
-        }
-    }
-
-    private fun netSpeedStateFor(controller: Any?): NetSpeedRuntimeState? {
-        if (controller == null) return null
-        val existing = XposedHelpers.getAdditionalInstanceField(controller, NET_SPEED_STATE_TAG) as? NetSpeedRuntimeState
-        if (existing != null) return existing
-        val newState = NetSpeedRuntimeState()
-        XposedHelpers.setAdditionalInstanceField(controller, NET_SPEED_STATE_TAG, newState)
-        return newState
-    }
-
-    private fun getTrafficBytes(controller: Any?, state: NetSpeedRuntimeState) {
-        var tx = 0L
-        var rx = 0L
-        try {
-            val list = java.net.NetworkInterface.getNetworkInterfaces()
-            while (list.hasMoreElements()) {
-                val iface = list.nextElement()
-                if (iface.isUp && !iface.isVirtual && !iface.isLoopback && !iface.isPointToPoint && "" != iface.name) {
-                    tx += XposedHelpers.callStaticMethod(TrafficStats::class.java, "getTxBytes", iface.name) as? Long ?: 0L
-                    rx += XposedHelpers.callStaticMethod(TrafficStats::class.java, "getRxBytes", iface.name) as? Long ?: 0L
-                }
-            }
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
-            XposedHelpers.log(t)
-            tx = TrafficStats.getTotalTxBytes()
-            rx = TrafficStats.getTotalRxBytes()
-        }
-        state.currentTxBytes = tx
-        state.currentRxBytes = rx
-    }
-
-    @SuppressLint("DefaultLocale")
-    private fun humanReadableByteCount(
-        bytes: Long,
-        unitSuffix: String,
-        speedChars: CharArray
-    ): String {
-        return try {
-            var f = bytes / 1024.0f
-            var expIndex = 0
-            if (f > 999.0f) {
-                expIndex = 1
-                f /= 1024.0f
-            }
-            val pre = speedChars[expIndex]
-            val formatted = if (f < 100.0f) format1(f) else Math.round(f).toString()
-            formatted + pre + unitSuffix
-        } catch (oom: OutOfMemoryError) {
-            throw oom
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            XposedHelpers.log(t)
-            ""
-        }
-    }
 
     @JvmStatic
     fun NetSpeedIntervalHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, "postUpdateNetworkSpeedDelay", Long::class.javaPrimitiveType, object : MethodHook() {
+        ModuleHelper.findAndHookMethod(NETWORK_SPEED_CONTROLLER, lpparam.classLoader, "postUpdateNetworkSpeedDelay", Long::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 val originInterval = param.getArg(0) as? Long ?: return
                 if (originInterval == 4000L) {
-                    val newInterval = MainModule.mPrefs.getInt("system_netspeedinterval", 4) * 1000L
-                    param.args[0] = newInterval
+                    val seconds = MainModule.mPrefs.getInt("system_netspeedinterval", 4)
+                    if (seconds in 1..10 && seconds != 4) param.args[0] = seconds * 1000L
                 }
             }
         })
@@ -1243,114 +916,63 @@ object SystemUIStatusBarHooks {
 
     @JvmStatic
     fun DetailedNetSpeedHook(lpparam: PackageReadyParam) {
-        val nscCls = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader)
-        if (nscCls == null) {
-            XposedHelpers.log("DetailedNetSpeedHook", "No NetworkSpeed view or controller")
-            return
+        val controller = XposedHelpers.findClassIfExists(NETWORK_SPEED_CONTROLLER, lpparam.classLoader) ?: return
+        val textType = speedFormat(controller)?.returnType ?: return
+        val update = XposedHelpers.findMethodExactIfExists(controller, "updateText", textType)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return
+        val measureSpeed = XposedHelpers.findMethodExactIfExists(controller, "updateNetworkSpeed")
+            ?.takeIf { it.returnType == Void.TYPE } ?: return
+        val context = XposedHelpers.findFieldIfExists(controller, "mContext") ?: return
+        val reader = NetworkSpeedSampler.Reader()
+        val measure = object : MethodHook() {
+            override fun before(param: BeforeHookCallback) {
+                val owner = param.thisObject ?: return
+                val sampler = XposedHelpers.getAdditionalInstanceField(owner, NET_SPEED_STATE_TAG) as? NetworkSpeedSampler
+                    ?: NetworkSpeedSampler().also { XposedHelpers.setAdditionalInstanceField(owner, NET_SPEED_STATE_TAG, it) }
+                val counters = ModuleHelper.guarded<NetworkSpeedSampler.Counters?>("Read network speed", null) {
+                    (context.get(owner) as? Context)?.let(reader::read)
+                }
+                sampler.update(counters)
+            }
         }
 
-        ModuleHelper.findAndHookMethod(nscCls, "updateNetworkSpeed", object : MethodHook() {
-            override fun before(param: BeforeHookCallback) {
-                val state = netSpeedStateFor(param.thisObject) ?: return
+        val display = object : MethodHook() {
+            private var formatter: NetworkSpeedText.Formatter? = null
 
-                var isConnected = false
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                val mConnectivityManager = mContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
-                val nw = mConnectivityManager.activeNetwork
-                if (nw != null) {
-                    val capabilities = mConnectivityManager.getNetworkCapabilities(nw)
-                    if (capabilities != null && (capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR))) {
-                        isConnected = true
+            override fun before(param: BeforeHookCallback) {
+                val owner = param.thisObject ?: return
+                val empty = when (val input = param.getArg(0)) {
+                    is String -> input.isEmpty()
+                    is Array<*> -> {
+                        if (input.size != 2 || input[0] !is String || input[1] !is String) return
+                        input[0] == "" && input[1] == ""
                     }
+                    else -> return
                 }
-                if (!isConnected) {
-                    state.resetBaseline()
+                // clearNetworkSpeed also calls updateText. Keep its empty value and discard the old baseline.
+                if (empty) {
+                    XposedHelpers.removeAdditionalInstanceField(owner, NET_SPEED_STATE_TAG)
                     return
                 }
-
-                getTrafficBytes(param.thisObject, state)
-                val nanoTime = java.lang.System.nanoTime()
-
-                // First sample only records the baseline; speed is calculated from the second tick.
-                if (state.lastMeasureNanos == 0L) {
-                    state.lastMeasureNanos = nanoTime
-                    state.lastTxBytes = state.currentTxBytes
-                    state.lastRxBytes = state.currentRxBytes
-                    state.txBytesPerSecond = 0
-                    state.rxBytesPerSecond = 0
-                    return
-                }
-
-                var newTimeNanos = nanoTime - state.lastMeasureNanos
-                if (newTimeNanos <= 0L) newTimeNanos = NANOS_PER_SECOND.toLong()
-
-                var newTxBytesFixed = state.currentTxBytes - state.lastTxBytes
-                var newRxBytesFixed = state.currentRxBytes - state.lastRxBytes
-                if (newTxBytesFixed < 0) newTxBytesFixed = 0
-                if (newRxBytesFixed < 0) newRxBytesFixed = 0
-
-                val seconds = newTimeNanos / NANOS_PER_SECOND
-                state.txBytesPerSecond = if (seconds > 0) Math.round(newTxBytesFixed / seconds) else 0L
-                state.rxBytesPerSecond = if (seconds > 0) Math.round(newRxBytesFixed / seconds) else 0L
-
-                state.lastMeasureNanos = nanoTime
-                state.lastTxBytes = state.currentTxBytes
-                state.lastRxBytes = state.currentRxBytes
+                val sample = (XposedHelpers.getAdditionalInstanceField(owner, NET_SPEED_STATE_TAG) as? NetworkSpeedSampler)
+                    ?.rates ?: return
+                val host = context.get(owner) as? Context ?: return
+                val format = NetworkSpeedText.Formatter.forContext(host, formatter)
+                formatter = format
+                val prefs = MainModule.mPrefs
+                val shortUnit = prefs.getBoolean("system_detailednetspeed_secunit")
+                val hideLow = prefs.getBoolean("system_detailednetspeed_low")
+                val threshold = slowSpeedThreshold()
+                val icons = prefs.getStringAsInt("system_detailednetspeed_icon", 2)
+                val tx = format.line(sample.tx, true, threshold, hideLow, shortUnit, icons)
+                val rx = format.line(sample.rx, false, threshold, hideLow, shortUnit, icons)
+                val text = tx + "\n" + rx
+                param.args[0] = if (textType == String::class.java) text else arrayOf(text, "")
             }
-        })
-
-        ModuleHelper.hookAllMethods(nscCls, "updateText", object : MethodHook() {
-            private var cachedLocale: Locale? = null
-            private var cachedUnitSuffix = ""
-            private var cachedSpeedChars = CharArray(0)
-
-            private fun refreshFormatResources(modRes: Resources) {
-                val locale = modRes.configuration.locales[0]
-
-                if (
-                    locale == cachedLocale &&
-                    cachedSpeedChars.size >= 2
-                ) {
-                    return
-                }
-
-                cachedLocale = locale
-                cachedUnitSuffix = modRes.getString(R.string.Bs)
-                cachedSpeedChars = modRes.getString(R.string.speedunits).toCharArray()
-            }
-
-            override fun before(param: BeforeHookCallback) {
-                val state = netSpeedStateFor(param.thisObject) ?: return
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                val modRes = ModuleHelper.getModuleRes(mContext)
-                refreshFormatResources(modRes)
-
-                val hideSecUnit = MainModule.mPrefs.getBoolean("system_detailednetspeed_secunit")
-                val hideLow = MainModule.mPrefs.getBoolean("system_detailednetspeed_low")
-                val lowLevel = MainModule.mPrefs.getInt("system_detailednetspeed_lowlevel", 1) * 1024
-                val icons = MainModule.mPrefs.getStringAsInt("system_detailednetspeed_icon", 2)
-                val unitSuffix = if (hideSecUnit) "" else cachedUnitSuffix
-                val speedChars = cachedSpeedChars
-
-                var txarrow = ""
-                var rxarrow = ""
-                if (icons == 2) {
-                    txarrow = if (state.txBytesPerSecond < lowLevel) "△" else "▲"
-                    rxarrow = if (state.rxBytesPerSecond < lowLevel) "▽" else "▼"
-                } else if (icons == 3) {
-                    txarrow = if (state.txBytesPerSecond < lowLevel) " ☖" else " ☗"
-                    rxarrow = if (state.rxBytesPerSecond < lowLevel) " ⛉" else " ⛊"
-                }
-
-                val tx = if (hideLow && state.txBytesPerSecond < lowLevel) "" else humanReadableByteCount(state.txBytesPerSecond, unitSuffix, speedChars) + txarrow
-                val rx = if (hideLow && state.rxBytesPerSecond < lowLevel) "" else humanReadableByteCount(state.rxBytesPerSecond, unitSuffix, speedChars) + rxarrow
-                if (newStyle) {
-                    param.args[0] = arrayOf(tx + "\n" + rx, "")
-                } else {
-                    param.args[0] = tx + "\n" + rx
-                }
-            }
-        })
+        }
+        ModuleHelper.guarded("Detailed network speed") {
+            installHookGroup(listOf(update to display, measureSpeed to measure))
+        }
     }
 
     @JvmStatic

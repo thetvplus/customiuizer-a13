@@ -8,6 +8,7 @@ import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.mods.Controls
 import tv.withaibuild.customiuizer.mods.GlobalActions
 import tv.withaibuild.customiuizer.mods.LockScreenAlarm
+import tv.withaibuild.customiuizer.mods.NetworkSpeedStyle
 import tv.withaibuild.customiuizer.mods.StatusBarIconPlacement
 import tv.withaibuild.customiuizer.mods.SystemAudioAndVisualAndMoreHooks
 import tv.withaibuild.customiuizer.mods.SystemDisplayAndWindowHooks
@@ -208,7 +209,9 @@ object SystemUiInstaller {
             || prefs.getInt("system_netspeed_rightmargin", 0) > 0
             || prefs.getStringAsInt("system_detailednetspeed_align", 1) > 1
         ) {
-            SystemUIStatusBarHooks.NetSpeedStyleHook(lpparam)
+            if (networkSpeedViewClass != null) ModuleHelper.guarded("Network speed style") {
+                NetworkSpeedStyle.install(networkSpeedViewClass)
+            }
         }
         if (prefs.getBoolean("system_taptounlock")) SystemAudioAndVisualAndMoreHooks.TapToUnlockHook(lpparam)
         if (prefs.getBoolean("system_nosos")) SystemSecurityAndSystemHooks.NoSOSHook(lpparam)
@@ -438,7 +441,6 @@ object SystemUiInstaller {
         if (prefs.getBoolean("system_statusbar_topmargin")) return true
         if (prefs.getBoolean("system_cc_enable_style_switch")) return true
         if (prefs.getBoolean("system_qs_force_systemfonts")) return true
-        if (prefs.getBoolean("system_detailednetspeed_fakedualrow")) return true
         if (prefs.getBoolean("system_volumetimer")) return true
         if (prefs.getBoolean("system_cc_tile_roundedrect")) return true
         if ((prefs.getInt("system_statusbar_iconsize", 6)) > 6) return true

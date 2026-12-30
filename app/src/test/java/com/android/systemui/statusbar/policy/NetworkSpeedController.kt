@@ -3,10 +3,19 @@ package com.android.systemui.statusbar.policy
 import android.content.Context
 import android.os.Looper
 
-/** Minimal ABI stub so DeviceInfoMonitor can still install after class-lookup fail-open. */
+/** HyperOS 1 speed text, plus an unrelated overload that must never be hooked. */
+@Suppress("UNUSED_PARAMETER")
 open class NetworkSpeedController(
-    @Suppress("UNUSED_PARAMETER") context: Context,
-    @Suppress("UNUSED_PARAMETER") looper: Looper
+    @JvmField val mContext: Context,
+    looper: Looper
 ) {
     @JvmField var mBgHandler: android.os.Handler? = null
+    fun updateNetworkSpeed() {}
+    fun updateText(value: Array<String>) {}
+    fun updateText(value: Int) {}
+    fun postUpdateNetworkSpeedDelay(value: Long) {}
+
+    companion object {
+        @JvmStatic fun formatSpeed(context: Context, speed: Long): Array<String> = arrayOf("", "")
+    }
 }

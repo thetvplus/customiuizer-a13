@@ -1,6 +1,9 @@
 package tv.withaibuild.customiuizer.prefs
 
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import java.util.Locale
+import org.xmlpull.v1.XmlPullParser
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -32,6 +35,30 @@ class SeekBarPreferenceStateTest {
             .addAttribute(R.attr.stepValue, step.toString())
             .build()
         return SeekBarPreference(RuntimeEnvironment.getApplication(), attrs).apply { key = "pref_key_slider" }
+    }
+
+    @Test fun speedThresholdUsesTheSettingsLanguageEvenForTheDefault() {
+        val app = RuntimeEnvironment.getApplication()
+        val context = app.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag("ar-EG")) })
+        val key = "pref_key_system_detailednetspeed_lowlevel"
+        val slider = context.resources.getXml(R.xml.prefs_system_detailednetspeed).use { xml ->
+            while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType == XmlPullParser.START_TAG &&
+                    xml.getAttributeValue("http://schemas.android.com/apk/res/android", "key") == key) break
+            }
+            assertEquals(XmlPullParser.START_TAG, xml.eventType)
+            SeekBarPreference(context, xml).apply { this.key = key }
+        }
+        assertEquals("١ كيلوبايت/ث", slider.composeDisplay())
+        slider.setValue(42)
+        assertEquals("٤٢ كيلوبايت/ث", slider.composeDisplay())
+    }
+
+    @Test fun japaneseDurationsDistinguishMillisecondsFromSeconds() {
+        val context = RuntimeEnvironment.getApplication()
+            .createConfigurationContext(Configuration().apply { setLocale(Locale.JAPAN) })
+        assertEquals("10 ミリ秒", context.getString(R.string.format_d_ms, 10))
+        assertEquals("10 秒", context.getString(R.string.format_d_s, 10))
     }
 
     @Test fun unboundValueReadsTheSavedPreference() {

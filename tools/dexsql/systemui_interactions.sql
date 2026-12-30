@@ -177,3 +177,42 @@ WHERE (method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedControll
    OR (method='Lcom/android/keyguard/charge/MiuiBatteryStatus;->isCharging()Z'
        AND callee_name IN ('isChargingOrFull','isPluggedIn'))
 ORDER BY method, callee;
+
+-- Verify the return type against updateText. The clear path bypasses formatSpeed.
+SELECT d.entry_name, m.method_descriptor, m.access_flags
+FROM class_methods m JOIN dex_files d USING (file_id)
+WHERE (m.class_descriptor='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;'
+       AND m.method_name IN ('formatSpeed','updateText','clearNetworkSpeed','getTotalByte',
+                             'postUpdateNetworkSpeedDelay','updateNetworkSpeed'))
+   OR (m.class_descriptor='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
+       AND m.method_name IN ('setNetworkSpeed','updateNetworkSpeed'))
+ORDER BY m.method_descriptor, d.entry_name;
+
+SELECT DISTINCT method, callee FROM method_calls
+WHERE (callee_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;'
+       AND callee_name IN ('-$$Nest$mupdateText','-$$Nest$smformatSpeed','-$$Nest$mupdateNetworkSpeed',
+                           'updateText','formatSpeed','postUpdateNetworkSpeedDelay','clearNetworkSpeed'))
+   OR (method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;'
+       AND method_name IN ('getTotalByte','updateText','formatSpeed')
+       AND callee_name IN ('getTotalRxBytes','getTotalTxBytes','setNetworkSpeedIcon','getString'))
+ORDER BY method, callee;
+
+SELECT DISTINCT method, using_type, field FROM method_field_accesses
+WHERE method_class='Lcom/android/systemui/statusbar/policy/NetworkSpeedController;'
+  AND method_name IN ('<init>','clearNetworkSpeed','formatSpeed','updateText')
+  AND field_name IN ('mContext','EMPTY','text','networkSpeedNumber','networkSpeedUnit',
+                     'network_speed_suffix','kilobyte_per_second','megabyte_per_second')
+ORDER BY method, field, using_type;
+
+-- The view receives text before controller visibility. Density changes reset its text appearance.
+SELECT DISTINCT method, callee FROM method_calls
+WHERE method_class='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
+  AND ((method_name='applyNetworkSpeedState' AND callee_name IN ('setNetworkSpeed','setVisibilityByController'))
+    OR (method_name='onDensityOrFontScaleChanged' AND callee_name='setTextAppearance'))
+ORDER BY method, callee;
+
+SELECT DISTINCT method, field FROM method_field_accesses
+WHERE method_class='Lcom/android/systemui/statusbar/views/NetworkSpeedView;'
+  AND method_name='onFinishInflate' AND using_type='put'
+  AND field_name IN ('mNetworkSpeedNumberText','mNetworkSpeedUnitText')
+ORDER BY method, field;
