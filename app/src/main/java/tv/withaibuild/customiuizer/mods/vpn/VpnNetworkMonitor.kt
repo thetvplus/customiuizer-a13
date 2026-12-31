@@ -61,11 +61,21 @@ internal class VpnNetworkMonitor(context: Context, private val handler: Handler,
             return it
         }
         val current = callback
-        if (current != null && current.rules.needsIdentity == rules.needsIdentity)
+        if (current != null && current.rules.hasSelection && current.rules.needsIdentity == rules.needsIdentity)
             return current.applyRules(rules)
-        close()
-        val next = Watch(rules)
         // Do not start against a guessed default or a synchronous, location-redacted capabilities read.
+        register(Watch(rules))
+        return NetworkDecision.WAIT
+    }
+
+    fun watchHandoffs(): AutoCloseable {
+        val watch = Watch(NetworkRules())
+        register(watch)
+        return AutoCloseable { if (callback === watch) close() }
+    }
+
+    private fun register(next: Watch) {
+        close()
         callback = next
         try {
             connectivity.registerBestMatchingNetworkCallback(request, next, handler)
@@ -74,7 +84,6 @@ internal class VpnNetworkMonitor(context: Context, private val handler: Handler,
             close()
             throw failure
         }
-        return NetworkDecision.WAIT
     }
 
     fun close() {
@@ -115,11 +124,17 @@ internal class VpnNetworkMonitor(context: Context, private val handler: Handler,
 
         override fun onAvailable(network: Network) = ModuleHelper.guarded {
             if (callback !== this) return@guarded
+            if (!rules.hasSelection) {
+                // The first route establishes a baseline. A replacement need not send onLost first.
+                if (current != null && current != network) changed(NetworkDecision.WAIT)
+                current = network
+                return@guarded
+            }
             reset(network)
         }
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = ModuleHelper.guarded {
-            if (callback !== this || current != network) return@guarded
+            if (callback !== this || current != network || !rules.hasSelection) return@guarded
             awaitingIdentity = false
             identity = null
             route = ModuleHelper.guarded(Route.UNKNOWN) { readRoute(caps) }
@@ -129,6 +144,11 @@ internal class VpnNetworkMonitor(context: Context, private val handler: Handler,
 
         override fun onLost(network: Network) = ModuleHelper.guarded {
             if (callback !== this || current != network) return@guarded
+            if (!rules.hasSelection) {
+                current = null
+                changed(NetworkDecision.WAIT)
+                return@guarded
+            }
             awaitingIdentity = false
             reset(null)
             releaseReply()

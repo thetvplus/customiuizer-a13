@@ -34,9 +34,12 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     private var closeRetry: CloseRetry? = null
     var owned: Session? = null
         private set
+    var retiring = false
+        private set
     var status = Status.READY
         private set
     val hasTasks: Boolean get() = tasks.isNotEmpty()
+    val awaitingClient: Boolean get() = options.target.kind == "app" && pendingStart?.interrupted == false
     val active: Boolean get() = hasTasks || overflow || owned != null || pendingStart != null
 
     fun forOptions(updated: Settings.Options): VpnAutoSwitchPolicy = VpnAutoSwitchPolicy(updated).also { next ->
@@ -45,6 +48,14 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
             tasks.forEach { (key, owner) -> if (key.pkg in updated.apps) next.tasks[key] = owner }
             next.overflow = overflow
             if (blocked == Status.PAUSED) next.pauseUntilExit()
+        }
+        // A replacement must finish closing the original session with its remaining retry budget.
+        if (owned != null) {
+            if (updated.autoClose) {
+                next.owned = owned
+                next.retiring = true
+                next.closeRetry = closeRetry
+            } else next.pauseUntilExit()
         }
     }
 
@@ -59,7 +70,13 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     fun update(updated: Settings.Options, now: Long) {
         require(updated.configured && updated.target == options.target)
         val rearmed = !options.autoClose && updated.autoClose
-        if (!updated.autoClose || updated.closeDelayMs != options.closeDelayMs) closeRetry = null
+        if (!updated.autoClose) {
+            closeRetry = null
+            if (retiring) {
+                relinquish()
+                pauseUntilExit()
+            }
+        }
         options = updated
         tasks.entries.removeIf { it.key.pkg !in updated.apps }
         if (tasks.isEmpty()) {
@@ -76,7 +93,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     fun nextDelay(now: Long): Long? = deadline.takeIf { it > now }?.minus(now)
 
     private fun closeDue(now: Long, network: NetworkDecision): Boolean =
-        if (network == NetworkDecision.EXCLUDE) options.autoClose else idleCloseAt?.let { now >= it } == true
+        if (retiring || network == NetworkDecision.EXCLUDE) options.autoClose else idleCloseAt?.let { now >= it } == true
 
     fun retryClose(now: Long) {
         status = Status.UNAVAILABLE
@@ -104,7 +121,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
             return false
         }
         tasks[key] = WeakReference(taskOwner)
-        if (idleSince != null) closeRetry = null
+        // Only evaluate() knows whether an exclusion still requires the same disconnect.
         idleSince = null
         return true
     }
@@ -167,7 +184,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
         }
         if (owned != null) {
             // IKEv2 can publish FAILED and shut down its executor while mVpnRunner is still set.
-            if (systemFailure) {
+            if (systemFailure && !retiring) {
                 startFailed()
                 return Action.STOP
             }
@@ -213,6 +230,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     }
     fun relinquish() {
         owned = null
+        retiring = false
         pendingStart = null
         closeRetry = null
     }

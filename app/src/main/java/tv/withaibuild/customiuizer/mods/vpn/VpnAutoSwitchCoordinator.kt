@@ -1,10 +1,15 @@
 package tv.withaibuild.customiuizer.mods.vpn
 
+import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.Action
 import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.NetworkDecision
 import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings as Settings
 
 /** Handler-owned command lifecycle. Only a confirmed session can be stopped. */
-internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val backend: Backend) {
+internal class VpnAutoSwitchCoordinator(
+    options: Settings.Options,
+    private val backend: Backend,
+    private val watchClientStart: (() -> AutoCloseable?)? = null,
+) {
     enum class StopResult { STOPPED, NO_LONGER_OWNED, UNAVAILABLE }
 
     interface Backend {
@@ -19,18 +24,25 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
     var status = policy.status
         private set
     val active: Boolean get() = policy.active
+    private var startWatch: AutoCloseable? = null
+
+    private fun releaseWatch() {
+        startWatch?.close()
+        startWatch = null
+    }
 
     fun configure(updated: Settings.Options, now: Long) {
         if (updated == policy.options) return
         if (updated.configured && policy.options.configured && updated.target == policy.options.target) {
+            if (updated.networkRules.hasSelection != policy.options.networkRules.hasSelection) {
+                policy.observeRoute(NetworkDecision.WAIT)
+                releaseWatch()
+            }
             policy.update(updated, now)
             return
         }
+        releaseWatch()
         val next = policy.forOptions(updated)
-        policy.owned?.let { owned ->
-            // A manual disconnect can precede its updateState callback. Only our own stop permits a handoff.
-            if (!updated.autoClose || backend.stop(owned) != StopResult.STOPPED) next.pauseUntilExit()
-        }
         policy.relinquish()
         policy = next
     }
@@ -44,31 +56,42 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
             return null
         }
         var action = policy.evaluate(backend.snapshot(), now, network)
-        if (action == VpnAutoSwitchPolicy.Action.START) {
-            // A synchronous system start can already have failed with a runner to release.
-            val started = backend.start(policy.options.target)
-            if (started != null) action = policy.evaluate(started, now, network)
-            else policy.startFailed()
-        }
-        if (action == VpnAutoSwitchPolicy.Action.STOP) {
-            val owned = checkNotNull(policy.owned)
-            val result = backend.stop(owned)
-            val current = backend.snapshot()
-            // A refusal is not a handoff. Never reclaim a session lost at the locked check.
-            if (result == StopResult.UNAVAILABLE && policy.status != VpnAutoSwitchPolicy.Status.FAILED &&
-                (!current.known || (!current.protected && owned.same(current.session)))) {
-                policy.retryClose(now)
-            } else {
-                policy.relinquish()
-                if (result != StopResult.STOPPED && network == NetworkDecision.EXCLUDE) policy.pauseUntilExit()
-                policy.evaluate(current, now, network)
-            }
-        }
+        if (action == Action.STOP) action = stop(now, network)
+        if (action == Action.START) start(now, network)
+        if (!policy.awaitingClient) releaseWatch()
         status = policy.status
         return policy.nextDelay(now)
     }
 
+    private fun start(now: Long, network: NetworkDecision) {
+        // A handoff and the original timeout can be handled in the same turn.
+        releaseWatch()
+        if (policy.awaitingClient && !policy.options.networkRules.hasSelection && watchClientStart != null) {
+            startWatch = watchClientStart() ?: return policy.startFailed()
+        }
+        // A synchronous system start can already have failed with a runner to release.
+        val started = backend.start(policy.options.target) ?: return policy.startFailed()
+        if (policy.evaluate(started, now, network) == Action.STOP) stop(now, network)
+    }
+
+    private fun stop(now: Long, network: NetworkDecision): Action {
+        val owned = checkNotNull(policy.owned)
+        val result = backend.stop(owned)
+        val current = backend.snapshot()
+        if (result == StopResult.UNAVAILABLE && policy.status != VpnAutoSwitchPolicy.Status.FAILED &&
+            (!current.known || (!current.protected && owned.same(current.session)))) {
+            policy.retryClose(now)
+            return Action.NONE
+        }
+        // Only our own successful stop can authorize starting a replacement.
+        if (result != StopResult.STOPPED && (policy.retiring || network == NetworkDecision.EXCLUDE))
+            policy.pauseUntilExit()
+        policy.relinquish()
+        return policy.evaluate(current, now, network)
+    }
+
     fun abandon() {
+        releaseWatch()
         policy.relinquish()
     }
 }

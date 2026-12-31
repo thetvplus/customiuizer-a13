@@ -500,18 +500,23 @@ object GlobalActions {
         }).apply { allowCoreThreadTimeOut(true) }
     }
 
+    // A new identity on each change also invalidates queued gestures after A -> B -> A.
+    private class DataSim(val id: Int)
+
     // Android 13 publishes the default data SIM as a sticky broadcast. This receiver
     // can only supply a hint. It cannot dispatch commands or authorize a write.
     private class DefaultDataSubscription : BroadcastReceiver() {
-        @Volatile var id = SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        @Volatile var current: DataSim? = null
             private set
 
         override fun onReceive(context: Context, intent: Intent) =
             ModuleHelper.guarded("GlobalActions.dataSubscription") {
                 if (intent.action != DATA_SIM_CHANGED) return@guarded
                 // Invalidate the previous SIM even if an extra cannot be unpacked.
-                id = SubscriptionManager.INVALID_SUBSCRIPTION_ID
-                id = intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                val id = ModuleHelper.guarded(SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                }
+                if (current?.id != id) current = if (SubscriptionManager.isUsableSubscriptionId(id)) DataSim(id) else null
             }
     }
 
@@ -536,16 +541,15 @@ object GlobalActions {
             var queued = false
             try {
                 // Capture before queuing, but only contact the phone service on the worker.
-                val dataSubId = data?.id ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
-                if (action == TOGGLE_MOBILE_DATA && !SubscriptionManager.isUsableSubscriptionId(dataSubId)) {
-                    return showToggle(context, R.string.toggle_unavailable)
-                }
+                val sim = if (action == TOGGLE_MOBILE_DATA) {
+                    data?.current ?: return showToggle(context, R.string.toggle_unavailable)
+                } else null
                 toggleWorker.execute {
                     ModuleHelper.guarded("GlobalActions.toggle") {
                         try {
                             if (!isCurrent(user)) return@guarded
                             val message = ModuleHelper.guarded("GlobalActions.$action", R.string.toggle_unavailable) {
-                                requestToggle(context, action, user, dataSubId)
+                                requestToggle(context, action, user, sim)
                             }
                             if (message != 0) mMainHandler.post {
                                 ModuleHelper.guarded("GlobalActions.toggleFeedback") {
@@ -635,7 +639,7 @@ object GlobalActions {
         // For asynchronous radios a positive reply only acknowledges the request.
         @SuppressLint("MissingPermission")
         @Suppress("DEPRECATION")
-        private fun requestToggle(context: Context, action: String, user: Int, dataSubId: Int): Int {
+        private fun requestToggle(context: Context, action: String, user: Int, sim: DataSim?): Int {
             val unavailable = R.string.toggle_unavailable
             return when (action) {
                 ACTION_PREFIX + "ToggleSoundProfile" -> toggleSound(context, user)
@@ -676,11 +680,12 @@ object GlobalActions {
                     if (enable) R.string.toggle_nfc_on else R.string.toggle_nfc_off
                 }
                 TOGGLE_MOBILE_DATA -> {
-                    fun stillDefault() = SubscriptionManager.getDefaultDataSubscriptionId() == dataSubId &&
-                        data?.id == dataSubId && isCurrent(user)
+                    sim ?: return unavailable
+                    fun stillDefault() = SubscriptionManager.getDefaultDataSubscriptionId() == sim.id &&
+                        isCurrent(user) && data?.current === sim
                     if (!stillDefault()) return unavailable
                     val phone = context.getSystemService(TelephonyManager::class.java)
-                        ?.createForSubscriptionId(dataSubId) ?: return unavailable
+                        ?.createForSubscriptionId(sim.id) ?: return unavailable
                     val reason = TelephonyManager.DATA_ENABLED_REASON_USER
                     val enable = !phone.isDataEnabledForReason(reason)
                     if (!stillDefault()) return unavailable

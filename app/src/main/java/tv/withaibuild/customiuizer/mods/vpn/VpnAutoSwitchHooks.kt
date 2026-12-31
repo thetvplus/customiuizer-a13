@@ -162,7 +162,9 @@ internal class VpnAutoSwitchHooks {
 
     private inner class Runtime(config: Settings.Options) {
         private val context get() = backend.context
-        private val coordinator = VpnAutoSwitchCoordinator(config, backend)
+        private val coordinator = VpnAutoSwitchCoordinator(config, backend) {
+            ModuleHelper.guarded(null) { newMonitor().watchHandoffs() }
+        }
         val policy: VpnAutoSwitchPolicy get() = coordinator.policy
         private var networks: VpnNetworkMonitor? = null
         private val currentUser = ActivityManager::class.java.getDeclaredMethod("getCurrentUser")
@@ -206,27 +208,37 @@ internal class VpnAutoSwitchHooks {
             return !closed && networks?.awaitInitialIdentity(reply) == true
         }
 
+        private fun newMonitor() = VpnNetworkMonitor(context, handler) { decision ->
+            // WAIT or EXCLUDE can be superseded before the queued check runs.
+            policy.observeRoute(decision)
+            signal()
+        }
+
+        private fun releaseNetworks() {
+            networks?.close()
+            networks = null
+            if (watchingLocation) ModuleHelper.unregisterModuleReceiver("vpnAutoLocation")
+            watchingLocation = false
+        }
+
+        private fun needsRules() = policy.options.configured && policy.active &&
+            (policy.hasTasks || policy.options.autoClose || policy.awaitingClient)
+
         private fun networkDecision(): NetworkDecision {
             val rules = policy.options.networkRules
-            val fixed = if (!policy.options.configured || !policy.active || (!policy.hasTasks && !policy.options.autoClose))
-                NetworkDecision.ALLOW else rules.fixedDecision()
-            val needsIdentity = fixed == null && rules.needsIdentity
+            val fixed = if (needsRules()) rules.fixedDecision() else NetworkDecision.ALLOW
+            if (fixed != null) {
+                releaseNetworks()
+                return fixed
+            }
+            val needsIdentity = rules.needsIdentity
             if (watchingLocation != needsIdentity) {
                 if (!needsIdentity) ModuleHelper.unregisterModuleReceiver("vpnAutoLocation")
                 watchingLocation = needsIdentity && ModuleHelper.registerModuleReceiver(context, "vpnAutoLocation",
                     locationChanged, IntentFilter(LocationManager.MODE_CHANGED_ACTION), Context.RECEIVER_NOT_EXPORTED)
             }
-            if (fixed != null) {
-                networks?.close()
-                networks = null
-                return fixed
-            }
             return ModuleHelper.guarded(NetworkDecision.WAIT) {
-                val monitor = networks ?: VpnNetworkMonitor(context, handler) { decision ->
-                    // WAIT or EXCLUDE can be superseded before the queued check runs.
-                    policy.observeRoute(decision)
-                    signal()
-                }.also { networks = it }
+                val monitor = networks ?: newMonitor().also { networks = it }
                 monitor.decision(rules)
             }
         }
@@ -247,6 +259,7 @@ internal class VpnAutoSwitchHooks {
             val next = coordinator.reconcile(startedAt, networkDecision())
             status = coordinator.status.name
             if (!coordinator.active) return close()
+            if (!needsRules()) releaseNetworks()
             val deadline = next?.plus(startedAt) ?: 0L
             if (scheduledDeadline == deadline) return
             handler.removeCallbacks(timer)
@@ -261,9 +274,7 @@ internal class VpnAutoSwitchHooks {
             handler.removeCallbacks(reconcile)
             handler.removeCallbacks(timer)
             coordinator.abandon()
-            networks?.close()
-            networks = null
-            if (watchingLocation) ModuleHelper.unregisterModuleReceiver("vpnAutoLocation")
+            releaseNetworks()
             ModuleHelper.unregisterModuleReceiver("vpnAutoUserSwitch")
         }
     }

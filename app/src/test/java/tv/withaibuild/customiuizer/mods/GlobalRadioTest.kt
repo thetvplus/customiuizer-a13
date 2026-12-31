@@ -287,6 +287,38 @@ class GlobalRadioTest : GlobalToggleTestBase() {
         assertEquals(listOf(8), boundSubscriptions.toList())
     }
 
+    @Test fun lateSimAnnouncementAndRoundTripsInvalidateQueuedAndInFlightGestures() {
+        for (queued in listOf(true, false)) for (other in listOf(8, SubscriptionManager.INVALID_SUBSCRIPTION_ID, 7)) {
+            calls.clear()
+            boundSubscriptions.clear()
+            ShadowSubscriptionManager.setDefaultDataSubscriptionId(7)
+            shadowOf(app.mainLooper).idle()
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            onRead = {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            try {
+                app.sendBroadcast(intent(if (queued) "WiFi" else "MobileData"))
+                await { started.count == 0L }
+                // The phone service switches before the queued gesture is received,
+                // but its announcement follows the gesture in the main queue.
+                if (queued) app.sendBroadcast(intent("MobileData"))
+                ShadowSubscriptionManager.setDefaultDataSubscriptionId(other)
+                shadowOf(app.mainLooper).idle()
+                ShadowSubscriptionManager.setDefaultDataSubscriptionId(7)
+                shadowOf(app.mainLooper).idle()
+            } finally {
+                release.countDown()
+            }
+            send("NFC")
+            assertEquals("queued=$queued other=$other", other == 7, "MobileData:true" in calls)
+            assertEquals(if (queued && other != 7) emptyList() else listOf(7), boundSubscriptions.toList())
+        }
+        assertTrue(mainCalls.isEmpty())
+    }
+
     @Test fun failureDuringTheWriteDoesNotClaimTheChangeOrRetry() {
         accepted = true
         onRead = { denied = true }

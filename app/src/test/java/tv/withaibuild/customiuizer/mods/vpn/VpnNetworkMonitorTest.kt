@@ -79,6 +79,41 @@ class VpnNetworkMonitorTest {
         }
     }
 
+    @Test fun unfilteredClientWatchesOnlyUntilConfirmationAndNeverClaimsAReplacementAfterHandoff() {
+        val target = Settings.Target("app", "vpn.client")
+        val options = Settings.Options(true, target, setOf("video.app"), true, closeDelaySeconds = 0)
+        shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        for (route in listOf("stable", "replaced", "lost")) {
+            val backend = VpnAutoSwitchCoordinatorTest.Backend()
+            lateinit var c: VpnAutoSwitchCoordinator
+            val watcher = VpnNetworkMonitor(app, Handler(app.mainLooper, null)) { c.policy.observeRoute(it) }
+            c = VpnAutoSwitchCoordinator(options, backend, watcher::watchHandoffs)
+            backend.afterStart = { callbacks.single().onAvailable(home) }
+            assertTrue(callbacks.isEmpty())
+            c.policy.resumed("video.app", 0, 1, Any())
+            assertEquals(Settings.START_TIMEOUT, c.reconcile(100))
+            val callback = callbacks.single()
+            callback.onAvailable(home)
+            callback.onCapabilitiesChanged(home, caps(NetworkCapabilities.TRANSPORT_WIFI))
+            callback.onLost(mobile)
+            c.reconcile(150)
+            assertSame(callback, callbacks.single())
+            if (route == "lost") callback.onLost(home)
+            if (route != "stable") callback.onAvailable(mobile)
+            // A same-package session can arrive before the handler processes the route change.
+            val session = VpnAutoSwitchPolicy.Session(target, Any())
+            backend.state = VpnAutoSwitchPolicy.Snapshot(true, session = session)
+            c.reconcile(200)
+            assertTrue(callbacks.isEmpty())
+            assertEquals(route, route == "stable", session === c.policy.owned)
+            callback.onLost(home)
+            c.policy.removed(1, 0, 300)
+            c.reconcile(300)
+            assertEquals(route, if (route == "stable") listOf(session) else emptyList(), backend.stops)
+            assertFalse(c.active)
+        }
+    }
+
     @Test fun coalescedRouteCallbacksCannotHideAnInterruptionDuringClientStart() {
         val target = Settings.Target("app", "vpn.client")
         val policy = VpnAutoSwitchPolicy(Settings.Options(true, target, setOf("app.a"), true, networkRules = rules))
