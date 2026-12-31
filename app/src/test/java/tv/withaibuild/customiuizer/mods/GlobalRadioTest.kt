@@ -2,6 +2,7 @@ package tv.withaibuild.customiuizer.mods
 
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
@@ -48,6 +49,7 @@ class GlobalRadioTest : GlobalToggleTestBase() {
         private var accepted = false
         private var denied = false
         private var onRead: (() -> Unit)? = null
+        private var onSubscriptionRead: (() -> Unit)? = null
 
         private fun record(name: String, enable: Boolean? = null): Boolean {
             val call = "$name:${enable ?: "read"}"
@@ -91,6 +93,17 @@ class GlobalRadioTest : GlobalToggleTestBase() {
         @Implementation override fun disable() = record("NFC", false)
     }
 
+    @Implements(SubscriptionManager::class)
+    class SlowSubscriptions {
+        companion object {
+            @JvmStatic @Implementation fun getDefaultDataSubscriptionId(): Int {
+                if (Thread.currentThread() === mainThread) mainCalls.add("default data")
+                else onSubscriptionRead?.invoke()
+                return 9
+            }
+        }
+    }
+
     @Implements(TelephonyManager::class)
     class Data : ShadowTelephonyManager() {
         @RealObject private lateinit var manager: TelephonyManager
@@ -130,6 +143,7 @@ class GlobalRadioTest : GlobalToggleTestBase() {
 
     @After fun clearRadioCallback() {
         onRead = null
+        onSubscriptionRead = null
     }
 
     @Test fun settingsAndLockScreenUseEveryChoiceFromTheEditor() {
@@ -191,6 +205,45 @@ class GlobalRadioTest : GlobalToggleTestBase() {
         assertEquals(app.getString(R.string.toggle_mobiledata_on), send("MobileData"))
         assertEquals(listOf(9), boundSubscriptions.toList())
         assertEquals(List(2) { TelephonyManager.DATA_ENABLED_REASON_USER }, dataReasons.toList())
+    }
+
+    @Config(shadows = [SlowSubscriptions::class])
+    @Suppress("DEPRECATION")
+    @Test fun slowSubscriptionReadNeverBlocksTheReceiverOrFollowsAReplacement() {
+        app.sendStickyBroadcast(Intent("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED")
+            .putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, 9))
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        onSubscriptionRead = {
+            started.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        try {
+            app.sendBroadcast(intent("MobileData"))
+            await { started.count == 0L }
+            assertTrue("main thread $mainCalls", mainCalls.isEmpty())
+            construct()
+        } finally {
+            release.countDown()
+        }
+        send("WiFi")
+        assertTrue(boundSubscriptions.isEmpty())
+        assertTrue(dataReasons.isEmpty())
+        assertEquals(app.getString(R.string.toggle_mobiledata_on), send("MobileData"))
+        assertTrue(mainCalls.isEmpty())
+    }
+
+    @Test fun staleOrMissingDataSimAnnouncementDoesNotAuthorizeAnotherCard() {
+        // The phone service still reports 9 even if an older announcement arrives.
+        app.sendBroadcast(Intent("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED")
+            .putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, 8))
+        assertEquals(app.getString(R.string.toggle_unavailable), send("MobileData"))
+        app.sendBroadcast(Intent("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED"))
+        shadowOf(app.mainLooper).idle()
+        assertEquals(app.getString(R.string.toggle_unavailable), send("MobileData"))
+        assertTrue(boundSubscriptions.isEmpty())
+        ShadowSubscriptionManager.setDefaultDataSubscriptionId(9)
+        assertEquals(app.getString(R.string.toggle_mobiledata_on), send("MobileData"))
     }
 
     @Test fun noFallbackToAnotherSimWhenTheDefaultIsMissingOrChangesDuringARead() {

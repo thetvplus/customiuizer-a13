@@ -45,6 +45,7 @@ abstract class GlobalToggleTestBase {
 
     @After fun unregisterActions() {
         ModuleHelper.unregisterModuleReceiver("system.globalActions")
+        ModuleHelper.unregisterModuleReceiver("system.defaultDataSubscription")
         ModuleHelper.unregisterModuleReceiver("system.previewActivity")
         Hooks.reset()
         XposedHelpers.moduleInst = null

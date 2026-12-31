@@ -3,6 +3,7 @@ package tv.withaibuild.customiuizer.mods.vpn
 import org.junit.Assert.*
 import org.junit.Test
 import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings as Settings
+import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchCoordinator.StopResult
 import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.Connection
 import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.NetworkDecision.*
 import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.Status
@@ -19,6 +20,8 @@ class VpnAutoSwitchCoordinatorTest {
         var startState: Snapshot? = null
         var afterStart: (() -> Unit)? = null
         var beforeStop: (() -> Unit)? = null
+        var rejectStop = false
+        var stopAttempts = 0
         val starts = mutableListOf<Settings.Target>()
         val stops = mutableListOf<Session>()
         override fun snapshot() = state
@@ -28,12 +31,15 @@ class VpnAutoSwitchCoordinatorTest {
             startState?.let { state = it }
             return if (fail) null else state.also { afterStart?.invoke() }
         }
-        override fun stop(expected: Session): Boolean {
+        override fun stop(expected: Session): StopResult {
+            stopAttempts++
             beforeStop?.invoke()
-            if (state.protected || !expected.same(state.session)) return false
+            if (!state.known) return StopResult.UNAVAILABLE
+            if (state.protected || !expected.same(state.session)) return StopResult.NO_LONGER_OWNED
+            if (rejectStop) return StopResult.UNAVAILABLE
             stops.add(expected)
             state = Snapshot(true)
-            return true
+            return StopResult.STOPPED
         }
     }
 
@@ -285,6 +291,87 @@ class VpnAutoSwitchCoordinatorTest {
                 assertSame(recovered, backend.state)
             }
         }
+    }
+
+    @Test fun rejectedCloseKeepsTheSameSessionAndWaitsBeforeRetrying() {
+        val backend = Backend().apply { synchronous = true; rejectStop = true }
+        val c = VpnAutoSwitchCoordinator(options, backend)
+        start(c)
+        val session = backend.state.session
+        c.policy.removed(1, 0, 200)
+        assertEquals(1000L, c.reconcile(3200))
+        assertEquals(Status.UNAVAILABLE, c.status)
+        assertSame(session, c.policy.owned)
+        backend.rejectStop = false
+        assertEquals(1L, c.reconcile(4199))
+        assertEquals(1, backend.stopAttempts)
+        assertNull(c.reconcile(4200))
+        assertSame(session, backend.stops.single())
+        assertFalse(c.active)
+    }
+
+    @Test fun readsAndRejectedStopsShareOneRetryLimitDespiteSuccessfulIntermediateReads() {
+        for (missRead in listOf(false, true)) {
+            val backend = Backend().apply { synchronous = true; rejectStop = true }
+            val c = VpnAutoSwitchCoordinator(options, backend)
+            start(c)
+            val connected = backend.state
+            c.policy.removed(1, 0, 200)
+            assertEquals(1000L, c.reconcile(3200))
+            if (missRead) backend.state = Snapshot(false)
+            assertEquals(2000L, c.reconcile(4200))
+            backend.state = connected
+            assertEquals(4000L, c.reconcile(6200))
+            assertNull(c.reconcile(10200))
+            assertEquals(Status.UNAVAILABLE, c.status)
+            assertFalse(c.active)
+            assertNull(c.reconcile(11000))
+            assertEquals(if (missRead) 3 else 4, backend.stopAttempts)
+            assertSame(connected, backend.state)
+        }
+    }
+
+    @Test fun failedStopNeverRetriesOnManualTakeoverProtectionOrDisconnection() {
+        for (change in listOf("manual", "protected", "gone")) {
+            val backend = Backend().apply { synchronous = true }
+            val c = VpnAutoSwitchCoordinator(options, backend)
+            start(c)
+            val connected = backend.state
+            c.policy.removed(1, 0, 200)
+            backend.beforeStop = { backend.state = Snapshot(false) }
+            assertEquals(1000L, c.reconcile(3200))
+            backend.beforeStop = null
+            backend.state = when (change) {
+                "manual" -> Snapshot(true, session = Session(target, Any()))
+                "protected" -> connected.copy(protected = true)
+                else -> Snapshot(true)
+            }
+            val latest = backend.state
+            assertNull(c.reconcile(4200))
+            assertFalse(c.active)
+            assertSame(latest, backend.state)
+            assertEquals(1, backend.stopAttempts)
+            assertTrue(backend.stops.isEmpty())
+        }
+    }
+
+    @Test fun leavingExcludedRouteOrResumingCancelsRejectedClose() {
+        val backend = Backend().apply { synchronous = true; rejectStop = true }
+        val c = VpnAutoSwitchCoordinator(options, backend)
+        start(c)
+        val session = backend.state.session
+        assertEquals(1000L, c.reconcile(200, EXCLUDE))
+        assertNull(c.reconcile(300, ALLOW))
+        c.policy.removed(1, 0, 400)
+        assertEquals(1000L, c.reconcile(3400))
+        c.policy.resumed("app.a", 0, 2, Any())
+        backend.rejectStop = false
+        assertNull(c.reconcile(4400))
+        assertSame(session, c.policy.owned)
+        assertEquals(2, backend.stopAttempts)
+        assertTrue(backend.stops.isEmpty())
+        assertNull(c.reconcile(4500, EXCLUDE))
+        assertSame(session, backend.stops.single())
     }
 
     @Test fun exclusionRetriesAnUnreadableSessionOnlyWhileTheRouteIsExcluded() {

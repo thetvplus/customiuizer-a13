@@ -5,11 +5,13 @@ import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings as Settings
 
 /** Handler-owned command lifecycle. Only a confirmed session can be stopped. */
 internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val backend: Backend) {
+    enum class StopResult { STOPPED, NO_LONGER_OWNED, UNAVAILABLE }
+
     interface Backend {
         fun snapshot(): VpnAutoSwitchPolicy.Snapshot
         /** Null means the command was rejected. An asynchronous client may not have a session yet. */
         fun start(target: Settings.Target): VpnAutoSwitchPolicy.Snapshot?
-        fun stop(expected: VpnAutoSwitchPolicy.Session): Boolean
+        fun stop(expected: VpnAutoSwitchPolicy.Session): StopResult
     }
 
     var policy = VpnAutoSwitchPolicy(options)
@@ -27,7 +29,7 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
         val next = policy.forOptions(updated)
         policy.owned?.let { owned ->
             // A manual disconnect can precede its updateState callback. Only our own stop permits a handoff.
-            if (!updated.autoClose || !backend.stop(owned)) next.pauseUntilExit()
+            if (!updated.autoClose || backend.stop(owned) != StopResult.STOPPED) next.pauseUntilExit()
         }
         policy.relinquish()
         policy = next
@@ -49,10 +51,18 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
             else policy.startFailed()
         }
         if (action == VpnAutoSwitchPolicy.Action.STOP) {
-            val owned = policy.owned
-            policy.relinquish()
-            if (owned != null && !backend.stop(owned) && network == NetworkDecision.EXCLUDE) policy.pauseUntilExit()
-            policy.evaluate(backend.snapshot(), now, network)
+            val owned = checkNotNull(policy.owned)
+            val result = backend.stop(owned)
+            val current = backend.snapshot()
+            // A refusal is not a handoff. Never reclaim a session lost at the locked check.
+            if (result == StopResult.UNAVAILABLE && policy.status != VpnAutoSwitchPolicy.Status.FAILED &&
+                (!current.known || (!current.protected && owned.same(current.session)))) {
+                policy.retryClose(now)
+            } else {
+                policy.relinquish()
+                if (result != StopResult.STOPPED && network == NetworkDecision.EXCLUDE) policy.pauseUntilExit()
+                policy.evaluate(current, now, network)
+            }
         }
         status = policy.status
         return policy.nextDelay(now)

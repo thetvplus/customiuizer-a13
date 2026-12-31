@@ -12,6 +12,7 @@ import android.net.Network
 import android.net.LinkProperties
 import android.os.Binder
 import android.util.SparseArray
+import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchCoordinator.StopResult
 import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.Connection
 import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings as Settings
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
@@ -60,12 +61,13 @@ internal class VpnAutoSwitchAccess(val context: Context, private val manager: An
         return VpnAutoSwitchPolicy.Snapshot(true, protected, session, state)
     }
 
-    override fun stop(expected: VpnAutoSwitchPolicy.Session): Boolean = ModuleHelper.guarded(false) { identity {
+    override fun stop(expected: VpnAutoSwitchPolicy.Session): StopResult = ModuleHelper.guarded(StopResult.UNAVAILABLE) { identity {
         withVpn { vpn ->
             val current = snapshotOf(vpn)
-            if (current.protected || !expected.same(current.session)) false
-            else prepare.invoke(vpn, expected.target.let { if (it.kind == "system") Settings.LEGACY else it.id }, Settings.LEGACY, 1) == true
-        } ?: false
+            if (current.protected || !expected.same(current.session)) return@withVpn StopResult.NO_LONGER_OWNED
+            val owner = if (expected.target.kind == "system") Settings.LEGACY else expected.target.id
+            if (prepare.invoke(vpn, owner, Settings.LEGACY, 1) == true) StopResult.STOPPED else StopResult.UNAVAILABLE
+        } ?: StopResult.UNAVAILABLE
     } }
 
     override fun start(target: Settings.Target): VpnAutoSwitchPolicy.Snapshot? = ModuleHelper.guarded(null) { identity {

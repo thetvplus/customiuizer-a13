@@ -7,9 +7,9 @@
 ### Networks
 
 - Added Automatic VPN under System → Other. Open a selected app to connect a VPN client or a saved IKEv2 profile. Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Restart the device after first enabling the feature.
-- With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. If the connection status is unavailable, Automatic VPN checks again up to three times.
+- With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. If checking the connection or disconnecting fails, Automatic VPN retries up to three times. It verifies the original session before each disconnect attempt.
 - If you change networks, disable Automatic VPN or switch targets while a client is starting, the module leaves any later connection from that client alone. Manual, always-on and lockdown VPN connections are preserved.
-- Fixed a mobile data gesture affecting the wrong SIM if the default data SIM changed while the request was queued.
+- Mobile data gestures now check the default data SIM in the background. The request is canceled if the SIM cannot be verified or changes while the request is queued.
 - Adding the current Wi-Fi network and refreshing the trusted Wi-Fi list now run in the background. Late results no longer overwrite a VPN rule you are editing manually.
 - Trusted Wi-Fi uses the access point address (BSSID) to distinguish networks with the same name. With Location off, you can still select the current access point if the system identifies it. Nearby scans require Location.
 

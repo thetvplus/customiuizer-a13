@@ -132,20 +132,8 @@ object LauncherIconHooks {
                 }
 
                 if (multx > 1) {
-                    val mMessage = XposedHelpers.getObjectField(param.thisObject, "mMessage") as? TextView
-                    if (mMessage != null)
-                        mMessage.addTextChangedListener(object : TextWatcher {
-                            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
-                            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
-                            override fun afterTextChanged(s: Editable) {
-                                ModuleHelper.guarded("LauncherIconHooks.messageTextWatcher") {
-                                    val maxWidth = mMessage.resources.getDimensionPixelSize(mMessage.resources.getIdentifier("icon_message_max_width", "dimen", lpparam.packageName))
-                                    mMessage.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST))
-                                    mMessage.translationX = -mMessage.measuredWidth * (multx - 1) / 2f
-                                    mMessage.translationY = mMessage.measuredHeight * (multx - 1) / 2f
-                                }
-                            }
-                        })
+                    val message = XposedHelpers.getObjectField(param.thisObject, "mMessage") as? TextView
+                    if (message != null) watchBadgeSize(message, lpparam.packageName, multx)
                 }
 
                 XposedHelpers.setAdditionalInstanceField(param.thisObject, "mMessageAnimationOrig", XposedHelpers.getObjectField(param.thisObject, "mMessageAnimation"))
@@ -185,6 +173,25 @@ object LauncherIconHooks {
                 val multx = Math.sqrt(MainModule.mPrefs.getInt("launcher_iconscale", 100) / 100.0).toFloat()
                 mIconContainer.getChildAt(0).scaleX = multx
                 mIconContainer.getChildAt(0).scaleY = multx
+            }
+        })
+    }
+
+    private fun watchBadgeSize(message: TextView, packageName: String, scale: Float) {
+        val widthId = message.resources.getIdentifier("icon_message_max_width", "dimen", packageName)
+        if (widthId == 0) return
+        message.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) {
+                ModuleHelper.guarded("LauncherIconHooks.messageTextWatcher") {
+                    val width = message.resources.getDimensionPixelSize(widthId)
+                    if (width <= 0) return@guarded
+                    val spec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST)
+                    message.measure(spec, spec)
+                    message.translationX = -message.measuredWidth * (scale - 1) / 2f
+                    message.translationY = message.measuredHeight * (scale - 1) / 2f
+                }
             }
         })
     }

@@ -488,6 +488,7 @@ object GlobalActions {
 
     private const val SYSTEM_ACTIONS = "system.globalActions"
     private const val TOGGLE_MOBILE_DATA = ACTION_PREFIX + "ToggleMobileData"
+    private const val DATA_SIM_CHANGED = "android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED"
     private const val PREVIEW = "system.previewActivity"
     private const val UI_ACTIONS = "systemui.globalActions"
 
@@ -499,7 +500,22 @@ object GlobalActions {
         }).apply { allowCoreThreadTimeOut(true) }
     }
 
-    private class GlobalReceiver : BroadcastReceiver() {
+    // Android 13 publishes the default data SIM as a sticky broadcast. This receiver
+    // can only supply a hint. It cannot dispatch commands or authorize a write.
+    private class DefaultDataSubscription : BroadcastReceiver() {
+        @Volatile var id = SubscriptionManager.INVALID_SUBSCRIPTION_ID
+            private set
+
+        override fun onReceive(context: Context, intent: Intent) =
+            ModuleHelper.guarded("GlobalActions.dataSubscription") {
+                if (intent.action != DATA_SIM_CHANGED) return@guarded
+                // Invalidate the previous SIM even if an extra cannot be unpacked.
+                id = SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                id = intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+            }
+    }
+
+    private class GlobalReceiver(private val data: DefaultDataSubscription? = null) : BroadcastReceiver() {
         private val pendingToggles by lazy { ConcurrentHashMap.newKeySet<String>() }
 
         private fun currentUser() = callStaticMethod(ActivityManager::class.java, "getCurrentUser") as Int
@@ -519,14 +535,11 @@ object GlobalActions {
             }
             var queued = false
             try {
-                // A different radio can hold the worker while the user changes the default SIM.
-                val dataSubId = if (action == TOGGLE_MOBILE_DATA) {
-                    val id = ModuleHelper.guarded("GlobalActions.dataSubscription", SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                        SubscriptionManager.getDefaultDataSubscriptionId()
-                    }
-                    if (!SubscriptionManager.isUsableSubscriptionId(id)) return showToggle(context, R.string.toggle_unavailable)
-                    id
-                } else SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                // Capture before queuing, but only contact the phone service on the worker.
+                val dataSubId = data?.id ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                if (action == TOGGLE_MOBILE_DATA && !SubscriptionManager.isUsableSubscriptionId(dataSubId)) {
+                    return showToggle(context, R.string.toggle_unavailable)
+                }
                 toggleWorker.execute {
                     ModuleHelper.guarded("GlobalActions.toggle") {
                         try {
@@ -663,12 +676,14 @@ object GlobalActions {
                     if (enable) R.string.toggle_nfc_on else R.string.toggle_nfc_off
                 }
                 TOGGLE_MOBILE_DATA -> {
-                    if (SubscriptionManager.getDefaultDataSubscriptionId() != dataSubId) return unavailable
+                    fun stillDefault() = SubscriptionManager.getDefaultDataSubscriptionId() == dataSubId &&
+                        data?.id == dataSubId && isCurrent(user)
+                    if (!stillDefault()) return unavailable
                     val phone = context.getSystemService(TelephonyManager::class.java)
                         ?.createForSubscriptionId(dataSubId) ?: return unavailable
                     val reason = TelephonyManager.DATA_ENABLED_REASON_USER
                     val enable = !phone.isDataEnabledForReason(reason)
-                    if (SubscriptionManager.getDefaultDataSubscriptionId() != dataSubId || !isCurrent(user)) return unavailable
+                    if (!stillDefault()) return unavailable
                     phone.setDataEnabledForReason(reason, enable)
                     if (enable) R.string.toggle_mobiledata_on else R.string.toggle_mobiledata_off
                 }
@@ -969,10 +984,16 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "ToggleAutoRotation")
                 intentFilter.addAction(TOGGLE_MOBILE_DATA)
 
-                ModuleHelper.registerModuleReceiver(
-                    mGlobalContext, SYSTEM_ACTIONS, GlobalReceiver(), intentFilter,
+                val data = DefaultDataSubscription()
+                if (ModuleHelper.registerModuleReceiver(
+                    mGlobalContext, SYSTEM_ACTIONS, GlobalReceiver(data), intentFilter,
                     Context.RECEIVER_EXPORTED, STATUS_BAR_PERMISSION
-                )
+                )) {
+                    ModuleHelper.registerModuleReceiver(
+                        mGlobalContext, "system.defaultDataSubscription", data, IntentFilter(DATA_SIM_CHANGED),
+                        Context.RECEIVER_EXPORTED
+                    )
+                }
                 ModuleHelper.registerModuleReceiver(
                     mGlobalContext, PREVIEW, GlobalReceiver(), IntentFilter(PREVIEW_ACTIVITY),
                     Context.RECEIVER_EXPORTED, MODULE_PERMISSION

@@ -489,41 +489,38 @@ object SystemUIControlCenterHooks {
     fun VolumeTimerValuesRes(pluginLoader: ClassLoader) {
         ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.MiuiVolumeTimerDrawableHelper", pluginLoader, "initTimerString", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                val mTimeSegmentTitle = Array<String>(11) { "" }
-                val timerOffId = mContext.resources.getIdentifier("timer_off", "string", "miui.systemui.plugin")
-                val minuteId = mContext.resources.getIdentifier("timer_30_minutes", "string", "miui.systemui.plugin")
-                val hourId = mContext.resources.getIdentifier("timer_1_hour", "string", "miui.systemui.plugin")
-                mTimeSegmentTitle[0] = mContext.resources.getString(timerOffId)
-                mTimeSegmentTitle[1] = mContext.resources.getString(minuteId, 30)
-                mTimeSegmentTitle[2] = mContext.resources.getString(hourId, 1)
-                mTimeSegmentTitle[3] = mContext.resources.getString(hourId, 2)
-                mTimeSegmentTitle[4] = mContext.resources.getString(hourId, 3)
-                mTimeSegmentTitle[5] = mContext.resources.getString(hourId, 4)
-                mTimeSegmentTitle[6] = mContext.resources.getString(hourId, 5)
-                mTimeSegmentTitle[7] = mContext.resources.getString(hourId, 6)
-                mTimeSegmentTitle[8] = mContext.resources.getString(hourId, 8)
-                mTimeSegmentTitle[9] = mContext.resources.getString(hourId, 10)
-                mTimeSegmentTitle[10] = mContext.resources.getString(hourId, 12)
-                XposedHelpers.setObjectField(param.thisObject, "mTimeSegmentTitle", mTimeSegmentTitle)
+                if (param.throwable != null || param.isSkipped) return
+                val res = (XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context)?.resources ?: return
+                val off = res.getIdentifier("timer_off", "string", "miui.systemui.plugin")
+                val minutes = res.getIdentifier("timer_30_minutes", "string", "miui.systemui.plugin")
+                val hour = res.getIdentifier("timer_1_hour", "string", "miui.systemui.plugin")
+                if (off == 0 || minutes == 0 || hour == 0) return
+                val titles = arrayOf(
+                    res.getString(off), res.getString(minutes, 30),
+                    res.getString(hour, 1), res.getString(hour, 2), res.getString(hour, 3),
+                    res.getString(hour, 4), res.getString(hour, 5), res.getString(hour, 6),
+                    res.getString(hour, 8), res.getString(hour, 10), res.getString(hour, 12)
+                )
+                XposedHelpers.setObjectField(param.thisObject, "mTimeSegmentTitle", titles)
             }
         })
         ModuleHelper.findAndHookMethod("com.android.systemui.miui.volume.TimerItem", pluginLoader, "getTimePos", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val timer = XposedHelpers.getObjectField(param.thisObject, "mTimerTime")
-                val halfTimerWidth = (XposedHelpers.callMethod(timer, "getWidth") as? Int ?: 0) / 2.0f
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                val mTimerSeekbarWidth = ModuleHelper.getObjectFieldSilently(param.thisObject, "mTimerSeekbarWidth")
-                val seekbarWidthResId = if (ModuleHelper.NOT_EXIST_SYMBOL.equals(mTimerSeekbarWidth)) {
-                    mContext.resources.getIdentifier("miui_volume_timer_seelbar_width", "dimen", "miui.systemui.plugin")
-                } else {
-                    mTimerSeekbarWidth as? Int ?: 0
+                val res = (XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context)?.resources ?: return
+                val widthId = when (val field = ModuleHelper.getObjectFieldSilently(param.thisObject, "mTimerSeekbarWidth")) {
+                    // The fuxi plugin without this field spells the resource "seelbar".
+                    ModuleHelper.NOT_EXIST_SYMBOL -> res.getIdentifier("miui_volume_timer_seelbar_width", "dimen", "miui.systemui.plugin")
+                    is Int -> field
+                    else -> return
                 }
-                val mTimerSeekbarMarginLeft = mContext.resources.getIdentifier("miui_volume_timer_seekbar_margin_left", "dimen", "miui.systemui.plugin")
-                val seekWidth = mContext.resources.getDimension(seekbarWidthResId)
-                val marginLeft = mContext.resources.getDimensionPixelSize(mTimerSeekbarMarginLeft)
-                val seg = XposedHelpers.getObjectField(param.thisObject, "mDeterminedSegment") as? Int ?: 0
-                param.returnAndSkip(seekWidth / 10 * seg + marginLeft - halfTimerWidth)
+                val marginId = res.getIdentifier("miui_volume_timer_seekbar_margin_left", "dimen", "miui.systemui.plugin")
+                if (widthId == 0 || marginId == 0) return
+                val width = res.getDimension(widthId)
+                val margin = res.getDimensionPixelSize(marginId)
+                if (!width.isFinite() || width <= 0f || margin < 0) return
+                val timer = XposedHelpers.getObjectField(param.thisObject, "mTimerTime") as? View ?: return
+                val segment = XposedHelpers.getObjectField(param.thisObject, "mDeterminedSegment") as? Int ?: return
+                param.returnAndSkip(width / 10 * segment + margin - timer.width / 2f)
             }
         })
 

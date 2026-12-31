@@ -78,10 +78,11 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     private fun closeDue(now: Long, network: NetworkDecision): Boolean =
         if (network == NetworkDecision.EXCLUDE) options.autoClose else idleCloseAt?.let { now >= it } == true
 
-    private fun retryCloseRead(now: Long) {
+    fun retryClose(now: Long) {
+        status = Status.UNAVAILABLE
         val retry = closeRetry
         if (retry != null && now < retry.at) return
-        // Retry the read after 1, 2 and 4 seconds. Never stop an unverifiable session.
+        // Reads and stop attempts share one budget. Every retry starts with a fresh snapshot.
         val attempts = retry?.attempt ?: 0
         if (attempts == 3) {
             relinquish()
@@ -131,7 +132,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
         if (!snapshot.known) {
             status = Status.UNAVAILABLE
             if (owned != null) {
-                if (closeDue(now, network)) retryCloseRead(now) else closeRetry = null
+                if (closeDue(now, network)) retryClose(now) else closeRetry = null
             } else if (start != null && now >= start.until) {
                 if (start.interrupted) pendingStart = null else startFailed()
             } else if (hasTasks && start == null && blocked == null) {
@@ -140,7 +141,6 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
             }
             return Action.NONE
         }
-        closeRetry = null
         if (snapshot.protected) {
             relinquish()
             pauseUntilExit()
@@ -148,7 +148,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
             return Action.NONE
         }
         if (owned != null && !owned!!.same(snapshot.session)) {
-            owned = null
+            relinquish()
             pauseUntilExit()
         }
         val systemFailure = snapshot.connection == Connection.FAILED && options.target.kind == "system"
@@ -172,9 +172,14 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
                 return Action.STOP
             }
             if (closeDue(now, network)) {
+                if (closeRetry?.let { now < it.at } == true) {
+                    status = Status.UNAVAILABLE
+                    return Action.NONE
+                }
                 status = if (network == NetworkDecision.EXCLUDE) Status.EXCLUDED else Status.READY
                 return Action.STOP
             }
+            closeRetry = null
             status = if (snapshot.connection == Connection.CONNECTED) Status.OWNED else Status.CONNECTING
             return Action.NONE
         }

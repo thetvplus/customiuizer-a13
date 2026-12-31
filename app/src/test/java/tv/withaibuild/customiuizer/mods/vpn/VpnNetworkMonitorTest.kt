@@ -312,11 +312,11 @@ class VpnNetworkMonitorTest {
                 session = VpnAutoSwitchPolicy.Session(target, Any())
                 return snapshot()
             }
-            override fun stop(expected: VpnAutoSwitchPolicy.Session): Boolean {
+            override fun stop(expected: VpnAutoSwitchPolicy.Session): VpnAutoSwitchCoordinator.StopResult {
                 assertTrue(expected.same(session))
                 commands += "stop"
                 session = null
-                return true
+                return VpnAutoSwitchCoordinator.StopResult.STOPPED
             }
         }
         val config = Settings.Options.read(prefs)
