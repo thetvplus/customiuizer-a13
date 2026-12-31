@@ -79,6 +79,32 @@ class VpnNetworkMonitorTest {
         }
     }
 
+    @Test fun coalescedRouteCallbacksCannotHideAnInterruptionDuringClientStart() {
+        val target = Settings.Target("app", "vpn.client")
+        val policy = VpnAutoSwitchPolicy(Settings.Options(true, target, setOf("app.a"), true, networkRules = rules))
+        val watcher = VpnNetworkMonitor(app, Handler(app.mainLooper, null), policy::observeRoute)
+        try {
+            assertEquals(WAIT, watcher.decision(rules))
+            val callback = callbacks.single()
+            callback.onAvailable(mobile)
+            callback.onCapabilitiesChanged(mobile, caps(NetworkCapabilities.TRANSPORT_CELLULAR))
+            policy.resumed("app.a", 0, 1, Any())
+            assertEquals(VpnAutoSwitchPolicy.Action.START,
+                policy.evaluate(VpnAutoSwitchPolicy.Snapshot(true), 100, watcher.decision(rules)))
+
+            // Both callbacks run before the handler can reconcile the new session.
+            callback.onAvailable(home)
+            callback.onCapabilitiesChanged(home, wifi("Cafe"))
+            assertEquals(ALLOW, watcher.decision(rules))
+            val manual = VpnAutoSwitchPolicy.Session(target, Any())
+            policy.evaluate(VpnAutoSwitchPolicy.Snapshot(true, session = manual), 200, watcher.decision(rules))
+            assertNull(policy.owned)
+            assertEquals(VpnAutoSwitchPolicy.Status.EXISTING, policy.status)
+        } finally {
+            watcher.close()
+        }
+    }
+
     @Test fun editingRulesUsesTheLatestIdentityWithoutRestartingTheRequest() {
         monitor.decision(rules)
         val callback = callbacks.single()

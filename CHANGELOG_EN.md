@@ -7,7 +7,9 @@
 ### Networks
 
 - Added Automatic VPN under System → Other. Open a selected app to connect a VPN client or a saved IKEv2 profile. Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Restart the device after first enabling the feature.
-- With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. Manual, always-on and lockdown VPN connections are preserved.
+- With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. If the connection status is unavailable, Automatic VPN checks again up to three times.
+- If you change networks, disable Automatic VPN or switch targets while a client is starting, the module leaves any later connection from that client alone. Manual, always-on and lockdown VPN connections are preserved.
+- Fixed a mobile data gesture affecting the wrong SIM if the default data SIM changed while the request was queued.
 - Adding the current Wi-Fi network and refreshing the trusted Wi-Fi list now run in the background. Late results no longer overwrite a VPN rule you are editing manually.
 - Trusted Wi-Fi uses the access point address (BSSID) to distinguish networks with the same name. With Location off, you can still select the current access point if the system identifies it. Nearby scans require Location.
 
@@ -29,7 +31,7 @@
 - The trusted Bluetooth list now loads paired devices in the background without waiting for SystemUI. A ● marks paired devices in the available list. The lock screen checks pairing and connection status only for selected devices.
 - You can remove saved trusted Wi-Fi networks and Bluetooth devices without granting location or nearby devices access. Names for the same address share one entry and are removed together. Revoking access clears the list of available devices.
 - Fixed clock styling and spanning both status bar rows on HyperOS 1. First-row margins now scale with screen density. Hiding system icons preserves the clock and notification visibility settings.
-- Fixed duplicate or delayed temperature and battery readings after the status bar is recreated.
+- Fixed duplicate or delayed temperature and battery readings after the status bar is recreated. Readings now refresh when you change “Hide unit” or “Show when charging only”.
 - The status bar now omits unavailable temperature, current and power readings. Fixed stalled updates with “Show when charging only” and missed updates when the screen wakes.
 - Fixed the missing alarm when notifications appear on MIUI 14's vertical and large top-left lock screen clocks. Added support for standard HyperOS 1 lock screen clocks. Dual clocks show the alarm under the local date only.
 - Fixed text colors on collapsed notifications on some HyperOS 1 devices. Custom layouts keep their original styling. Compact notifications avoid redundant button layout updates when rebound.

@@ -19,7 +19,7 @@ private fun NetworkRules.result(selected: Boolean) =
 internal fun NetworkRules.fixedDecision(): NetworkDecision? = if (hasSelection) null else result(false)
 
 /** One passive, handler-owned request for the best Internet route below the VPN. */
-internal class VpnNetworkMonitor(context: Context, private val handler: Handler, private val changed: () -> Unit) {
+internal class VpnNetworkMonitor(context: Context, private val handler: Handler, private val changed: (NetworkDecision) -> Unit) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val request = NetworkRequest.Builder()
         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -43,7 +43,7 @@ internal class VpnNetworkMonitor(context: Context, private val handler: Handler,
         val reply = initialReply ?: return
         initialReply = null
         handler.removeCallbacks(replyTimeout)
-        // changed() queues reconciliation on this same handler before the status is read.
+        // The change callback queues reconciliation on this handler before the status is read.
         if (!handler.post(reply)) reply.run()
     }
 
@@ -144,7 +144,7 @@ internal class VpnNetworkMonitor(context: Context, private val handler: Handler,
         private fun publish(next: NetworkDecision) {
             if (decision == next) return
             decision = next
-            changed()
+            changed(next)
         }
 
         private fun readRoute(caps: NetworkCapabilities): Route {

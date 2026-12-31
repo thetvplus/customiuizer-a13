@@ -36,8 +36,10 @@ import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.mods.FakeChain
 import tv.withaibuild.customiuizer.mods.SystemUIStatusBarHooks
+import tv.withaibuild.customiuizer.utils.FakeSharedPreferences
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface as Hooks
 import tv.withaibuild.customiuizer.utils.PrefMap
+import tv.withaibuild.customiuizer.utils.PreferenceBootstrap
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -105,6 +107,28 @@ class DeviceInfoMonitorDeliveryTest {
     private fun screen(action: String) = receivers.single().onReceive(context, Intent(action))
     private fun sendReading(text: String, snapshot: Any? = field("snapshot")) {
         XposedHelpers.callMethod(monitor, "publish", XposedHelpers.getStaticIntField(type, "generation"), snapshot, 92, text)
+    }
+
+    @Test fun remoteChangesRefreshBatteryAndTemperatureWithoutRecreatingTheController() {
+        val remote = FakeSharedPreferences().apply { put("pref_key_$chargeOnly", true) }
+        val bootstrap = PreferenceBootstrap({ remote }, "remote", prefs)
+        assertEquals(PreferenceBootstrap.State.LOADED, bootstrap.start())
+        install()
+        construct()
+        sampling.removeMessages(read)
+        sendReading("25℃")
+        remote.put("pref_key_unrelated", true)
+        assertFalse(sampling.hasMessages(read))
+        assertEquals(true to "25℃", monitor.currentReading(92))
+
+        remote.put("pref_key_system_statusbar_showdevicetemperature_hideunit", true)
+        assertTrue(sampling.hasMessages(read))
+        assertTrue((field("snapshot") as DeviceInfoMonitor.Snapshot).deviceTempHideUnit)
+        assertEquals(false to "", monitor.currentReading(92))
+        sampling.removeMessages(read)
+        remote.put("pref_key_$chargeOnly", false)
+        assertTrue(sampling.hasMessages(read))
+        assertFalse((field("snapshot") as DeviceInfoMonitor.Snapshot).batteryInCharge)
     }
 
     @Test fun missingOrThrowingChargeStatusDoesNotStrandTheSampler() {
@@ -297,11 +321,11 @@ class DeviceInfoMonitorDeliveryTest {
         shadowOf(worker.looper).runOneTask()
         assertFalse(monitor.currentReading(91).first)
         assertFalse(sampling.hasMessages(read))
-        prefs["system_statusbar_showdevicetemperature_hideunit"] = true
-        ModuleHelper.handlePreferenceChanged("system_statusbar_showdevicetemperature_hideunit")
+        prefs["pref_key_system_statusbar_showdevicetemperature_hideunit"] = true
+        ModuleHelper.handlePreferenceChanged("pref_key_system_statusbar_showdevicetemperature_hideunit")
         assertFalse(sampling.hasMessages(read))
         prefs[chargeOnly] = false
-        ModuleHelper.handlePreferenceChanged(chargeOnly)
+        ModuleHelper.handlePreferenceChanged("pref_key_$chargeOnly")
         assertTrue(sampling.hasMessages(read))
     }
 

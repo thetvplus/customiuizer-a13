@@ -222,7 +222,11 @@ internal class VpnAutoSwitchHooks {
                 return fixed
             }
             return ModuleHelper.guarded(NetworkDecision.WAIT) {
-                val monitor = networks ?: VpnNetworkMonitor(context, handler, ::signal).also { networks = it }
+                val monitor = networks ?: VpnNetworkMonitor(context, handler) { decision ->
+                    // WAIT or EXCLUDE can be superseded before the queued check runs.
+                    policy.observeRoute(decision)
+                    signal()
+                }.also { networks = it }
                 monitor.decision(rules)
             }
         }

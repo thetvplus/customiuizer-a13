@@ -3,7 +3,7 @@ package tv.withaibuild.customiuizer.mods.vpn
 import tv.withaibuild.customiuizer.mods.vpn.VpnAutoSwitchPolicy.NetworkDecision
 import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings as Settings
 
-/** Handler-owned command lifecycle. At most one retiring start; it blocks further starts until resolved. */
+/** Handler-owned command lifecycle. Only a confirmed session can be stopped. */
 internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val backend: Backend) {
     interface Backend {
         fun snapshot(): VpnAutoSwitchPolicy.Snapshot
@@ -12,12 +12,11 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
         fun stop(expected: VpnAutoSwitchPolicy.Session): Boolean
     }
 
-    private var retiring: VpnAutoSwitchPolicy.PendingStart? = null
     var policy = VpnAutoSwitchPolicy(options)
         private set
     var status = policy.status
         private set
-    val active: Boolean get() = policy.active || retiring != null
+    val active: Boolean get() = policy.active
 
     fun configure(updated: Settings.Options, now: Long) {
         if (updated == policy.options) return
@@ -30,10 +29,6 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
             // A manual disconnect can precede its updateState callback. Only our own stop permits a handoff.
             if (!updated.autoClose || !backend.stop(owned)) next.pauseUntilExit()
         }
-        policy.pendingStart?.takeIf { it.until > now }?.let {
-            check(retiring == null) { "A retiring VPN start must finish before another start" }
-            retiring = it
-        }
         policy.relinquish()
         policy = next
     }
@@ -41,33 +36,12 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
     /** Returns one next wake-up delay, never a polling interval. */
     fun reconcile(now: Long, network: NetworkDecision = NetworkDecision.ALLOW): Long? {
         // With both switches off, even a late connection is the user's to keep.
-        if (!policy.options.enabled && !policy.options.autoClose) retiring = null
+        if (!policy.options.enabled && !policy.options.autoClose) policy.relinquish()
         if (!active) {
             status = VpnAutoSwitchPolicy.Status.READY
             return null
         }
-        var snapshot = backend.snapshot()
-        retiring?.let { lease ->
-            val session = snapshot.session
-            lease.observe(network, session)
-            // A protected or different session ends our claim, even if the same target returns later.
-            when {
-                now > lease.until || snapshot.protected || (session != null && session.target != lease.target) -> Unit
-                policy.hasTasks && policy.options.target == lease.target -> policy.continuePendingStart(lease)
-                snapshot.known && session != null -> {
-                    if (!lease.interrupted && policy.options.autoClose) {
-                        if (!backend.stop(session)) policy.pauseUntilExit()
-                        snapshot = backend.snapshot()
-                    }
-                }
-                now < lease.until -> {
-                    status = VpnAutoSwitchPolicy.Status.CONNECTING
-                    return lease.until - now
-                }
-            }
-            retiring = null
-        }
-        var action = policy.evaluate(snapshot, now, network)
+        var action = policy.evaluate(backend.snapshot(), now, network)
         if (action == VpnAutoSwitchPolicy.Action.START) {
             // A synchronous system start can already have failed with a runner to release.
             val started = backend.start(policy.options.target)
@@ -85,7 +59,6 @@ internal class VpnAutoSwitchCoordinator(options: Settings.Options, private val b
     }
 
     fun abandon() {
-        retiring = null
         policy.relinquish()
     }
 }

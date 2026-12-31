@@ -487,6 +487,7 @@ object GlobalActions {
     }
 
     private const val SYSTEM_ACTIONS = "system.globalActions"
+    private const val TOGGLE_MOBILE_DATA = ACTION_PREFIX + "ToggleMobileData"
     private const val PREVIEW = "system.previewActivity"
     private const val UI_ACTIONS = "systemui.globalActions"
 
@@ -518,12 +519,20 @@ object GlobalActions {
             }
             var queued = false
             try {
+                // A different radio can hold the worker while the user changes the default SIM.
+                val dataSubId = if (action == TOGGLE_MOBILE_DATA) {
+                    val id = ModuleHelper.guarded("GlobalActions.dataSubscription", SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                        SubscriptionManager.getDefaultDataSubscriptionId()
+                    }
+                    if (!SubscriptionManager.isUsableSubscriptionId(id)) return showToggle(context, R.string.toggle_unavailable)
+                    id
+                } else SubscriptionManager.INVALID_SUBSCRIPTION_ID
                 toggleWorker.execute {
                     ModuleHelper.guarded("GlobalActions.toggle") {
                         try {
                             if (!isCurrent(user)) return@guarded
                             val message = ModuleHelper.guarded("GlobalActions.$action", R.string.toggle_unavailable) {
-                                requestToggle(context, action, user)
+                                requestToggle(context, action, user, dataSubId)
                             }
                             if (message != 0) mMainHandler.post {
                                 ModuleHelper.guarded("GlobalActions.toggleFeedback") {
@@ -613,7 +622,7 @@ object GlobalActions {
         // For asynchronous radios a positive reply only acknowledges the request.
         @SuppressLint("MissingPermission")
         @Suppress("DEPRECATION")
-        private fun requestToggle(context: Context, action: String, user: Int): Int {
+        private fun requestToggle(context: Context, action: String, user: Int, dataSubId: Int): Int {
             val unavailable = R.string.toggle_unavailable
             return when (action) {
                 ACTION_PREFIX + "ToggleSoundProfile" -> toggleSound(context, user)
@@ -653,15 +662,13 @@ object GlobalActions {
                     if (XposedHelpers.callMethod(adapter, if (enable) "enable" else "disable") != true) return unavailable
                     if (enable) R.string.toggle_nfc_on else R.string.toggle_nfc_off
                 }
-                ACTION_PREFIX + "ToggleMobileData" -> {
-                    // The default subscription and default data subscription can be different.
-                    val id = SubscriptionManager.getDefaultDataSubscriptionId()
-                    if (!SubscriptionManager.isUsableSubscriptionId(id)) return unavailable
+                TOGGLE_MOBILE_DATA -> {
+                    if (SubscriptionManager.getDefaultDataSubscriptionId() != dataSubId) return unavailable
                     val phone = context.getSystemService(TelephonyManager::class.java)
-                        ?.createForSubscriptionId(id) ?: return unavailable
+                        ?.createForSubscriptionId(dataSubId) ?: return unavailable
                     val reason = TelephonyManager.DATA_ENABLED_REASON_USER
                     val enable = !phone.isDataEnabledForReason(reason)
-                    if (SubscriptionManager.getDefaultDataSubscriptionId() != id || !isCurrent(user)) return unavailable
+                    if (SubscriptionManager.getDefaultDataSubscriptionId() != dataSubId || !isCurrent(user)) return unavailable
                     phone.setDataEnabledForReason(reason, enable)
                     if (enable) R.string.toggle_mobiledata_on else R.string.toggle_mobiledata_off
                 }
@@ -678,7 +685,7 @@ object GlobalActions {
                 if (!ModuleHelper.isCurrentModuleReceiver(key, this)) return
                 when (action) {
                     ACTION_PREFIX + "ToggleWiFi", ACTION_PREFIX + "ToggleBluetooth",
-                    ACTION_PREFIX + "ToggleNFC", ACTION_PREFIX + "ToggleMobileData",
+                    ACTION_PREFIX + "ToggleNFC", TOGGLE_MOBILE_DATA,
                     ACTION_PREFIX + "ToggleSoundProfile", ACTION_PREFIX + "ToggleAutoRotation",
                     ACTION_PREFIX + "ToggleAutoBrightness", ACTION_PREFIX + "ToggleColorInversion" ->
                         return dispatchToggle(context, action)
@@ -960,7 +967,7 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "ToggleSoundProfile")
                 intentFilter.addAction(ACTION_PREFIX + "ToggleAutoBrightness")
                 intentFilter.addAction(ACTION_PREFIX + "ToggleAutoRotation")
-                intentFilter.addAction(ACTION_PREFIX + "ToggleMobileData")
+                intentFilter.addAction(TOGGLE_MOBILE_DATA)
 
                 ModuleHelper.registerModuleReceiver(
                     mGlobalContext, SYSTEM_ACTIONS, GlobalReceiver(), intentFilter,

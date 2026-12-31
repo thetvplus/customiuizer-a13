@@ -147,6 +147,24 @@ class VpnAutoSwitchCoordinatorTest {
         }
     }
 
+    @Test fun gapWithoutASessionStillProtectsTheSameClientAfterTheRouteRecovers() {
+        for (exit in listOf(false, true)) {
+            val backend = Backend()
+            val c = VpnAutoSwitchCoordinator(options, backend)
+            start(c)
+            if (exit) c.policy.removed(1, 0, 200)
+            assertEquals(19_900L, c.reconcile(200, WAIT))
+            val manual = Session(target, Any())
+            backend.state = Snapshot(true, session = manual)
+            assertNull(c.reconcile(3500, ALLOW))
+            assertNull(c.policy.owned)
+            c.reconcile(3600, EXCLUDE)
+            assertSame(manual, backend.state.session)
+            assertTrue(backend.stops.isEmpty())
+            assertEquals(!exit, c.active)
+        }
+    }
+
     @Test fun manualConnectionFirstSeenDuringNetworkGapIsNotClosedOnArrivalAtHome() {
         val backend = Backend()
         val c = VpnAutoSwitchCoordinator(options, backend)
@@ -240,6 +258,90 @@ class VpnAutoSwitchCoordinatorTest {
         assertFalse(c.active)
     }
 
+    @Test fun unreadableAtCloseDeadlineRetriesAndOnlyStopsTheOriginalSession() {
+        for (recovery in listOf("same", "replacement", "protected", "disconnected")) {
+            val backend = Backend().apply { synchronous = true }
+            val c = VpnAutoSwitchCoordinator(options, backend)
+            start(c)
+            val connected = backend.state
+            c.policy.removed(1, 0, 200)
+            assertEquals(3000L, c.reconcile(200))
+            backend.state = Snapshot(false)
+            assertEquals(1000L, c.reconcile(3200))
+            assertEquals(500L, c.reconcile(3700))
+            assertTrue(backend.stops.isEmpty())
+            backend.state = when (recovery) {
+                "same" -> connected
+                "replacement" -> Snapshot(true, session = Session(target, Any()))
+                "protected" -> connected.copy(protected = true)
+                else -> Snapshot(true)
+            }
+            val recovered = backend.state
+            assertNull(c.reconcile(4200))
+            assertFalse(c.active)
+            if (recovery == "same") assertSame(connected.session, backend.stops.single())
+            else {
+                assertTrue(backend.stops.isEmpty())
+                assertSame(recovered, backend.state)
+            }
+        }
+    }
+
+    @Test fun exclusionRetriesAnUnreadableSessionOnlyWhileTheRouteIsExcluded() {
+        val backend = Backend().apply { synchronous = true }
+        val c = VpnAutoSwitchCoordinator(options, backend)
+        start(c)
+        val connected = backend.state
+        backend.state = Snapshot(false)
+        assertEquals(1000L, c.reconcile(200, EXCLUDE))
+        assertNull(c.reconcile(300, WAIT))
+        assertNull(c.reconcile(400, ALLOW))
+        assertEquals(1000L, c.reconcile(500, EXCLUDE))
+        backend.state = connected
+        assertNull(c.reconcile(1500, EXCLUDE))
+        assertSame(connected.session, backend.stops.single())
+        assertEquals(Status.EXCLUDED, c.status)
+        assertEquals(listOf(target), backend.starts)
+    }
+
+    @Test fun persistentReadFailureReleasesIdleTrackingAfterThreeRetriesWithoutStopping() {
+        val backend = Backend().apply { synchronous = true }
+        val c = VpnAutoSwitchCoordinator(options.copy(closeDelaySeconds = 0), backend)
+        start(c)
+        c.policy.removed(1, 0, 200)
+        backend.state = Snapshot(false)
+        assertEquals(1000L, c.reconcile(200))
+        assertEquals(2000L, c.reconcile(1200))
+        assertEquals(4000L, c.reconcile(3200))
+        assertNull(c.reconcile(7200))
+        assertEquals(Status.UNAVAILABLE, c.status)
+        assertFalse(c.active)
+        assertTrue(backend.stops.isEmpty())
+    }
+
+    @Test fun resumingOrChangingCloseOptionsCancelsTheOldRetry() {
+        val backend = Backend().apply { synchronous = true }
+        val c = VpnAutoSwitchCoordinator(options, backend)
+        start(c)
+        val connected = backend.state
+        c.policy.removed(1, 0, 200)
+        backend.state = Snapshot(false)
+        assertEquals(1000L, c.reconcile(3200))
+        c.policy.resumed("app.a", 0, 2, Any())
+        assertNull(c.reconcile(3500))
+        c.policy.removed(2, 0, 4000)
+        assertEquals(3000L, c.reconcile(4000))
+        assertEquals(1000L, c.reconcile(7000))
+        c.configure(options.copy(closeDelaySeconds = 10), 7100)
+        assertEquals(6900L, c.reconcile(7100))
+        assertEquals(1000L, c.reconcile(14_000))
+        c.configure(options.copy(autoClose = false), 14_500)
+        assertNull(c.reconcile(14_500))
+        backend.state = connected
+        assertNull(c.reconcile(15_000))
+        assertTrue(backend.stops.isEmpty())
+    }
+
     @Test fun lastTaskReleasesTrackingWithoutWaitingForAPreexistingVpn() {
         val existing = Session(target, Any())
         val backend = Backend().apply { state = Snapshot(true, session = existing) }
@@ -288,17 +390,36 @@ class VpnAutoSwitchCoordinatorTest {
         assertTrue(backend.starts.isEmpty() && backend.stops.isEmpty())
     }
 
-    @Test fun disablingDuringStartCleansLateConnectionAndReleasesAllWork() {
+    @Test fun disablingDuringStartPreservesAnUnconfirmedSameClientAndReleasesAllWork() {
         val backend = Backend(); val c = VpnAutoSwitchCoordinator(options, backend)
         start(c)
         c.configure(options.copy(enabled = false), 200)
         assertTrue(c.active)
         assertEquals(19_900L, c.reconcile(200))
-        backend.state = Snapshot(true, session = Session(target, Any()))
+        val manual = Session(target, Any())
+        backend.state = Snapshot(true, session = manual)
         assertNull(c.reconcile(500))
-        assertEquals(1, backend.stops.size)
+        assertTrue(backend.stops.isEmpty())
+        assertSame(manual, backend.state.session)
         assertFalse(c.active)
         assertEquals(1, backend.starts.size)
+    }
+
+    @Test fun disablingOrReplacingAnAlreadyConfirmedClientStopsOnlyThatSession() {
+        val replacement = options.copy(target = Settings.Target("app", "vpn.new"))
+        for (updated in listOf(options.copy(enabled = false), replacement)) {
+            val backend = Backend()
+            val c = VpnAutoSwitchCoordinator(options, backend)
+            start(c)
+            val owned = Session(target, Any())
+            backend.state = Snapshot(true, session = owned)
+            c.reconcile(200)
+            c.configure(updated, 300)
+            c.reconcile(300)
+            assertSame(owned, backend.stops.single())
+            assertEquals(if (updated.enabled) listOf(target, replacement.target) else listOf(target), backend.starts)
+            assertEquals(updated.enabled, c.active)
+        }
     }
 
     @Test fun missingLateConnectionHasOneBoundedDeadlineEvenIfBackendIsUnavailable() {
@@ -319,15 +440,30 @@ class VpnAutoSwitchCoordinatorTest {
         val replacement = options.copy(target = Settings.Target("app", "vpn.new"))
         c.configure(replacement, 200)
         assertTrue(c.policy.hasTasks)
-        c.reconcile(300)
+        assertEquals(19_800L, c.reconcile(300))
         assertEquals(listOf(target), backend.starts)
-        backend.state = Snapshot(true, session = Session(target, Any()))
-        c.reconcile(500)
+        assertEquals(Settings.START_TIMEOUT, c.reconcile(20_100))
         assertEquals(listOf(target, replacement.target), backend.starts)
-        assertEquals(target, backend.stops.single().target)
+        assertTrue(backend.stops.isEmpty())
     }
 
-    @Test fun repeatedConfigurationChangesDoNotReplaceOrExtendTheRetiringLease() {
+    @Test fun staleFailureCannotEndTheWaitForAClientWhenSwitchingToASystemProfile() {
+        val backend = Backend()
+        val c = VpnAutoSwitchCoordinator(options, backend)
+        start(c)
+        val profile = Settings.Target("system", "work")
+        c.configure(options.copy(target = profile), 200)
+        backend.state = Snapshot(true, connection = Connection.FAILED)
+        assertEquals(19_800L, c.reconcile(300))
+        val manual = Session(target, Any())
+        backend.state = Snapshot(true, session = manual)
+        assertNull(c.reconcile(400))
+        assertSame(manual, backend.state.session)
+        assertEquals(listOf(target), backend.starts)
+        assertTrue(backend.stops.isEmpty())
+    }
+
+    @Test fun repeatedConfigurationChangesKeepTheOriginalStartDeadline() {
         val backend = Backend(); val c = VpnAutoSwitchCoordinator(options, backend)
         start(c)
         for (n in 1..5) c.configure(options.copy(target = Settings.Target("app", "vpn.$n")), n * 1_000L)
@@ -403,14 +539,29 @@ class VpnAutoSwitchCoordinatorTest {
         }
     }
 
-    @Test fun manualDisconnectDuringLateConnectionCleanupPreventsReplacementStart() {
+    @Test fun manualDisconnectDuringConfirmedStopPreventsReplacementStart() {
+        val backend = Backend().apply { synchronous = true }
+        val c = VpnAutoSwitchCoordinator(options, backend)
+        start(c)
+        backend.beforeStop = { backend.state = Snapshot(true) }
+        c.configure(options.copy(target = Settings.Target("app", "vpn.new")), 200)
+        assertNull(c.reconcile(300))
+        assertEquals(Status.PAUSED, c.status)
+        assertEquals(listOf(target), backend.starts)
+        assertTrue(backend.stops.isEmpty())
+    }
+
+    @Test fun unconfirmedClientAndItsSubsequentManualDisconnectPreventReplacementStart() {
         val backend = Backend()
         val c = VpnAutoSwitchCoordinator(options, backend)
         start(c)
         c.configure(options.copy(target = Settings.Target("app", "vpn.new")), 200)
         backend.state = Snapshot(true, session = Session(target, Any()))
-        backend.beforeStop = { backend.state = Snapshot(true) }
         assertNull(c.reconcile(300))
+        assertEquals(Status.EXISTING, c.status)
+        assertNull(c.policy.owned)
+        backend.state = Snapshot(true)
+        assertNull(c.reconcile(400))
         assertEquals(VpnAutoSwitchPolicy.Status.PAUSED, c.status)
         assertEquals(listOf(target), backend.starts)
         assertTrue(backend.stops.isEmpty())
@@ -560,7 +711,7 @@ class VpnAutoSwitchCoordinatorTest {
         assertFalse(c.active)
     }
 
-    @Test fun reopeningAfterQuickOffOnReusesThePendingStart() {
+    @Test fun quickOffOnNeitherDuplicatesTheStartNorReclaimsTheUnconfirmedClient() {
         val backend = Backend(); val c = VpnAutoSwitchCoordinator(options, backend)
         start(c)
         c.configure(options.copy(enabled = false), 200)
@@ -570,8 +721,11 @@ class VpnAutoSwitchCoordinatorTest {
         assertEquals(1, backend.starts.size)
         backend.state = Snapshot(true, session = Session(target, Any()))
         c.reconcile(500)
+        assertNull(c.policy.owned)
+        c.policy.removed(2, 0, 600)
+        assertNull(c.reconcile(3600))
         assertTrue(backend.stops.isEmpty())
-        assertNotNull(c.policy.owned)
+        assertFalse(c.active)
     }
 
     @Test fun establishedManualReplacementRemainsUntouchedWhenMasterIsDisabled() {

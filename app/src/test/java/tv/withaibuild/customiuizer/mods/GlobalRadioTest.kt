@@ -207,6 +207,33 @@ class GlobalRadioTest : GlobalToggleTestBase() {
         assertEquals(listOf(7), boundSubscriptions.toList())
     }
 
+    @Test fun queuedGestureNeverFollowsTheDefaultDataSimToAnotherSubscription() {
+        accepted = true
+        for (id in listOf(7, SubscriptionManager.INVALID_SUBSCRIPTION_ID)) {
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            onRead = {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            try {
+                app.sendBroadcast(intent("WiFi"))
+                await { started.count == 0L }
+                ShadowSubscriptionManager.setDefaultDataSubscriptionId(id)
+                app.sendBroadcast(intent("MobileData"))
+                shadowOf(app.mainLooper).idle()
+                ShadowSubscriptionManager.setDefaultDataSubscriptionId(8)
+            } finally {
+                release.countDown()
+            }
+            send("NFC") // Drain the same worker before checking for reads or writes.
+            assertTrue(boundSubscriptions.isEmpty())
+            assertTrue(dataReasons.isEmpty())
+        }
+        assertEquals(app.getString(R.string.toggle_mobiledata_on), send("MobileData"))
+        assertEquals(listOf(8), boundSubscriptions.toList())
+    }
+
     @Test fun failureDuringTheWriteDoesNotClaimTheChangeOrRetry() {
         accepted = true
         onRead = { denied = true }

@@ -276,8 +276,9 @@ object DeviceInfoMonitor {
             }
 
             ModuleHelper.observePreferenceChange(OBSERVER_KEY) { key ->
-                if (key == null || (battery && key.startsWith("system_statusbar_batterytempandcurrent")) ||
-                    (temperature && key.startsWith("system_statusbar_showdevicetemperature"))) {
+                val name = key?.removePrefix("pref_key_")
+                if (name == null || (battery && name.startsWith("system_statusbar_batterytempandcurrent")) ||
+                    (temperature && name.startsWith("system_statusbar_showdevicetemperature"))) {
                     refreshConfiguration(activeGeneration, status)
                 }
             }

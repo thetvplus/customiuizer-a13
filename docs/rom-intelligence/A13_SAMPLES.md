@@ -108,7 +108,7 @@ SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍�
 - 六份 services 都声明了 `AccessibilityManagerService(Context)`。[系统界面查询](../../tools/dexsql/systemui_interactions.sql)在六份样本中都能定位 `CentralSurfacesImpl.start()`、`Dependency.get(Class)` 和定位磁贴调用的 `isLocationEnabled`、`setLocationEnabled`。
 - 六份系统界面的 `classes2.dex` 均有定位和热点控制器的实现。定位控制器检查当前用户的限制，受限时返回 `false`。热点控制器的 `isHotspotReady` 只接受已关闭、已开启或失败状态。`isHotspotTransient` 还检查请求是否仍在等待。请求尚未结束时，再次调用 `setHotspotEnabled` 会直接返回。
 - 六份 Wi-Fi 服务的 `setWifiEnabled` 都有拒绝分支。内部方法会调用 `handleWifiToggled`，并可向工作线程投递任务。蓝牙管理服务通过消息控制开关，fuxi、veux、zeus 的实现在 services，viva 和两份 xaga 的实现在蓝牙 APEX 的 `service-bluetooth.jar`。六份 NFC 应用的 `classes3.dex` 都通过 `EnableDisableTask.execute` 发起切换，系统界面的 `MiuiNfcTile.isNfcReady` 调用 `NfcAdapter.getAdapterState` 排除两个过渡状态。请求返回值不能证明开关已生效。
-- 六份系统界面的 `DataUsageController` 按订阅创建 `TelephonyManager`。六份 TeleService 的 `ITelephony.Stub` 实现都有按订阅和原因读写移动数据的方法，viva 的类名已混淆。框架中默认订阅与数据订阅的取值差异因 DEX 头摘要不符仅作线索。米客 A13 只对当前默认数据卡的用户开关发出请求，读取后换卡则取消。
+- 六份系统界面的 `DataUsageController` 按订阅创建 `TelephonyManager`。六份 TeleService 的 `ITelephony.Stub` 实现都有按订阅和原因读写移动数据的方法，viva 的类名已混淆。框架中默认订阅与数据订阅的取值差异因 DEX 头摘要不符仅作线索。米客 A13 在请求入队前记录默认数据卡，读取用户开关前和写入前分别核对，发现换卡就取消。
 - 主机测试覆盖系统拒绝、缺少适配器、切换中重复操作、默认数据卡变动和接收器替换。实机仍需核对双卡切换、系统授权弹窗、飞行模式和热点限制，以及操作后的实际状态。
 
 [显示与声音开关查询](../../tools/dexsql/system_toggles.sql)覆盖六套样本中通过 DEX 校验的 services、miui-services、系统界面和设置。
