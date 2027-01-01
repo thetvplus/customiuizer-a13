@@ -2,13 +2,17 @@
 
 [简体中文](CHANGELOG.md) | English
 
-## Unreleased
+## r2701.1 — 2027-01-01
+
+`versionCode 148`. For MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.
 
 ### Networks
 
-- Added Automatic VPN under System → Other. Open a selected app to connect a VPN client or a saved IKEv2 profile. Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Restart the device after first enabling the feature.
+- Added Automatic VPN under System → Other. When the primary user opens a selected app, the module can start a VPN client that supports background connections or connect a saved IKEv2 profile. Restart the device after first enabling the feature. Apps launch immediately, so their first requests may go out before the VPN connects.
+- Connect manually once to authorize your VPN app. Automatic VPN only requests the app’s background VPN service. The module leaves Clash and other client screens closed even if the service cannot start.
+- Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Automatic connections wait if the system cannot provide the network details a rule needs.
 - With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. If checking the connection or disconnecting fails, Automatic VPN retries up to three times. It verifies the original session before each disconnect attempt.
-- If you change networks, disable Automatic VPN or switch targets while a client is starting, the module leaves any later connection from that client alone. Manual, always-on and lockdown VPN connections are preserved.
+- If you open the client manually, change networks, disable Automatic VPN or switch targets while waiting for a connection, the module leaves any later connection from that client alone. Existing, always-on and lockdown VPN connections are preserved.
 - Mobile data gestures now check the default data SIM in the background. The request is canceled if the SIM cannot be verified or changes while the request is queued.
 - Adding the current Wi-Fi network and refreshing the trusted Wi-Fi list now run in the background. Late results no longer overwrite a VPN rule you are editing manually.
 - Trusted Wi-Fi uses the access point address (BSSID) to distinguish networks with the same name. With Location off, you can still select the current access point if the system identifies it. Nearby scans require Location.
@@ -18,8 +22,12 @@
 - The incoming call screen and heads-up answer options now recognize POCO Launcher. Fixed stale fullscreen state after SystemUI restarts.
 - Separate notification volume now leaves the volume mapping unchanged after a failed system update and preserves errors from Do Not Disturb checks.
 
-### Settings
+### Gestures, display and floating windows
 
+- Auto-brightness and color inversion gestures now apply to the current user. Locking rotation keeps the current angle. Wireless toggle feedback follows the system response.
+- Brightness and volume percentages show the current value as soon as the slider appears. Disabling the notification shade slider leaves the standalone brightness dialog available.
+- Turning off accessibility restores the custom screenshot preview duration. Restoring an old backup skips unsupported Gallery screenshot folders.
+- Recents filtering now works when the top activity is missing. Floating window settings match exact package names and save only applied sizes. Automatic fullscreen and split screen transitions preserve those settings.
 - Fixed milliseconds appearing as seconds in Japanese. The Arabic speed threshold now uses the same unit for default and custom values.
 
 ### Status bar, notifications and lock screen
@@ -39,6 +47,7 @@
 ### Security
 
 - The installed apps list keeps your sort order when the screen is recreated. App info avoids duplicate entries and checks the package and user before launching an app.
+- Fixed a problem with opening the sidebar by gesture on some international ROMs.
 - App state control keeps native actions such as Uninstall and respects system protections for MIUI and POCO Launcher. Confirming a disable request checks the user, app UID and current state again.
 
 ## r2612 — 2026-12-27

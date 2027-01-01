@@ -19,6 +19,8 @@ internal object VpnAutoSwitchSettings {
     data class Target(val kind: String, val id: String) {
         val valid: Boolean get() = id.isNotBlank() && id.length <= 256 && (kind == "app" || kind == "system")
 
+        fun isClient(pkg: String) = kind == "app" && id == pkg
+
         companion object {
             fun read(values: Map<String, Any>): Target {
                 val kind = values["${PREFIX}kind"] as? String ?: "app"
@@ -85,7 +87,7 @@ internal object VpnAutoSwitchSettings {
                 val target = Target.read(values)
                 val apps = values["${PREFIX}apps"] as? Set<*>
                 val selected = if (apps == null || apps.size > MAX_APPS) emptySet() else buildSet {
-                    for (pkg in apps) if (pkg is String && pkg.isNotBlank() && (target.kind != "app" || pkg != target.id)) add(pkg)
+                    for (pkg in apps) if (pkg is String && pkg.isNotBlank() && !target.isClient(pkg)) add(pkg)
                 }
                 val rules = NetworkRules.read(values)
                 return Options(rules != null && values[PREFIX + "enabled"] == true,

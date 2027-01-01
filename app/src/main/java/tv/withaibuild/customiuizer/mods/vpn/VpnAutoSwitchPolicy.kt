@@ -3,7 +3,7 @@ package tv.withaibuild.customiuizer.mods.vpn
 import java.lang.ref.WeakReference
 import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings as Settings
 
-/** Single-handler state. No process scans, clock loop, VPN configuration or Android dependencies. */
+/** The VPN handler owns all decisions. Activity callbacks can only flag the current client request. */
 internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     var options = options
         private set
@@ -12,7 +12,9 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     }
     // After a handoff the package alone cannot identify a later session. Keep only the
     // original timeout to prevent overlapping commands, even if the same target returns.
-    private class PendingStart(val until: Long, var interrupted: Boolean = false)
+    private class PendingStart(val until: Long, var interrupted: Boolean = false, val client: String? = null) {
+        @Volatile var clientOpened = false
+    }
     private class CloseRetry(val at: Long, val attempt: Int)
     enum class Connection { CONNECTING, CONNECTED, FAILED }
     data class Snapshot(
@@ -29,7 +31,7 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
     private var overflow = false
     // A failed command waits for another foreground transition. Manual changes wait for all tasks to exit.
     private var blocked: Status? = null
-    private var pendingStart: PendingStart? = null
+    @Volatile private var pendingStart: PendingStart? = null
     private var idleSince: Long? = null
     private var closeRetry: CloseRetry? = null
     var owned: Session? = null
@@ -107,6 +109,14 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
         } else closeRetry = CloseRetry(now + (1_000L shl attempts), attempts + 1)
     }
 
+    // Mark this request immediately. A VPN snapshot may already be queued ahead of the next check.
+    fun clientResumed(pkg: String): Boolean {
+        val start = pendingStart ?: return false
+        if (pkg != start.client || start.clientOpened) return false
+        start.clientOpened = true
+        return true
+    }
+
     fun resumed(pkg: String, user: Int, taskId: Int, taskOwner: Any): Boolean {
         if (!options.configured || user != 0 || taskId < 0 || pkg !in options.apps) return false
         val key = TaskKey(taskId, pkg)
@@ -145,6 +155,12 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
             return Action.NONE
         }
         val start = pendingStart
+        if (start?.clientOpened == true) {
+            // Consume the event once so a new task after exit can retry at the original deadline.
+            start.clientOpened = false
+            start.interrupted = true
+            pauseUntilExit()
+        }
         observeRoute(network)
         if (!snapshot.known) {
             status = Status.UNAVAILABLE
@@ -219,7 +235,8 @@ internal class VpnAutoSwitchPolicy(options: Settings.Options) {
         }
         status = Status.CONNECTING
         if (pendingStart != null) return Action.NONE
-        pendingStart = PendingStart(now + Settings.START_TIMEOUT)
+        val target = options.target
+        pendingStart = PendingStart(now + Settings.START_TIMEOUT, client = target.id.takeIf { target.kind == "app" })
         return Action.START
     }
 

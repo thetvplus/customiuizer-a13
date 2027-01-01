@@ -87,27 +87,7 @@ internal class VpnAutoSwitchAccess(val context: Context, private val manager: An
                 snapshotOf(vpn)
             }
         } else {
-            val pm = context.packageManager
-            val uid = pm.getApplicationInfo(target.id, 0).uid
-            if (uid / 100000 != 0 || context.getSystemService(AppOpsManager::class.java)
-                    .checkOpNoThrow("android:activate_vpn", uid, target.id) != AppOpsManager.MODE_ALLOWED) return@identity null
-            val intent = Intent("${target.id}.action.START_CLASH").setPackage(target.id).addCategory(Intent.CATEGORY_DEFAULT)
-            val activity = pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
-            if (activity != null && activity.exported && activity.enabled && activity.packageName == target.id) {
-                intent.component = ComponentName(activity.packageName, activity.name)
-                val latest = snapshot()
-                if (!latest.known || latest.protected || latest.session != null) return@identity null
-                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-            } else {
-                val services = pm.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE).setPackage(target.id), PackageManager.GET_META_DATA)
-                    .mapNotNull { it.serviceInfo }.filter { it.packageName == target.id && it.enabled && it.permission == "android.permission.BIND_VPN_SERVICE" }
-                val service = services.singleOrNull() ?: return@identity null
-                if (service.metaData?.getBoolean(VpnService.SERVICE_META_DATA_SUPPORTS_ALWAYS_ON, true) == false) return@identity null
-                val latest = snapshot()
-                if (!latest.known || latest.protected || latest.session != null) return@identity null
-                context.startService(Intent(VpnService.SERVICE_INTERFACE).setComponent(ComponentName(target.id, service.name))) ?: return@identity null
-            }
-            snapshot()
+            if (startVpnClient(context, target.id, ::snapshot)) snapshot() else null
         }
     } }
 
@@ -156,4 +136,20 @@ internal class VpnAutoSwitchAccess(val context: Context, private val manager: An
             try { return block() } finally { Binder.restoreCallingIdentity(token) }
         }
     }
+}
+
+internal fun startVpnClient(context: Context, pkg: String, snapshot: () -> VpnAutoSwitchPolicy.Snapshot): Boolean {
+    val pm = context.packageManager
+    val uid = pm.getApplicationInfo(pkg, 0).uid
+    if (uid / 100000 != 0 || context.getSystemService(AppOpsManager::class.java)
+            .checkOpNoThrow("android:activate_vpn", uid, pkg) != AppOpsManager.MODE_ALLOWED) return false
+    // Shortcut activities can steal focus from the triggering app, even with animations disabled.
+    val service = pm.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE).setPackage(pkg), PackageManager.GET_META_DATA)
+        .mapNotNull { it.serviceInfo }
+        .singleOrNull { it.packageName == pkg && it.enabled && it.permission == "android.permission.BIND_VPN_SERVICE" }
+        ?: return false
+    if (service.metaData?.getBoolean(VpnService.SERVICE_META_DATA_SUPPORTS_ALWAYS_ON, true) == false) return false
+    val latest = snapshot()
+    if (!latest.known || latest.protected || latest.session != null) return false
+    return context.startService(Intent(VpnService.SERVICE_INTERFACE).setComponent(ComponentName(pkg, service.name))) != null
 }

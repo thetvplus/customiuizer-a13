@@ -19,7 +19,7 @@ internal class VpnAutoSwitchCoordinator(
         fun stop(expected: VpnAutoSwitchPolicy.Session): StopResult
     }
 
-    var policy = VpnAutoSwitchPolicy(options)
+    @Volatile var policy = VpnAutoSwitchPolicy(options)
         private set
     var status = policy.status
         private set

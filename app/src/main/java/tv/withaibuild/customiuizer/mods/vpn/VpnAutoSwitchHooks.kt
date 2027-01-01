@@ -62,7 +62,7 @@ internal class VpnAutoSwitchHooks {
                     // setState also runs when already RESUMED. Retry only on a real transition.
                     val pkg = ModuleHelper.guarded<String?>(null) {
                         val name = pkgField.get(record) as? String
-                        if (name != null && name in config.apps && userField.getInt(record) == 0 &&
+                        if (name != null && (name in config.apps || config.target.isClient(name)) && userField.getInt(record) == 0 &&
                             activityState.get(record) !== resumed) name else null
                     }
                     val result = chain.proceed()
@@ -71,6 +71,11 @@ internal class VpnAutoSwitchHooks {
                         val nativeTask = getTask.invoke(record) ?: return@guarded
                         val id = taskId.getInt(nativeTask)
                         if (id < 0 || taskUser.getInt(nativeTask) != 0) return@guarded
+                        if (config.target.isClient(pkg)) {
+                            val owner = runtime ?: return@guarded
+                            if (owner.policy.clientResumed(pkg)) owner.signal()
+                            return@guarded
+                        }
                         handler.post { ModuleHelper.guarded("VPN.resume") resume@{
                             val latest = options ?: return@resume
                             if (!latest.acceptsResumeFrom(config, pkg)) return@resume
