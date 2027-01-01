@@ -177,12 +177,17 @@ object SystemNotificationAndShareHooks {
             }
         })
 
+        // The injector can also return the app's custom RemoteViews or a copy of a focus view.
+        val template = XposedHelpers.findClassIfExists(inflater + "\$BuilderRemoteViews", loader) ?: return
         val textColorHook = object : MethodHook() {
             private var titleId = 0
             private var textId = 0
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val views = param.result as? RemoteViews ?: return
-                val context = param.getArg(param.getArgsCount() - 1) as? Context ?: return
+                if (!template.isInstance(views)) return
+                // In the four-argument form the last Context belongs to the posting app.
+                val context = param.getArg(if (param.getArgsCount() == 2) 1 else 2) as? Context ?: return
                 val builder = param.getArg(0) as? Notification.Builder ?: return
                 val n = XposedHelpers.getObjectField(builder, "mN") as? Notification ?: return
                 val colors = palette(n, context) ?: return
@@ -195,7 +200,10 @@ object SystemNotificationAndShareHooks {
                 views.setTextColor(textId, colors.secondary)
             }
         }
-        ModuleHelper.findAndHookMethod(inflater, loader, "createMiuiContentView", builderClass, Boolean::class.javaPrimitiveType, Context::class.java, textColorHook)
+        ModuleHelper.findAndHookMethodSilently(inflater, loader, "createMiuiContentView",
+            builderClass, Boolean::class.javaPrimitiveType, Context::class.java, textColorHook)
+        ModuleHelper.findAndHookMethodSilently(inflater, loader, "createMiuiContentView",
+            builderClass, Boolean::class.javaPrimitiveType, Context::class.java, Context::class.java, textColorHook)
         ModuleHelper.findAndHookMethod(inflater, loader, "createMiuiExpandedView", builderClass, Context::class.java, textColorHook)
         ModuleHelper.findAndHookMethod(inflater, loader, "createMiuiPublicView", builderClass, Context::class.java, textColorHook)
     }
@@ -204,29 +212,42 @@ object SystemNotificationAndShareHooks {
 
     @JvmStatic
     fun CompactNotificationsHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.systemui.statusbar.notification.row.wrapper.NotificationViewWrapper", lpparam.classLoader, "wrap", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.getArgsCount() > 3) return
-                val res = param.result ?: return
-                val mView = XposedHelpers.getObjectField(res, "mView") as? View ?: return
-                val container = mView.findViewById<FrameLayout>(mView.resources.getIdentifier("actions_container", "id", "android"))
-                container ?: return
-                val density = mView.resources.displayMetrics.density
-                val height = Math.round(density * ACTION_BUTTON_HEIGHT_DP)
-                val actions = container.getChildAt(0) as? ViewGroup ?: return
-                val lp1 = actions.layoutParams as? FrameLayout.LayoutParams ?: return
-                lp1.height = height
-                actions.layoutParams = lp1
-                actions.setPadding(0, 0, 0, 0)
-                for (c in 0 until actions.childCount) {
-                    val button = actions.getChildAt(c)
-                    val lp2 = button.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
-                    lp2.height = height
-                    lp2.bottomMargin = 0
-                    lp2.topMargin = 0
+        val loader = lpparam.classLoader
+        val wrapper = XposedHelpers.findClassIfExists(
+            "com.android.systemui.statusbar.notification.row.wrapper.NotificationViewWrapper", loader) ?: return
+        val view = XposedHelpers.findFieldIfExists(wrapper, "mView") ?: return
+        ModuleHelper.findAndHookMethod(wrapper, "wrap", Context::class.java, View::class.java,
+            "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow", object : MethodHook() {
+                private var containerId = 0
+
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped) return
+                    val root = view.get(param.result ?: return) as? View ?: return
+                    if (containerId == 0) {
+                        containerId = root.resources.getIdentifier("actions_container", "id", "android")
+                        if (containerId == 0) return
+                    }
+                    val container = root.findViewById<View>(containerId) as? FrameLayout ?: return
+                    val actions = container.getChildAt(0) as? ViewGroup ?: return
+                    val layout = actions.layoutParams as? FrameLayout.LayoutParams ?: return
+                    val height = Math.round(root.resources.displayMetrics.density * ACTION_BUTTON_HEIGHT_DP)
+                    if (layout.height != height) {
+                        layout.height = height
+                        actions.layoutParams = layout
+                    }
+                    if (actions.paddingLeft != 0 || actions.paddingRight != 0 ||
+                        actions.paddingTop != 0 || actions.paddingBottom != 0) actions.setPadding(0, 0, 0, 0)
+                    for (index in 0 until actions.childCount) {
+                        val button = actions.getChildAt(index)
+                        val params = button.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+                        if (params.height == height && params.bottomMargin == 0 && params.topMargin == 0) continue
+                        params.height = height
+                        params.bottomMargin = 0
+                        params.topMargin = 0
+                        button.layoutParams = params
+                    }
                 }
-            }
-        })
+            })
     }
 
     @JvmStatic

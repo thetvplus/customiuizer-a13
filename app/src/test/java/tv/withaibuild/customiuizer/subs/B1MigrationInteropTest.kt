@@ -46,7 +46,8 @@ class B1MigrationInteropTest {
     @Test
     fun detailPageFactoriesRetainControllerTypesAndCreateFreshPages() {
         val pages = tv.withaibuild.customiuizer.SettingsPages.details
-        assertEquals(23, pages.size)
+        assertEquals(24, pages.size)
+        assertTrue(pages.single { it.entry == "pref_key_system_vpnauto_cat" }.create() is System_VpnAutoSwitch)
         for (page in pages) {
             val first = page.create()
             val second = page.create()

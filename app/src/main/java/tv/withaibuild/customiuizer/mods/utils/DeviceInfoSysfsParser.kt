@@ -4,15 +4,19 @@ internal object DeviceInfoSysfsParser {
     const val BATTERY_BUFFER_BYTES = 8 * 1024
     const val CPU_BUFFER_BYTES = 64
 
+    // Sysfs values are signed 32-bit numbers. An out-of-range marker keeps both
+    // zero and Int.MIN_VALUE valid without boxing a nullable number per reading.
+    const val MISSING = Long.MIN_VALUE
+
     internal class BatteryValues {
-        var temperature: Int = 0
-        var currentNow: Int = 0
-        var voltageNow: Int = 0
+        var temperature: Long = MISSING
+        var currentNow: Long = MISSING
+        var voltageNow: Long = MISSING
 
         fun reset() {
-            temperature = 0
-            currentNow = 0
-            voltageNow = 0
+            temperature = MISSING
+            currentNow = MISSING
+            voltageNow = MISSING
         }
     }
 
@@ -21,8 +25,8 @@ internal object DeviceInfoSysfsParser {
     private const val KEY_VOLTAGE = "POWER_SUPPLY_VOLTAGE_NOW"
 
     fun parseBatteryUevent(buffer: ByteArray, length: Int, output: BatteryValues): Boolean {
-        if (length < 0 || length > buffer.size) return false
         output.reset()
+        if (length < 0 || length > buffer.size) return false
         if (length == 0) return true
 
         var pos = 0
@@ -61,17 +65,16 @@ internal object DeviceInfoSysfsParser {
         return true
     }
 
-    fun parseCpuTemperature(buffer: ByteArray, length: Int): Int {
-        if (length < 0 || length > buffer.size) return 0
-        if (length == 0) return 0
+    fun parseCpuTemperature(buffer: ByteArray, length: Int): Long {
+        if (length <= 0 || length > buffer.size) return MISSING
         val end = findLineEnd(buffer, length, 0)
         return parseInt(buffer, 0, end)
     }
 
-    private fun parseInt(buffer: ByteArray, start: Int, end: Int): Int {
+    private fun parseInt(buffer: ByteArray, start: Int, end: Int): Long {
         var pos = start
         while (pos < end && isSpace(buffer[pos])) pos++
-        if (pos >= end) return 0
+        if (pos >= end) return MISSING
 
         val negative = when (byteAt(buffer, pos)) {
             '-'.code -> {
@@ -85,7 +88,7 @@ internal object DeviceInfoSysfsParser {
             else -> false
         }
 
-        if (pos >= end) return 0
+        if (pos >= end) return MISSING
 
         val firstDigit = pos
         var magnitude: Long = 0
@@ -95,17 +98,16 @@ internal object DeviceInfoSysfsParser {
             val b = byteAt(buffer, pos)
             if (b < '0'.code || b > '9'.code) break
             magnitude = magnitude * 10 + (b - '0'.code)
-            if (magnitude > limit) return 0
+            if (magnitude > limit) return MISSING
             pos++
         }
 
-        if (pos == firstDigit) return 0
+        if (pos == firstDigit) return MISSING
 
         while (pos < end && isSpace(buffer[pos])) pos++
-        if (pos != end) return 0
+        if (pos != end) return MISSING
 
-        val result = if (negative) -magnitude else magnitude
-        return result.toInt()
+        return if (negative) -magnitude else magnitude
     }
 
     private fun matchKey(buffer: ByteArray, start: Int, key: String, length: Int): Boolean {

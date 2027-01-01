@@ -3,9 +3,33 @@ package com.android.server.wm
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 
 class MiuiFreeFormActivityStack(private val pkg: String) {
+    class WindowTask {
+        val bounds = Rect(20, 30, 220, 340)
+        var floating = true
+        fun getRequestedOverrideBounds() = bounds
+        fun inFreeformWindowingMode() = floating
+    }
+    @JvmField val mTask = WindowTask()
+    var scale = 0.75f
     fun getStackPackageName() = pkg
+    fun getFreeFormScale() = scale
+}
+
+class MiuiFreeFormGesturePointerEventListener {
+    fun startFullScreenFromFreeFormAnimation(stack: MiuiFreeFormActivityStack) {}
+    fun startFullScreenFromFreeFormAnimation(stack: MiuiFreeFormActivityStack, reason: String) {}
+    fun startFullScreenFromSmallAnimation(stack: MiuiFreeFormActivityStack) {}
+}
+
+class MiuiFreeFormWindowMotionHelper {
+    fun startGestureAnimation(action: Int, stack: MiuiFreeFormActivityStack) {}
+}
+
+class MiuiFreeFormWindowController {
+    fun startContentAnimation(type: Int, pkg: String, action: Int, stack: MiuiFreeFormActivityStack) {}
 }
 
 class MiuiFreeFormGestureController(context: Context) {

@@ -19,6 +19,18 @@
 
 六套 SystemUI 均声明 `SystemUIApplication.onCreate()V`、`KeyguardPINView.onFinishInflate()V` 和 `View[][]` 类型的 `mViews`。实际主题布局仍须在运行时核对。
 
+### 安全中心应用排序与详情
+
+[维护查询](../../tools/dexsql/maintenance_targets.sql)中，两套 xaga、zeus、veux 和 viva 的安全中心通过 DEX 校验。fuxi 仅作线索。五套已校验样本的调用关系一致。
+
+- `AppManagerMainActivity` 同时持有 `ManageFragment` 和 `AppFragment`。前者在 `onSaveInstanceState` 保存 `current_sory_type`，在 `onActivityCreated(Bundle)` 读取该键。初始排序只应用于尚未保存选择的列表。
+- `AMAppInfomationActivity` 把 `am_app_pkgname` 和 `am_app_uid` 写入片段参数。`AMAppInformationFragment.onCreatePreferences` 从参数取得包名和用户，再查询 `PackageInfo`。添加信息行的方法名称随版本变化，均可定位到唯一的三个字符串参数、无返回值的实例方法。
+- `ApplicationsDetailsActivity` 按 `package_name` 和 `miui.intent.extra.USER_ID` 读取应用，`initView` 填入 `PackageInfo`，`onResume` 更新 `ApplicationInfo`。两者各有一个实例字段。菜单项 2 的初始标题是 `app_manager_unstall_application`。通过 DexSQL 和 AAPT2 核对，宿主可将它改为启用、禁用、恢复出厂版本或清除即时应用数据。已有可用的同名开关时复用原生操作，保留其他菜单项。MIUIX 的 `MenuBuilder.performItemAction` 调用 `MenuItemImpl.invoke()`，先执行该项的点击监听，未消费时才分发至页面。
+
+六套通过 DEX 校验的 services 与 miui-services 中，`PackageManagerService.setEnabledSettings` 把包名和目标启用状态传给 `canBeDisabled(String,int)`。`PackageManagerServiceImpl` 的 `MIUI_CORE_APPS` 包含小米桌面。A13 为小米和 POCO 桌面保留系统判断，应用状态控制只对当前用户、包名和 UID 一致的应用提供菜单项。
+
+SDK 33 主机测试覆盖排序恢复、页面替换、同名原生条目、跨用户启动和禁用确认期间的状态变化。实机仍需核对应用列表旋转、详情页返回、分身应用启动和菜单刷新。
+
 ### 桌面、模糊与截图
 
 [界面调用链查询](../../tools/dexsql/ui_rendering_contract.sql) 逐包核对上述六套 ROM 的 SystemUI、miui-services、桌面和截图，另查 veux 的 POCO 桌面。七个桌面包和六个截图包均通过 Android SDK 的 APK v3 校验。DEX 头摘要不符的结果仍标为 `CLUE_ONLY`，另用 `decode` 核对原包的调用顺序和分支。
@@ -29,23 +41,87 @@
 | 返回手势 | 七个桌面包都在创建和配置变更时调用无参 `initScreenSizeAndDensity`。旋转时 `setSize` 复用默认宽度。竖屏分屏可能已占满整条边，底部窗口不参与侧边高度计算。 |
 | 桌面动画与最近任务 | `getSpringForce(FFF)` 的第三参是刚度，`RectFSpringAnim.initAllAnimations` 另读六个字段。最近任务进入与手势复位有提前返回路径，完整模糊会异步提交进度。壁纸动画由 `animateWallpaperZoom` 更新状态并按需调用 `animateZoomOutTo`。 |
 | 多窗口 | 六份 miui-services 均声明 `inResizeBlackList(String)`。桌面菜单先检查任务组合、跨设备流转和投屏，再调用包级浮窗判断。按住任务时需复测菜单状态与无障碍提示。 |
-| 截图预览 | MIUI 14 读取静态 `h0.G0`，HyperOS 1 读取实例 `i.R`。显示、触摸和拖放共用超时，长截图引导独立计时。实机复查连续截图、超时重置及无障碍延时。 |
+| 截图预览 | 显示、触摸和拖放共用超时，长截图引导独立计时。HyperOS 1 为每个预览初始化实例字段 `i.R`。四份 MIUI 14 样本仅提供线索，构造时会读回静态字段 `h0.G0`，可能沿用上次的 12 秒无障碍延时。 |
+
+SDK 33 主机测试复现了截图预览共用静态时长时，关闭无障碍后仍沿用 12 秒的问题。只有静态时长为 12 秒、用户选择更短时长且确认无障碍已关闭时，才缩短这项延时。实机仍需复查同一进程内切换无障碍、连续截图和拖放后的超时重置。
+
+六套相册共 19 个 DEX 通过校验。[相册目录查询](../../tools/dexsql/screenshot_candidates.sql)均在 `classes2.dex` 定位到静态字符串 `MIUIStorageConstants.DIRECTORY_SCREENSHOT_PATH`。默认值为 `DCIM/Screenshots`，`AlbumDataHelper` 直接读取，`GalleryContract$Album` 在类初始化时保存到数组。相册选项只接受 Pictures 和 DCIM，旧备份中的其他值保留原目录。实际写入时机和相册扫描仍待实机验证。
 
 六套 SystemUI 均命中 `MiuiCollapsedStatusBarFragment.initMiuiViewsOnViewCreated(View)`、`NavigationBar.onInit()`、`NavigationBar.getView()` 和 `PipTaskOrganizer.onTaskAppeared(RunningTaskInfo, SurfaceControl)`。画中画均存在 `mLeash`、`mPipTransitionState` 以及事务工厂。六份 MIUIScreenshot 清单均声明 `READ_FRAME_BUFFER`。运行时仍需验证实际发送权限、连续截图、旋转重建、隐藏状态和画中画任务切换。
 
 以上为静态取证。设备上还需核对手势热区、动画时长、模糊随进度变化及退出后恢复。
 
+### 最近任务列表过滤
+
+七份桌面包的 DEX 头摘要不符，以下[列表过滤调用链](../../tools/dexsql/launcher_appearance_contract.sql)仅作线索。`getRecentTasksForceIncludingTaskIdIfValid` 根据 `needRemoveTask` 的结果调用列表迭代器的 `remove`。单任务过滤先读 `topActivity`，缺失时再读 `baseIntent` 的组件。模块按主任务匹配应用，保留原生已过滤的结果与异常。SDK 33 主机测试覆盖了这两种组件来源和名单更新，设备上还需确认返回桌面、任务恢复和分屏组合。
+
+### 浮动窗口记住状态
+
+- 六套 [services](../../tools/dexsql/maintenance_targets.sql) 都声明了四参数的 `ActivityTaskSupervisor.startActivityFromRecents`，返回整数。模块在系统锁内用 `anyTaskForId(taskId, 1)` 查询应用。模式 2 可能提前恢复任务或改变父任务。`SafeActivityOptions.getOptions` 会检查权限并设置远程动画调用方信息，留给系统执行。两方分别提供启动参数时沿用系统合并结果。框架包的 DEX 头摘要不符，`ActivityManager.isStartResultSuccessful` 的 0 至 99 范围另用 Robolectric 的 SDK 33 框架字节码核对。此入口仅在系统返回成功时记录新的窗口状态或发送关闭最近任务的广播。
+- 六套 services 的 `ActivityTaskManagerService.resizeTask` 先检查权限和任务能否调整尺寸，再调用 `Task.resize`。后者可在 `setBounds` 之后因 Activity 需要重建而返回 false。原调用正常返回后，模块核对当前浮窗模式和任务实际收到的边界，尺寸或缩放改变才保存。
+- 六套 miui-services 的自动全屏请求可在启动动画前返回，也可通过 Handler 延后执行。`MiuiFreeFormGesturePointerEventListener` 从普通或迷你小窗进入全屏时，按实际传给 `startGestureAnimation` 或 `startContentAnimation` 的窗口栈保留记录。手动全屏和进入分屏共用完成回调。分屏路径 `resetStateBeforEnterSplit` 传入 true，保留记录。手动全屏经两参重载传入 false，清除对应应用的记录。
+- 「记住状态」只恢复模块自己的记录，不注册额外的全屏广播接收器。六套 miui-framework 的 `getFreeformBlackList` 和云端读取方法都引用 `FREEFORM_BLACK_LIST`，因 DEX 头摘要不符仅作线索。黑名单由「禁用黑名单」单独控制。
+- [七份桌面包](../../tools/dexsql/launcher_appearance_contract.sql)的相关解码仅作线索。`PerformLaunchAction.run` 同步进入桌面启动和转场逻辑。`TaskView.getActivityOptions(Launcher, boolean, boolean)` 分别选用桌面转场、任务卡片转场或自定义动画。仅对完整包名匹配的桌面转场切换到卡片分支。接收广播的容器在脱离窗口时释放，替换前的回调不再操作界面。
+- 主机测试还覆盖记录损坏、同名前缀、嵌套启动、容器重新挂载、大小调整失败、分屏和两窗口交错转场。实机待验包括小窗启动、尺寸恢复、分屏和全屏切回、最近任务关闭时机和广播送达。POCO 仅作对照，保留小米桌面的安装范围。
+
+### 停用通知中心亮度滑块
+
+- 六套 SystemUI 的[调用链](../../tools/dexsql/maintenance_targets.sql)显示，通知中心、独立亮度对话框和镜像窗口共用滑块工厂。`BrightnessSliderView.dispatchTouchEvent` 先向镜像转发，再向子控件分发。仅拦截子控件触摸会漏掉镜像，按滑块类型全局拦截则会影响对话框。
+- AAPT2 核对六套 `qs_content.xml`，滑块位于 `QSContent` 内的 `LinearLayout` 下，由 `MiuiQSContainer.addQSContent` 绑定。另一条路径由 `QSPanel` 直接添加滑块，并在添加和刷新资源时重写上下边距。隐藏模式在宿主完成这些操作后将高度和下边距归零，保留 2 dp 上边距。
+- SDK 33 主机测试覆盖两种布局、独立对话框和内容重建。实机仍需核对旋转后间距、镜像触摸和对话框调节。
+
+### 亮度和音量百分比
+
+- 六套 SystemUI 的[亮度回调](../../tools/dexsql/maintenance_targets.sql)均显示，`BrightnessSliderController$2` 和 `MiuiBrightnessSlider$2` 在 `onStartTrackingTouch` 中先通知亮度变化，随后调用 `showMirror`。前者传三个参数，后者传五个。首次显示和后续更新读取对应滑杆的进度与上限。控制中心使用 `MiuiBrightnessController.onStart(I)`、`onChanged` 和 `onStop(I)`，首次拖动再读取 `GAMMA_SPACE_MAX`。
+- 六套 SystemUI 均声明 `StreamState.level`、`levelMin` 和 `levelMax`。六份[音量插件](../../tools/dexsql/ios_volume_style_contract.sql)的 DEX 头摘要不一致，以下仅为线索。`showVolumeDialogH` 和 `onStateChangedH` 使用当前音频流，`dismissH` 可以提前返回，实际关闭由 `dismissDialog` 改写 `mShowing`。
+- SDK 33 主机测试覆盖首次显示、音频流切换、拖动与动画交错、原生方法失败和旧窗口迟到回调。实机仍需验证两种通知栏滑杆、控制中心、展开音量面板、蓝牙切换及旋转重建。
+
 ## 历史取证范围
 
 下文中的“四套”与未标地区的 xaga 指早期复核，xaga 为国行 `TLOCNXM`，veux 为印尼 `V816.0.9.0.TKCIDXM`。旧的分卷缺口只描述当时输入，不能套用到新解包。旧样本未覆盖 zeus、印度 xaga 或新版 veux 的运行时行为。
 
-四套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。miui-framework 的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
+六套 miui-services 均引用 MiuiMultiWindowAdapter.getFreeformBlackList()、setFreeformBlackList(List) 和 MiuiMultiWindowUtils.isForceResizeable()。miui-framework 的云端方法签名仅作线索。运行时按完整签名解析小窗专用入口，跳过不匹配的重载，不拦截通用的 getListFromCloudData(List)。
+
+## VPN 自动开关
+
+[自动 VPN 查询](../../tools/dexsql/vpn_automation_contract.sql)分别核对[六套 SDK 33 样本](#当前六套样本)。`services.jar` 均有以下 `DEX_STATIC` 命中。应用和任务来自 `com.android.server.wm`，VPN 服务为 `com.android.server.VpnManagerService`，单用户连接由 `com.android.server.connectivity.Vpn` 持有。
+
+- `SystemServer` 调用 `VpnManagerService.systemReady()`。服务持有 `mContext`、`mHandler`、`mVpns`、`mLockdownEnabled` 和 `mVpnProfileStore`。
+- `ActivityRecord.setState(ActivityRecord.State, String)`、`RESUMED`、`getTask()`、`mState`、`packageName`、两侧的 `mUserId` 和任务的 `mTaskId` 均可定位。`ActivityTaskSupervisor.onRecentTaskRemoved` 调用 `Task.removedFromRecents()`。
+- `Vpn.updateState(NetworkInfo.DetailedState, String)` 提供重查时机。可见 `mConnection`、`mVpnRunner`、`mPackage`、`mConfig`、`mNetworkInfo`、`mAlwaysOn`、`mLockdown` 和 `mUserId`。服务调用 `startLegacyVpn(VpnProfile, Network, LinkProperties)` 和 `prepare(String, String, int)`。六套样本中，`startLegacyVpnPrivileged` 都将类型 6 至 9 的系统配置交给 `startVpnProfilePrivileged`。在 `[Legacy VPN]` 分支，系统把配置键写入 `VpnConfig.user`，保存 `mVpnRunner` 后再启动它。
+
+六套 `Settings.apk` 和 `services.jar` 均可静态确认系统配置的读写路径。`MiuiVpnSettings.onFragmentResult` 可调用 `LegacyVpnProfileStore.put/remove`，随后与 `onResume` 一样经 `initVpnPreferenceList` 重新加载列表。`VpnSettings.loadVpnProfiles` 按 `VPN_` 前缀列举和读取配置，再调用 `VpnProfile.decode`。服务端 `VpnProfileStore.list/get` 调用同一存储接口。模块返回设置页时重新查询，失败或超时停用旧选项，保留已保存的选择。
+
+六套 `miui-services.jar` 的 `WindowProcessUtils.removeTaskLocked` 均向 `ActivityTaskSupervisor.removeTask` 传入移除最近任务的标志。`cleanUpRemovedTaskLocked` 根据该标志调用 `RecentTasks.remove`。该列表实际移除后经 `notifyTaskRemoved` 交给任务管理器。桌面和 POCO 桌面中的 `ProcessManagerWrapper.doSwapUPClean` 仅作线索，DEX 头摘要不一致。自动断开按系统侧的任务移除回调计时，不依赖桌面动画。
+
+六套网络共享和 Wi-Fi APEX 中的 `service-connectivity.jar`、`service-wifi.jar` 均通过 DEX 检查。
+
+- fuxi、xaga 国行和 zeus 使用 `com.android.server.ConnectivityService`，xaga 印度版、veux 和 viva 的类名前多一段 `android.net.connectivity.`。两种实现的 `callCallbackForRequest` 均调用 `createWithLocationInfoSanitizedIfNecessaryWhenParceled`，再由 `retrieveRequiredRedactions` 判断需隐藏的字段。仅按网络类型匹配时，模块不请求位置相关信息。
+- 设置页添加当前网络走 `WifiServiceImpl.getConnectionInfo`。六套均可见 `enforceCanAccessScanResults` 和 `makeCopy` 调用。应用读取当前网络和系统服务接收网络回调是两条独立路径，不能用其中一条的返回值证明另一条也能获取名称。
+
+`framework.jar` 中的用户查询和配置解码仅有头摘要不一致的线索。SDK 33 的 Robolectric 可验证网络类型、已提供或已隐藏的 SSID、同名接入点、切网和迟到回调。实机仍需核对首次重启、位置关闭时回调提供的字段、客户端后台启动、系统配置连接和手动接管。
 
 ## 全局动作
 
-- `systemui_interactions.sql` 和 `Dependency` 反汇编显示，四套样本都注册了 `LocationController`，定位磁贴调用 `isLocationEnabled()Z` 和 `setLocationEnabled(Z)Z`。xaga、fuxi 还能确认控制器声明与 `CentralSurfacesImpl.start()V`。veux、viva 的系统界面仅核对 `classes.dex`，不能由调用点推断其他分卷完整。
-- 用 `maintenance_targets.sql` 核对四套 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。xaga、fuxi 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。xaga、fuxi、veux 的 `services.jar` 可确认 `AccessibilityManagerService(Context)`，viva 的有效单卷未覆盖该声明。
-- 四套系统界面和桌面的 Manifest 均请求 `android.permission.STATUS_BAR`，veux 的国际版桌面也请求此权限。静态声明不证明实机授权。验收时分别确认桌面和系统界面发送的动作可到达，并核对用户切换、蓝牙刷新和首页重启。
+[无线开关查询](../../tools/dexsql/radio_actions.sql)覆盖[六套 Android 13 样本](#当前六套样本)。以下为通过 DEX 校验的静态证据。
+
+- 六份 services 都声明了 `AccessibilityManagerService(Context)`。[系统界面查询](../../tools/dexsql/systemui_interactions.sql)在六份样本中都能定位 `CentralSurfacesImpl.start()`、`Dependency.get(Class)` 和定位磁贴调用的 `isLocationEnabled`、`setLocationEnabled`。
+- 六份系统界面的 `classes2.dex` 均有定位和热点控制器的实现。定位控制器检查当前用户的限制，受限时返回 `false`。热点控制器的 `isHotspotReady` 只接受已关闭、已开启或失败状态。`isHotspotTransient` 还检查请求是否仍在等待。请求尚未结束时，再次调用 `setHotspotEnabled` 会直接返回。
+- 六份 Wi-Fi 服务的 `setWifiEnabled` 都有拒绝分支。内部方法会调用 `handleWifiToggled`，并可向工作线程投递任务。蓝牙管理服务通过消息控制开关，fuxi、veux、zeus 的实现在 services，viva 和两份 xaga 的实现在蓝牙 APEX 的 `service-bluetooth.jar`。六份 NFC 应用的 `classes3.dex` 都通过 `EnableDisableTask.execute` 发起切换，系统界面的 `MiuiNfcTile.isNfcReady` 调用 `NfcAdapter.getAdapterState` 排除两个过渡状态。请求返回值不能证明开关已生效。
+- 六份系统界面的 `DataUsageController` 按订阅创建 `TelephonyManager`。六份 TeleService 的 `ITelephony.Stub` 实现都有按订阅和原因读写移动数据的方法，viva 的类名已混淆。框架中默认订阅与数据订阅的取值差异因 DEX 头摘要不符仅作线索。米客 A13 在请求入队前记录默认数据卡，读取用户开关前和写入前分别核对，发现换卡就取消。
+- 主机测试覆盖系统拒绝、缺少适配器、切换中重复操作、默认数据卡变动和接收器替换。实机仍需核对双卡切换、系统授权弹窗、飞行模式和热点限制，以及操作后的实际状态。
+
+[显示与声音开关查询](../../tools/dexsql/system_toggles.sql)覆盖六套样本中通过 DEX 校验的 services、miui-services、系统界面和设置。
+
+- 四份 MIUI 14 的 `AutoBrightnessTile` 按 `mCurrentUserId` 读写。两份 HyperOS 1 将操作交给 `AutoBrightnessController`。六份 `DisplayPowerControllerImpl` 都按当前用户读取自动亮度和颜色反转。六份设置的颜色反转页在存在效果冲突时，开启前设置屏幕效果 15，关闭后再解除。
+- 六份 `MiuiRotationLockTile` 都向 `setRotationLockedAtAngle` 传入角度 `-1`。窗口服务检查权限后交给默认显示器，`DisplayRotation.freezeRotation(-1)` 使用当前角度。锁定状态来自当前用户的设置。
+- 六份 `AudioService` 都检查勿扰权限。固定音量或单一音量设备可能忽略请求，无振动器时振动模式会转成静音。米客在这类设备上从静音直接切回响铃。
+- 主机测试覆盖执行期间切换用户、拒绝写入、读回不符和颜色反转失败后的效果恢复。仍需实机核对多用户、旋转角度、屏幕效果和勿扰策略下的声音反馈。
+
+窗口策略和发送权限也核对了上述六套样本。
+
+- [窗口策略查询](../../tools/dexsql/maintenance_targets.sql)覆盖六份 `miui-services.jar`。`BaseMiuiPhoneWindowManager.initInternal` 首参均为 `Context`，`markShortcutTriggered()V` 和 `injectEvent(I)V` 一致。fuxi、zeus 和两份 xaga 为 `closeApp(Z)Z`，传入 `false`。veux、viva 为 `closeApp()Z`。只调用匹配的签名一次。
+- 使用 AAPT2 核对六份系统界面、六份小米桌面和一份 POCO 桌面的 Manifest，均声明 `android.permission.STATUS_BAR`。静态声明不证明实机授权。验收时分别确认桌面和系统界面发送的动作可到达，并核对用户切换、蓝牙刷新和首页重启。
 
 ## 熄屏按键与指纹反馈
 
@@ -137,11 +213,11 @@ Lcom/android/systemui/statusbar/MiuiStatusBarIconViewHelper;->transformResId(IZZ
 
 `initViewState` 和 `updateState` 把原生 `strengthId` 用作 drawable ID。两个控制器都反转输入列表，再由 holder 和 `StatusBarIconController$IconManager` 将状态交给 `applyMobileState`。该入口内部复制状态，且原生状态相等时可跳过更新。`onDarkChanged` 在颜色变化时调用 `updateImageDrawable` 重画原生图标。
 
-A13 在控制器处复制两个状态，使用私有的可变列表。双排等级与原生资源 ID 分开，视图更新完成后绘制第二排。原生状态更新前恢复视图的 drawable 和可见性，以支持单卡、隐藏、飞行模式和漫游回退。veux 的右控制器与视图命中来自 CRC 失败的 `classes2.dex`，左右控制器与视图绑定均待验。
+A13 在控制器处复制两个状态，使用私有的可变列表。双排等级与原生资源 ID 分开，视图更新完成后绘制第二排。原生状态更新前恢复视图的 drawable 和可见性，以支持单卡、隐藏、飞行模式和漫游回退。本次复核的 veux SystemUI 三个 DEX 均通过完整性校验，已确认普通控制器和视图入口。实机图标绑定和双卡切换仍待验证。见[状态栏图标位置](#状态栏图标位置)。
 
 **扩展电源菜单（#14）**。r13.14.1 资源表缺少过去存在的 `raw/extended_power_menu`。报告日志出现资源 ID 0 和原生电源菜单。xaga `MiuiSystemUI.apk!classes.dex` 的 `MiuiGlobalActions` 构造函数调用 `Lcom/miui/maml/util/ZipResourceLoader;-><init>(Ljava/lang/String;)V`，后者定义在 `classes2.dex`。`Lcom/android/systemui/plugins/PluginEnablerImpl;->isEnabled(Landroid/content/ComponentName;)Z` 定义在 `classes.dex`。veux 的有效 `classes.dex` 可确认这两个入口声明，调用和 ClassLoader 待验证。`ExtendedPowerMenuHook` 使用直接资源引用和完整文件检查，SystemUI 重建后的原生菜单交接仍待确认。
 
-**安全中心（#14）**。两份样本的 `classes2.dex` 均定义 `Lcom/miui/appmanager/ApplicationsDetailsActivity;->initView()V`、`Lcom/miui/appmanager/ApplicationsDetailsActivity;->onClick(Landroid/view/View;)V`，供默认打开方式 Hook 绑定。应用详情使用 Intent 的 `package_name`，禁用菜单依照 `miui.intent.extra.USER_ID` 保留原生跨用户操作。`Lcom/miui/powercenter/BatteryFragment$d;->handleMessage(Landroid/os/Message;)V` 定义在 xaga `classes2.dex`、veux `classes3.dex`，调用原生 `Landroid/os/Handler;->handleMessage(Landroid/os/Message;)V`，xaga 的处理方法读取同类的 `a:WeakReference`。温度 Hook 只认本类声明的 `handleMessage(Message)` 和唯一弱引用，回调再次核对片段类型，缺少数字控件时保留原位置显示。报告的 11.1.6 的成员、类加载及菜单行为待对应 APK 或日志验证。
+**安全中心（#14）**。两份样本的 `classes2.dex` 均定义 `Lcom/miui/appmanager/ApplicationsDetailsActivity;->initView()V`、`Lcom/miui/appmanager/ApplicationsDetailsActivity;->onClick(Landroid/view/View;)V`，供默认打开方式 Hook 绑定。应用状态控制见[安全中心应用排序与详情](#安全中心应用排序与详情)。`Lcom/miui/powercenter/BatteryFragment$d;->handleMessage(Landroid/os/Message;)V` 定义在 xaga `classes2.dex`、veux `classes3.dex`，调用原生 `Landroid/os/Handler;->handleMessage(Landroid/os/Message;)V`，xaga 的处理方法读取同类的 `a:WeakReference`。温度 Hook 只认本类声明的 `handleMessage(Message)` 和唯一弱引用，回调再次核对片段类型，缺少数字控件时保留原位置显示。报告的 11.1.6 的成员、类加载及菜单行为待对应 APK 或日志验证。
 
 应用信息页在 xaga 8.0.4、veux 8.9.4 的 `classes2.dex` 中都由
 `Lcom/miui/appmanager/fragment/AMAppInformationFragment;->onCreatePreferences(Landroid/os/Bundle;Ljava/lang/String;)V`
@@ -160,6 +236,18 @@ A13 绑定实际 Fragment 的生命周期、唯一签名和当前 Activity，不
 xaga `MiuiSystemUI.apk!classes2.dex` 的 `HeadsUpManagerPhone$HeadsUpEntryPhone.updateEntry(Z)V` 同步调用 `AlertingNotificationManager$AlertEntry.updateEntry(Z)V`。父类先更新最早移除时间和状态，再为非 sticky 条目提交自动关闭回调。显式移除可单独经 `removeAsSoonAsPossible()V` 调度。
 
 A13 在手机浮动条目的更新成功后复用 `removeAutoRemovalCallbacks()V`，仅取消已绑定、非 Doze 条目的自动关闭回调。原生显式移除、通知更新和 Doze 计时照常执行。安装前解析所需 Field 和 Method，视图或成员缺失时保持原生行为。核对查询见 [maintenance_targets.sql](../../tools/dexsql/maintenance_targets.sql)。veux 对应 DEX 校验失败，实际行为待日志或设备验证。
+
+## 前台状态与来电界面
+
+[交互查询](../../tools/dexsql/systemui_interactions.sql)在六套 SystemUI 中均命中 `NetworkSpeedController.mBgHandler`、`MiuiActivityUtil.mTopActivity` 和 `StatusBarStateControllerImpl.mIsFullscreen`。前台包名在 `updateTopActivity` 后更新，全屏状态在 `setSystemBarAttributes` 后写入。首次非全屏状态也要覆盖前一进程留下的值。
+
+除 xaga 印度版外，五套样本有目录工具能定位的 InCallUI。`InCallPresenter.answerIncomingCall(Context, int)` 调用四参数重载，末位布尔值决定是否进入显示分支。`startUi(InCallState)` 返回布尔值。仅在原生返回成功且状态是 `INCOMING` 时按配置补充显示。两处桌面判断沿用小米与 POCO 桌面的包名。不同桌面、横屏游戏和来电浮窗的实际表现仍待验证。
+
+## 独立通知音量
+
+[音频服务查询](../../tools/dexsql/maintenance_targets.sql)在六套 SDK 33 的 `services.jar` 上均命中 `updateStreamVolumeAlias(boolean, String)` 和 `shouldZenMuteStream(int)`。前者会重新选择静态音量映射表。veux 与 viva 的 `cacheParameters` 在处理独立通知音量时比较当前表和 `STREAM_VOLUME_ALIAS_VOICE` 的对象身份。模块只在更新成功且下标有效时就地调整系统音和通知音。
+
+`muteRingerModeStreams` 调用 `shouldZenMuteStream`，后者读取通知管理器的勿扰模式和优先通知策略。模块仅对原生返回未静音的通知流补查优先模式。宿主抛出的异常保留原样。独立音量、来电与勿扰切换仍需实机验证。
 
 ## 桌面标题和音量窗口
 
@@ -230,23 +318,88 @@ MonwF 当前实现与 A13 初始实现都从状态栏尺寸资源入手。第 5 
 ## 锁屏点击和侧边栏
 
 - xaga 和 fuxi 的 SystemUI 中，`MiuiNotificationPanelViewController$createTouchHandler$1` 通过拦截和触摸两条路径把同一类事件交给 `KeyguardPanelViewInjector`。两者的第一个参数都是 `MotionEvent`。只有同一可见提示区域内的一次完整点击才调用系统的 `showGenericBouncer(boolean)`，系统负责身份验证。
-- xaga 的安全中心中，`j6.g` 是传入 `RegionSamplingHelper` 的侧边栏图像视图。`j6.k` 在构造时设置监听器和背景，采样器监听视图挂载与卸载。`j6.g.c()` 调用唯一的 `j(Rect)` 开始采样。仅在当前侧边栏实例上停止采样，旧实例退出不注销新实例的广播。
-- fuxi 安全中心未通过 DEX 校验。viva 与 veux 安全中心未匹配该采样类，SystemUI 的第二个 DEX 未通过 CRC 校验。以上为静态结论，仍需实机验证锁屏点击、侧边栏重建及保留侧滑。
+- [侧边栏采样查询](../../tools/dexsql/maintenance_targets.sql)在国行 xaga 和 zeus 中定位到 `j6.g` 持有的 `RegionSamplingHelper`。`j6.g.c()` 调用 `j(Rect)` 开始采样。fuxi 安全中心的 DEX 头摘要不一致，仅作线索。
+- 印度版 xaga 的 `v5.f` 持有 `m1.b`，印尼版 veux、viva 的 `x5.f` 持有 `l1.b`。这三套的侧边栏控件都直接继承 `ImageView`，采样器同时监听视图挂载和布局变化。控件构造时将自身传入采样器，随后调用 `j(Rect)`。同名短类在其他构建中可能用于不同功能。
+- 找不到完整类名时，只接受唯一匹配的控件及监听器，核对采样器持有的视图和采样方法。仅暂停当前侧边栏的采样，旧实例退出不注销新实例的广播。实机待核对锁屏点击、侧边栏重建、保留侧滑和手势展开。
+
+## 可信网络与设备
+
+[蓝牙缓存查询](../../tools/dexsql/duo_statusbar_contract.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux、viva 的 Android 13 SystemUI。六份各三个 DEX 都通过校验。
+
+- 六份 `BluetoothControllerImpl.getDevices()` 都从设备管理器获取缓存副本。没有 `mLocalBluetoothManager` 时返回空引用。`updateConnected()` 另行检查 `CachedBluetoothDevice.isConnected()`，后者读取配置文件连接状态。缓存中出现的设备不能据此认定已连接。
+- 六份 `BluetoothEventManager.readPairedDevices` 均通过 `LocalBluetoothAdapter` 从 `BluetoothAdapter.getBondedDevices` 读取配对列表，查找设备并补入缓存。设置页单独在后台读取配对列表和设备名称，按地址与系统界面返回的缓存合并。缓存未返回时已配对项也可选。锁屏判断先匹配已选地址，再核对配对和实时连接。
+- 同一批 ROM 的 Wi-Fi APEX 中，六份 `service-wifi.jar` 的 DEX 均通过校验。[Wi-Fi 服务查询](../../tools/dexsql/vpn_automation_contract.sql)显示，`startScan`、`getScanResults` 和 `getConnectionInfo` 都有调用 `enforceCanAccessScanResults` 的路径。该方法检查定位开关和调用方权限。仅管理已保存项时无需扫描。自动 VPN 只判断网络类型时也不调用这些方法。
+- 六份 `WifiServiceImpl.getWifiEnabledState` 经 `ActiveModeWarden.getWifiState` 读取 `AtomicInteger`。`getConnectionInfo`、`getScanResults` 和 `startScan` 经 `WifiThreadRunner.call` 向 `runWithScissors` 传入 4000 毫秒。同一 Looper 或调度线程直接执行，其他线程通过 `BlockingRunnable.postAndWait` 等待。此值是服务内部的等待参数，实际响应时间仍需设备测量。
+- 米客 A13 的设置页按地址合并重复项，保留原有名称与地址写法。移除时忽略地址大小写，删除所有匹配项。已保存项来自本地设置，撤销信任不依赖定位或附近设备权限。
+- Robolectric 覆盖设置与搜索入口、权限回调、旋转、返回、撤销权限后点击旧列表、Wi-Fi 读取期间撤权和切换定位、扫描结果早于请求返回、VPN 手动编辑期间收到旧结果、蓝牙名称读取期间暂停或撤权、配对变化和接收器替换。实机仍需检查各 ROM 的权限页面、蓝牙缓存刷新、Wi-Fi 扫描限制、锁屏状态通知和自动化插件回调。
+
+## 状态栏图标位置
+
+[图标位置查询](../../tools/dexsql/alarm_statusbar_contract.sql)与 DexSQL 0.2.0 解码覆盖六份 Android 13 SystemUI，每份三个 DEX 均通过校验。AAPT2 核对了 `config_statusBarIcons` 和 `status_bar.xml`。
+
+| 样本 | 控制器与布局 |
+| --- | --- |
+| MIUI 14 的 fuxi、两份 xaga、zeus | 普通控制器和 `MiuiDripLeftStatusBarIconControllerImpl` 分别传入不同的数组。左侧有 7 个原生槽位。右侧 fuxi 有 33 个，缺少 `hd`，其余三份有 34 个。左侧图标组由折叠状态栏在视图初始化时添加，销毁时移除。 |
+| HyperOS 1 的 veux、viva | 右侧有 41 个槽位，缺少 `slave_wifi`。未见左侧控制器和对应布局。状态栏把 `RIGHT_BLOCK_LIST` 交给 `setIgnoredSlots`，锁屏和控制中心还使用 `setBlockList`。 |
+
+两类控制器的 `setMobileIcons` 均会反转列表。模块在普通入口处理双排信号，再按槽位转交更新和移除请求。`StatusBarSignalPolicy` 同时更新 VPN 和以太网，因此保留原控制器。交换顺序只采用传入数组中已有的信号槽位。
+
+MIUI 14 的非开孔布局中，zeus 向 `setBlockList` 传入 `Collections.EMPTY_LIST`，另外三份传入 `SIMPLIFY_BLOCK_LIST`。fuxi 直接刷新子视图，xaga 和 zeus 由绑定的控制器刷新。模块只更新当前左侧容器对应的图标组。左右位置同时勾选时优先固定在右侧。启用双排状态栏且指定网速在第二行时，网速优先使用第二行。
+
+实机待验包括开孔与横屏切换、状态栏重建、双卡变更、飞行模式、热点与副 Wi-Fi、网速位置、闹钟与勿扰，以及 VPN 和以太网图标独立更新。
+
+## 状态栏网速
+
+[交互查询](../../tools/dexsql/systemui_interactions.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux 和 viva 的 Android 13 SystemUI。每份三个 DEX 均通过校验。
+
+- 六份的工作线程都调用 `NetworkSpeedController.updateNetworkSpeed()`，汇总系统收发字节并发消息到主线程。常规刷新延迟为 4000 毫秒，立即刷新传入 0。主线程先调用 `formatSpeed(Context, long)`，再把结果传给 `updateText`。隐藏时，`clearNetworkSpeed` 直接向后者传入空值。
+- MIUI 14 的四份样本用 `network_speed_suffix` 合成一个字符串。HyperOS 1 的两份样本返回数字和单位组成的字符串数组，清空时复用两个元素均为空串的数组。AAPT2 核对到的单位包括 `K/s`、`KB/秒` 和 `КБ/с`。
+- 六份 `NetworkSpeedView.applyNetworkSpeedState` 都先调用 `setNetworkSpeed`，再设置可见性。HyperOS 1 在 `onFinishInflate` 绑定数字和单位视图。两种布局都会在 `onDensityOrFontScaleChanged` 重设文字样式。
+- 米客 A13 保留宿主的清空操作。切换网络、网卡集合或统计来源时重新取样。实机待验包括网卡计数接口权限、VPN 与热点的实际流量口径、断网重连、语言切换、固定宽度及两行文字是否裁切。
+
+## 状态栏设备读数
+
+[工作线程和充电状态查询](../../tools/dexsql/systemui_interactions.sql)与 DexSQL 0.2.0 解码覆盖 fuxi、两份 xaga、zeus、veux、viva 的 Android 13 SystemUI。每份三个 DEX 均通过校验。
+
+- 六份 `NetworkSpeedController_Factory.get()` 均从 `bgLooperProvider` 获取构造器的第二个参数。`NetworkSpeedController` 将这个 Looper 传给 `WorkHandler`，把工作线程的处理器保存在 `mBgHandler`，另用主线程的 Looper 创建 `mHandler`。MIUI 14 的构造器有六个参数，HyperOS 1 增加了 `MinimalismModeController`。
+- `ChargeUtils` 的类初始化没有写入 `sBatteryStatus`。六份样本里，写入路径均为 `MiuiChargeController.checkBatteryStatus` 调用 `ChargeUtils.setBatteryStatus`。`MiuiBatteryStatus.isCharging()` 同时检查 `isPluggedIn()` 和 `isChargingOrFull()`。首次采样时可能还没有充电状态。
+- 米客 A13 在工作线程读取电池和温度，分别重试暂时不可用的文件。开启「仅在充电时显示」后，无法判断充电状态时隐藏电池详情，独立的温度显示仍可刷新。JVM 与 Robolectric 回归覆盖缺字段、零值、部分恢复、熄屏取消、亮屏补发和控制器替换。
+- 六份构造器的第三个参数均为 `StatusBarIconController`。右侧控制器的 `setNetworkSpeedIcon` 在空槽位创建类型为 3 的原生图标，保存传入的 `NetworkSpeedState`。左侧控制器同名方法不执行操作。`IconManager.addHolder` 只处理 0 至 3，未知类型返回空值。深色模式监听的注册和移除依赖对应位置的子视图。
+- 六份 `addNetworkSpeedIcon` 先调用 `setBlocked`，按索引添加视图，再调用 `applyNetworkSpeedState`。米客只为单排右侧未占用的槽位创建初始隐藏的状态，按状态对象识别读数。刷新时用 `setVisibilityByController` 保留宿主的屏蔽状态。实机待核对图标组重建、深浅色切换、系统隐藏图标和 HyperOS 1 双行文字的实际高度。
+- DEX 无法确认内核节点的权限、单位和传感器归属。实机待核对 `battery/uevent` 和 `thermal_zone0/temp` 的可用性、首次充电状态、插拔电源及熄屏后唤醒。
+
+## 双排状态栏
+
+[布局与调用链查询](../../tools/dexsql/alarm_statusbar_contract.sql)覆盖上述六份 SystemUI。DexSQL 0.2.0 解码和同包 AAPT2 布局提供静态证据。
+
+- 六份 `PhoneStatusBarView.onFinishInflate` 都用 `id/clock` 初始化 `mClock`。仅四份 MIUI 14 另有 `mMiuiClock`。两份 HyperOS 1 的 `MiuiStatusBarClock` 构造时调用 `MiuiClock` 的构造方法。跨行与样式使用同一个时钟视图。
+- `status_bar.xml` 中，左右容器分列开孔两侧。`updateCutoutLocation` 在 MIUI 14 接收 `Pair`，在 HyperOS 1 无参数。通知内容会在两种布局的通知区之间移动，因此第二行保留两个原生父容器。
+- `CollapsedStatusBarFragment` 通过 `id/system_icons` 控制系统图标动画。双排布局让两行系统图标共用此入口，隐私指示器留在外侧。两份 HyperOS 1 在挂接时还将原容器传给 `FakeStatusBarViewControllerImpl.setStatusBarStatusIcons`。模块在此处传入现有双排容器，由宿主管理尺寸监听。
+- `DarkIconManager` 管理图标组内的深色模式监听。直接添加的电池和温度读数跟随视图挂接与脱离注册和移除监听，重新挂接时读取已有采样。
+
+实机仍需检查横竖屏和开孔切换、通知换行、时钟跨行、隐私指示器、锁屏过渡和明暗主题切换。
 
 ## 闹钟和状态栏图标
 
-[闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)在 xaga 和 fuxi 上使用同一 ROM 的 services 与 SystemUI。veux 仅核实完整 services 的闹钟入口。viva 可单独验证的 DEX 未覆盖这条链，不判断其他条目缺失。
+[闹钟与状态栏查询](../../tools/dexsql/alarm_statusbar_contract.sql)覆盖六套 SDK 33 样本。以下锁屏时钟结论来自 DexSQL 0.2.0 的分卷解码和布局复核。
+
+- 四套 MIUI 14 的 `MiuiKeyguardCenterVerticalClock` 和 `MiuiKeyguardLeftTopLargeClock` 先调用 `MiuiKeyguardSingleClock.updateTime()`，再分别刷新 `mMiuiCenterHorizontalClock` 和 `mMiuiNoticationStateClock`。两种样式在外层调用返回后一起处理两个日期，其他单时钟保留基类入口。
+- veux 和 viva 的 HyperOS 1 由 `KeyguardClockContainer` 把自身交给 `MiuiClockController`。`addClockView` 将标准布局根视图直接加到这个容器。仅处理该容器下的居中横排、左上、左上大时钟、竖排和双时钟。双时钟只改本地日期。预览、息屏和第三方主题需在设备上复核。
+
+早期闹钟服务和图标策略的解码范围为 xaga、fuxi 和 veux 的 services，以及 xaga、fuxi 的 SystemUI。
 
 - 三份 services 的 `AlarmManagerService$5.getNextAlarmClock(int)` 先调用 `handleIncomingUser`，再将用户编号交给 `getNextAlarmClockImpl(int)`。兼容逻辑仅在主用户应用查询主用户时使用系统服务上下文的时钟设置。缺失、解析失败或宿主抛错时保留原结果。
 - 两套 MIUI 14 的 `MiuiNextAlarmControllerImpl` 按当前用户检查 `next_alarm_clock_formatted`。策略回调先更新 `mHasAlarm`，再由 `onMiuiAlarmChanged()` 同步两侧图标。基类 `updateAlarm()` 是空方法，不能用它代替可见性回调。
-- `StatusBarWifiView.applyWifiState` 先比较状态，再把副本交给 `initViewState` 或 `updateState`。解码显示 xaga 只在显示标志改变时更新标准数字，fuxi 还检查标准编号及计量标志。仅当原生显示标志与选择不同时向宿主传副本。蓝牙由 `updateBluetooth()` 写入 `mSlotBluetooth`。电量数字、百分号和充电图标在 `updateChargeAndText()` 分别处理。
+- `StatusBarWifiView.applyWifiState` 先比较状态，再把副本交给 `initViewState` 或 `updateState`。两套 xaga 和 zeus 只在显示标志改变时刷新标准数字。fuxi、veux 和 viva 的初始化与后续更新会把 802.11be 的编号 8 显示为 7，更新时还检查标准编号及计量标志。仅当原生显示标志与选择不同时向宿主传副本。漫游时，如果系统没有更新数字，模块会按相同规则刷新，并保留隐藏状态和自定义文字。六套均有流量箭头字段 `mWifiActivityView`，安装时检查该字段。蓝牙由 `updateBluetooth()` 写入 `mSlotBluetooth`。电量数字、百分号和充电图标在 `updateChargeAndText()` 分别处理。
 - 设备验证仍需覆盖跨用户闹钟显示、时区与语言切换、Wi-Fi 漫游、蓝牙连接和主题电池布局。
 
 ## 通知取色与复用
 
 xaga 与 fuxi 的 [SystemUI 查询](../../tools/dexsql/systemui_interactions.sql)和解码确认，`handle3thThemeColor(Context, Builder)` 以 Context 为首参。`AppIconsManager.getAppIconBitmap(String)` 传入 SystemUI 自身的用户编号，双参版按包名、用户编号取图标。A13 的 `ColorScheme` 直接提供 List 色阶。
 
-`ActivatableNotificationView.setBackgroundTintColor(int)` 写入实际色值。恢复默认色时转为 `NotificationBackgroundView.setTint(0)` 清除滤镜。保留该路径及摘要背景判断，比较带透明度的最终颜色。veux、viva 仅在有效 DEX 中确认 Monet 色阶相关成员，未据此确认通知行。实机复核分身、分组折叠、主题切换和通知更新。
+`ActivatableNotificationView.setBackgroundTintColor(int)` 写入实际色值。恢复默认色时转为 `NotificationBackgroundView.setTint(0)` 清除滤镜。保留该路径及摘要背景判断，比较带透明度的最终颜色。实机复核分身、分组折叠、主题切换和通知更新。
+
+当前六套 SystemUI 全部分卷通过校验。DexSQL 0.2.0 在 `classes2.dex` 中确认 `NotificationContentInflaterInjector.createMiuiRemoteViews` 调用收起模板时，四套 MIUI 14 传入 `(builder, compact, host)`，veux 和 viva 传入 `(builder, compact, host, app)`。第四参对应 `InflationProgress.packageContext`。展开和公开模板使用 `(builder, host)`。文字颜色只写入宿主创建的 `BuilderRemoteViews`，保留应用自带布局和焦点通知。六套的紧凑通知入口均为 `NotificationViewWrapper.wrap(Context, View, ExpandableNotificationRow)`。
 
 ## 磁贴与键盘返回图标
 

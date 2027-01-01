@@ -5,13 +5,19 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.res.FakeResources
 import android.content.res.Resources
+import android.net.wifi.ScanResult
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.RemoteViews
 import androidx.core.net.toUri
 import androidx.core.widget.doAfterTextChanged
 import com.android.systemui.Dependency
@@ -22,12 +28,16 @@ import com.android.systemui.statusbar.StatusBarWifiView
 import com.android.systemui.statusbar.connectivity.MobileSignalController
 import com.android.systemui.statusbar.phone.CentralSurfacesImpl
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy
+import com.android.systemui.statusbar.policy.HotspotController
 import com.android.systemui.statusbar.policy.LocationController
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarView
 import com.android.systemui.statusbar.views.MiuiBatteryMeterView
 import com.android.systemui.statusbar.phone.StatusBarSignalPolicy.WifiIconState
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
+import com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector
+import com.android.systemui.statusbar.notification.row.NotificationContentInflaterInjector.BuilderRemoteViews
+import com.android.systemui.statusbar.notification.row.wrapper.NotificationViewWrapper
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import miui.util.HapticFeedbackUtil
 import org.junit.After
@@ -39,7 +49,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.installers.SystemUiInstaller
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
@@ -71,6 +83,9 @@ class SystemUiInteractionTest {
     }
 
     @After fun tearDown() {
+        ModuleHelper.unregisterModuleReceiver("systemui.restart")
+        ModuleHelper.unregisterModuleReceiver("systemui.globalActions")
+        Dependency.clear()
         HapticFeedbackUtil.events.clear()
         FakeXposedInterface.resetResourceHooks()
         FakeXposedInterface.reset()
@@ -199,6 +214,74 @@ class SystemUiInteractionTest {
         }
     }
 
+    @Test fun locationRespectsUserRestrictionsAndTheOldReceiverCannotToggleAfterReplacement() {
+        val location = LocationController()
+        Dependency.setMock(LocationController::class.java, location)
+        val host = installToggles()
+        val intent = Intent(GlobalActions.ACTION_PREFIX + "ToggleGPS")
+        val old = toggleReceiver(intent)
+        location.restricted = true
+        old.onReceive(context, intent)
+        assertFalse(location.enabled)
+        assertEquals(context.getString(R.string.toggle_unavailable), ShadowToast.getTextOfLatestToast())
+        location.restricted = false
+        invokeRecordedRomHook(host, "start", emptyList())
+        ShadowToast.reset()
+        old.onReceive(context, intent)
+        assertFalse(location.enabled)
+        assertNull(ShadowToast.getTextOfLatestToast())
+        val current = toggleReceiver(intent)
+        current.onReceive(context, intent)
+        assertTrue(location.enabled)
+        assertEquals(context.getString(R.string.toggle_gps_on), ShadowToast.getTextOfLatestToast())
+        current.onReceive(context, intent)
+        assertFalse(location.enabled)
+        assertEquals(context.getString(R.string.toggle_gps_off), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun hotspotChecksReadinessAndShowsFeedbackOnlyAfterTheRequest() {
+        val hotspot = HotspotController()
+        Dependency.setMock(HotspotController::class.java, hotspot)
+        installToggles()
+        val intent = Intent(GlobalActions.ACTION_PREFIX + "ToggleHotspot")
+        val receiver = toggleReceiver(intent)
+        fun toggle(label: Int) {
+            ShadowToast.reset()
+            receiver.onReceive(context, intent)
+            assertEquals(context.getString(label), ShadowToast.getTextOfLatestToast())
+        }
+        hotspot.ready = false
+        toggle(R.string.toggle_unavailable)
+        hotspot.ready = true
+        hotspot.waiting = true
+        toggle(R.string.toggle_unavailable)
+        hotspot.waiting = false
+        hotspot.supported = false
+        toggle(R.string.toggle_unavailable)
+        assertTrue(hotspot.requests.isEmpty())
+        hotspot.supported = true
+        hotspot.denied = true
+        toggle(R.string.toggle_unavailable)
+        assertEquals(1, ShadowToast.shownToastCount())
+        hotspot.denied = false
+        toggle(R.string.toggle_hotspot_on)
+        hotspot.enabled = true
+        toggle(R.string.toggle_hotspot_off)
+        assertEquals(listOf(true, true, false), hotspot.requests)
+    }
+
+    private fun installToggles(): CentralSurfacesImpl {
+        GlobalActions.setupStatusBar(param, true)
+        return CentralSurfacesImpl().also {
+            it.mContext = context
+            invokeRecordedRomHook(it, "start", emptyList())
+        }
+    }
+
+    private fun toggleReceiver(action: Intent) = shadowOf(context).registeredReceivers.single {
+        it.intentFilter.hasAction(action.action)
+    }.broadcastReceiver
+
     @Test fun onlyEnabledSpecsCanClaimAnUnusedNfcTile() {
         install("system_cc_fpstile")
         for (spec in listOf("nfc", "custom_5G", "custom_other", "custom(foo)")) assertNull(create(spec))
@@ -321,6 +404,97 @@ class SystemUiInteractionTest {
         }
     }
 
+    @Test fun notificationTextUsesTheSystemUiContextOnBothContentSignatures() {
+        MainModule.mPrefs["system_colorizenotifs"] = "2"
+        SystemNotificationAndShareHooks.ColorizeNotificationCardHook(param)
+        val host = object : ContextWrapper(context) {
+            private val table = object : FakeResources() {
+                override fun getIdentifier(name: String, defType: String?, defPackage: String?): Int = when (name) {
+                    "title" -> 101
+                    "text" -> 102
+                    else -> 0
+                }
+            }
+            override fun getResources(): Resources = table
+        }
+        val builder = Notification.Builder(context, "alerts")
+        val notification = XposedHelpers.getObjectField(builder, "mN") as Notification
+        val app = context.applicationInfo
+        XposedHelpers.callMethod(notification.extras, "putParcelable", "android.appInfo", app)
+        SystemNotificationAndShareHooks.NotificationPalette(app, host.resources.configuration.isNightModeActive,
+            1, 2, 3, 4).attachTo(notification)
+        fun apply(name: String, args: List<Any>, views: RemoteViews) {
+            val hook = FakeXposedInterface.recordedHooks.single {
+                it.executable.declaringClass === NotificationContentInflaterInjector::class.java &&
+                    it.executable.name == name && it.executable.parameterCount == args.size
+            }
+            val chain = FakeChain(hook.executable, null, args, views, null)
+            assertSame(views, hook.hook.intercept(chain))
+            assertEquals(1, chain.proceedCount)
+            assertNull(chain.proceedArgs)
+        }
+        val short = listOf(builder, false, host)
+        val extended = short + context
+        // The extra argument belongs to the posting app. Resolve IDs on the first call.
+        for ((name, args) in listOf("createMiuiContentView" to extended, "createMiuiContentView" to short,
+            "createMiuiExpandedView" to listOf(builder, host), "createMiuiPublicView" to listOf(builder, host))) {
+            val views = BuilderRemoteViews(context.packageName)
+            apply(name, args, views)
+            assertEquals(listOf(101 to 2, 102 to 3), views.colors)
+        }
+        val custom = object : RemoteViews(context.packageName, android.R.layout.simple_list_item_2) {
+            var writes = 0
+            override fun setTextColor(viewId: Int, color: Int) { writes++ }
+        }
+        apply("createMiuiContentView", extended, custom)
+        apply("createMiuiExpandedView", listOf(builder, host), custom)
+        assertEquals(0, custom.writes)
+    }
+
+    @Test fun compactActionsOnlyRelayoutChangedViewsAndKeepHorizontalMargins() {
+        SystemNotificationAndShareHooks.CompactNotificationsHook(param)
+        val hook = FakeXposedInterface.recordedHooks.single { it.executable.declaringClass == NotificationViewWrapper::class.java }
+        assertEquals(3, hook.executable.parameterCount)
+        val container = FrameLayout(context).apply {
+            id = resources.getIdentifier("actions_container", "id", "android")
+            assertNotEquals(0, id)
+        }
+        val actions = object : LinearLayout(context) {
+            var writes = 0
+            override fun setLayoutParams(params: ViewGroup.LayoutParams) { writes++; super.setLayoutParams(params) }
+        }
+        actions.setPadding(1, 2, 3, 4)
+        container.addView(actions, FrameLayout.LayoutParams(100, 80))
+        val button = object : View(context) {
+            var writes = 0
+            override fun setLayoutParams(params: ViewGroup.LayoutParams) { writes++; super.setLayoutParams(params) }
+        }
+        actions.addView(button, LinearLayout.LayoutParams(50, 85).apply { setMargins(6, 7, 8, 9) })
+        val wrapper = NotificationViewWrapper(container)
+        fun wrap() {
+            val chain = FakeChain(hook.executable, null, listOf(context, container, ExpandableNotificationRow(context)), wrapper, null)
+            assertSame(wrapper, hook.hook.intercept(chain))
+            assertEquals(1, chain.proceedCount)
+        }
+        wrap()
+        val height = Math.round(39 * context.resources.displayMetrics.density)
+        assertEquals(height, actions.layoutParams.height)
+        assertEquals(0, actions.paddingRight)
+        val lp = button.layoutParams as LinearLayout.LayoutParams
+        assertEquals(height, lp.height)
+        assertEquals(listOf(6, 0, 8, 0), listOf(lp.leftMargin, lp.topMargin, lp.rightMargin, lp.bottomMargin))
+        actions.writes = 0
+        button.writes = 0
+        wrap()
+        assertEquals(0, actions.writes)
+        assertEquals(0, button.writes)
+        lp.topMargin = 4
+        wrap()
+        assertEquals(0, actions.writes)
+        assertEquals(1, button.writes)
+        assertEquals(0, lp.topMargin)
+    }
+
     @Test fun notificationTintFollowsTheSelectedUserAndCurrentTheme() {
         val prefs = MainModule.mPrefs
         prefs["system_colorizenotifs"] = "3"
@@ -394,6 +568,11 @@ class SystemUiInteractionTest {
             assertEquals("$code", wifi.mWifiStandardView.text.toString())
         }
         assertEquals(2, updates)
+        for (code in listOf(ScanResult.WIFI_STANDARD_11BE, ScanResult.WIFI_STANDARD_11BE, ScanResult.WIFI_STANDARD_11AX)) {
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(code, true)))
+            assertEquals(if (code == ScanResult.WIFI_STANDARD_11BE) "7" else "6", wifi.mWifiStandardView.text.toString())
+        }
+        assertEquals(4, updates)
         val failure = IllegalStateException("host")
         assertSame(failure, assertThrows(IllegalStateException::class.java) {
             invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(7, false))) { throw failure }
@@ -403,6 +582,33 @@ class SystemUiInteractionTest {
         wifi.mWifiStandardView.text = custom
         invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true)))
         assertEquals(custom, wifi.mWifiStandardView.text.toString())
+    }
+
+    @Test fun wifiStandardPreservesTheHostWifi7LabelAndSkipsMeteredViews() {
+        MainModule.mPrefs["system_statusbaricons_wifistandard"] = "2"
+        SystemStatusBarMoreHooks.DisplayWifiStandardHook(param)
+        val wifi = StatusBarWifiView(context)
+        val label = wifi.mWifiStandardView
+        val shared = WifiIconState(ScanResult.WIFI_STANDARD_11BE, false)
+        var updates = 0
+        label.doAfterTextChanged { updates++ }
+        repeat(2) { index ->
+            invokeRecordedRomHook(wifi, "applyWifiState", listOf(shared)) { args ->
+                val input = args.single() as WifiIconState
+                assertTrue(input.showWifiStandard)
+                assertEquals(ScanResult.WIFI_STANDARD_11BE, input.wifiStandard)
+                if (index == 0) label.text = "7"
+            }
+            assertEquals("7", label.text.toString())
+            assertFalse(shared.showWifiStandard)
+            assertEquals(1, updates)
+        }
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(shared)) {
+            label.visibility = View.GONE
+            label.text = "6"
+        }
+        assertEquals(View.GONE, label.visibility)
+        assertEquals("6", label.text.toString())
     }
 
     @Test fun clearingTheMobileOverrideRestoresTheNativeName() {
@@ -466,6 +672,11 @@ class SystemUiInteractionTest {
         assertThrows(IllegalStateException::class.java) {
             invokeRecordedRomHook(wifi, "applyWifiState", listOf(WifiIconState(6, true))) { error("host") }
         }
+        assertEquals(View.VISIBLE, activity.visibility)
+        invokeRecordedRomHook(wifi, "applyWifiState", listOf(null))
+        assertEquals(View.VISIBLE, activity.visibility)
+        MainModule.mPrefs["system_networkindicator_wifi"] = false
+        update()
         assertEquals(View.VISIBLE, activity.visibility)
     }
 }

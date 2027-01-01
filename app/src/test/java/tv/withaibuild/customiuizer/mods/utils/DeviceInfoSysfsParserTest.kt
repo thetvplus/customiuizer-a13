@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.withaibuild.customiuizer.mods.utils.DeviceInfoSysfsParser.MISSING
 
 class DeviceInfoSysfsParserTest {
 
@@ -107,45 +108,45 @@ class DeviceInfoSysfsParserTest {
     }
 
     @Test
-    fun parseBatteryUeventReturnsZeroForIllegalNumbers() {
+    fun parseBatteryUeventMarksMissingForIllegalNumbers() {
         val buffer = ascii(
             "POWER_SUPPLY_TEMP=not_a_number\n" +
             "POWER_SUPPLY_CURRENT_NOW=--123\n" +
             "POWER_SUPPLY_VOLTAGE_NOW=12abc\n"
         )
         assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
-        assertEquals(0, batteryValues.temperature)
-        assertEquals(0, batteryValues.currentNow)
-        assertEquals(0, batteryValues.voltageNow)
+        assertEquals(MISSING, batteryValues.temperature)
+        assertEquals(MISSING, batteryValues.currentNow)
+        assertEquals(MISSING, batteryValues.voltageNow)
     }
 
     @Test
-    fun parseBatteryUeventReturnsZeroForPositiveOverflow() {
+    fun parseBatteryUeventMarksMissingForPositiveOverflow() {
         val buffer = ascii(
             "POWER_SUPPLY_TEMP=2147483648\n"
         )
         assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
-        assertEquals(0, batteryValues.temperature)
+        assertEquals(MISSING, batteryValues.temperature)
     }
 
     @Test
-    fun parseBatteryUeventReturnsZeroForNegativeOverflow() {
+    fun parseBatteryUeventMarksMissingForNegativeOverflow() {
         val buffer = ascii(
             "POWER_SUPPLY_CURRENT_NOW=-2147483649\n"
         )
         assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
-        assertEquals(0, batteryValues.currentNow)
+        assertEquals(MISSING, batteryValues.currentNow)
     }
 
     @Test
-    fun parseBatteryUeventKeepsMissingKeysAtZero() {
+    fun parseBatteryUeventLeavesAbsentKeysMissing() {
         val buffer = ascii(
             "POWER_SUPPLY_STATUS=Charging\n"
         )
         assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
-        assertEquals(0, batteryValues.temperature)
-        assertEquals(0, batteryValues.currentNow)
-        assertEquals(0, batteryValues.voltageNow)
+        assertEquals(MISSING, batteryValues.temperature)
+        assertEquals(MISSING, batteryValues.currentNow)
+        assertEquals(MISSING, batteryValues.voltageNow)
     }
 
     @Test
@@ -197,9 +198,9 @@ class DeviceInfoSysfsParserTest {
         assertEquals(350, batteryValues.temperature)
 
         DeviceInfoSysfsParser.parseBatteryUevent(buffer2, buffer2.size, batteryValues)
-        assertEquals(0, batteryValues.temperature)
+        assertEquals(MISSING, batteryValues.temperature)
         assertEquals(500, batteryValues.currentNow)
-        assertEquals(0, batteryValues.voltageNow)
+        assertEquals(MISSING, batteryValues.voltageNow)
     }
 
     @Test
@@ -221,36 +222,63 @@ class DeviceInfoSysfsParserTest {
     }
 
     @Test
-    fun parseCpuTemperatureIllegalOrEmptyInputIsZero() {
-        assertEquals(0, DeviceInfoSysfsParser.parseCpuTemperature(ascii(""), 0))
-        assertEquals(0, DeviceInfoSysfsParser.parseCpuTemperature(ascii("abc"), 3))
-        assertEquals(0, DeviceInfoSysfsParser.parseCpuTemperature(ascii("--1"), 3))
-        assertEquals(0, DeviceInfoSysfsParser.parseCpuTemperature(ascii("12 34"), 5))
+    fun parseCpuTemperatureRejectsIllegalOrEmptyInput() {
+        assertEquals(MISSING, DeviceInfoSysfsParser.parseCpuTemperature(ascii(""), 0))
+        assertEquals(MISSING, DeviceInfoSysfsParser.parseCpuTemperature(ascii("abc"), 3))
+        assertEquals(MISSING, DeviceInfoSysfsParser.parseCpuTemperature(ascii("--1"), 3))
+        assertEquals(MISSING, DeviceInfoSysfsParser.parseCpuTemperature(ascii("12 34"), 5))
     }
 
     @Test
     fun parseCpuTemperatureMaxValue() {
         val buffer = ascii("2147483647")
-        assertEquals(Int.MAX_VALUE, DeviceInfoSysfsParser.parseCpuTemperature(buffer, buffer.size))
+        assertEquals(Int.MAX_VALUE.toLong(), DeviceInfoSysfsParser.parseCpuTemperature(buffer, buffer.size))
     }
 
     @Test
     fun parseCpuTemperatureMinValue() {
         val buffer = ascii("-2147483648")
-        assertEquals(Int.MIN_VALUE, DeviceInfoSysfsParser.parseCpuTemperature(buffer, buffer.size))
+        assertEquals(Int.MIN_VALUE.toLong(), DeviceInfoSysfsParser.parseCpuTemperature(buffer, buffer.size))
     }
 
     @Test
     fun parseBatteryUeventSupportsIntMaxValue() {
         val buffer = ascii("POWER_SUPPLY_TEMP=2147483647\n")
         assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
-        assertEquals(Int.MAX_VALUE, batteryValues.temperature)
+        assertEquals(Int.MAX_VALUE.toLong(), batteryValues.temperature)
     }
 
     @Test
     fun parseBatteryUeventSupportsIntMinValue() {
         val buffer = ascii("POWER_SUPPLY_CURRENT_NOW=-2147483648\n")
         assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
-        assertEquals(Int.MIN_VALUE, batteryValues.currentNow)
+        assertEquals(Int.MIN_VALUE.toLong(), batteryValues.currentNow)
+    }
+
+    @Test
+    fun genuineZeroIsDistinctFromMissingAndInvalidDuplicates() {
+        val buffer = ascii("POWER_SUPPLY_TEMP=0\nPOWER_SUPPLY_CURRENT_NOW=-0\n" +
+            "POWER_SUPPLY_VOLTAGE_NOW=4000000\nPOWER_SUPPLY_VOLTAGE_NOW=bad\n")
+        assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
+        assertEquals(0L, batteryValues.temperature)
+        assertEquals(0L, batteryValues.currentNow)
+        assertEquals(MISSING, batteryValues.voltageNow)
+        assertEquals(0L, DeviceInfoSysfsParser.parseCpuTemperature(ascii("0"), 1))
+        for (value in listOf("2147483648", "-2147483649", "+", " \t", "32.0", "21474836470000000")) {
+            assertEquals(MISSING, DeviceInfoSysfsParser.parseCpuTemperature(ascii(value), value.length))
+        }
+    }
+
+    @Test
+    fun failedOrEmptyReadsDiscardAllPreviousValues() {
+        val buffer = ascii("POWER_SUPPLY_TEMP=23\nPOWER_SUPPLY_CURRENT_NOW=200\nPOWER_SUPPLY_VOLTAGE_NOW=17")
+        for (length in listOf(0, -1, buffer.size + 1)) {
+            assertTrue(DeviceInfoSysfsParser.parseBatteryUevent(buffer, buffer.size, batteryValues))
+            assertEquals(length == 0, DeviceInfoSysfsParser.parseBatteryUevent(buffer, length, batteryValues))
+            assertEquals(MISSING, batteryValues.temperature)
+            assertEquals(MISSING, batteryValues.currentNow)
+            assertEquals(MISSING, batteryValues.voltageNow)
+            assertEquals(MISSING, DeviceInfoSysfsParser.parseCpuTemperature(buffer, length))
+        }
     }
 }

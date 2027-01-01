@@ -114,11 +114,14 @@ class DeviceInfoSysfsParserContractTest(unittest.TestCase):
     def test_cpu_buffer_size_constant(self):
         self.assertIn("CPU_BUFFER_BYTES = 64", self.parser_text)
 
-    def test_battery_values_has_three_int_fields(self):
+    def test_battery_values_has_three_unboxed_readings(self):
         cls_block = find_braced_block(
             self.parser_text, "internal class BatteryValues"
         )
-        fields = re.findall(r"var\s+(\w+)\s*:\s*Int", cls_block)
+        fields = re.findall(r"var\s+(\w+)\s*:\s*Long\s*=\s*MISSING", cls_block)
+        self.assertEqual(3, len(re.findall(r"\bvar\s+", cls_block)))
+        self.assertIn("const val MISSING = Long.MIN_VALUE", self.parser_text)
+        self.assertNotRegex(self.parser_text, r"\b(?:Int|Long)\?")
         self.assertEqual({"temperature", "currentNow", "voltageNow"}, set(fields))
 
     def test_battery_values_has_reset(self):

@@ -4,6 +4,7 @@ import android.os.Bundle
 import com.miui.appmanager.AppManagerMainActivity
 import com.miui.appmanager.AppManagerMainActivityWithFragment
 import com.miui.appmanager.AppsManagerFragment
+import com.miui.appmanager.fragment.ManageFragment
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -109,9 +110,92 @@ class SecurityCenterB2BCorrectiveTest {
     }
 
     @Test
+    fun initialSortTargetsOnlyTheListAndPreservesHostStateOnRecreation() {
+        MainModule.mPrefs["various_appsort"] = "3"
+        SecurityCenterInstaller.install(lpparam(parentClassLoader))
+        assertEquals(0, appManagerOnCreateCount())
+        val nested = requireNotNull(FakeXposedInterface.findHook(MANAGE_FRAGMENT, "onActivityCreated"))
+        assertEquals(1, onActivityCreatedCount())
+        assertEquals(listOf(Bundle::class.java), nested.executable.parameterTypes.toList())
+        val fragment = ManageFragment(FakeContext())
+        fun dispatch(original: Bundle?): Bundle? {
+            val chain = FakeChain(nested.executable, fragment, listOf(original), null, null)
+            nested.hook.intercept(chain)
+            assertEquals(1, chain.proceedCount)
+            return if (chain.proceedArgs == null) original else chain.proceedArgs.single() as Bundle?
+        }
+        assertEquals(2, requireNotNull(dispatch(null)).getInt("current_sory_type"))
+        val existing = Bundle().apply { putString("host", "saved") }
+        val initial = requireNotNull(dispatch(existing))
+        assertEquals("saved", initial.getString("host"))
+        assertEquals(2, initial.getInt("current_sort_type"))
+        assertEquals(1, existing.size())
+        for (key in listOf("current_sory_type", "current_sort_type")) {
+            val saved = Bundle().apply { putInt(key, 3) }
+            assertSame(saved, dispatch(saved))
+            assertEquals(3, saved.getInt(key))
+            assertEquals(1, saved.size())
+        }
+        MainModule.mPrefs["various_appsort"] = "4"
+        assertEquals(3, requireNotNull(dispatch(null)).getInt("current_sory_type"))
+        fragment.host = null
+        assertSame(existing, dispatch(existing))
+        fragment.host = FakeContext()
+        for (option in listOf("1", "0", "8", "invalid")) {
+            MainModule.mPrefs["various_appsort"] = option
+            assertNull(dispatch(null))
+            assertSame(existing, dispatch(existing))
+        }
+    }
+
+    @Test
+    fun initialSortNeverOverwritesAnExistingSelectionOrMutatesTheCallersBundle() {
+        MainModule.mPrefs["various_appsort"] = "3"
+        val saved = Bundle().apply { putInt("current_sory_type", 3) }
+        assertSame(saved, Various.checkBundle(FakeContext(), saved))
+        assertEquals(3, saved.getInt("current_sory_type"))
+        assertEquals(1, saved.size())
+        val unrelated = Bundle().apply { putString("other", "keep") }
+        val merged = requireNotNull(Various.checkBundle(FakeContext(), unrelated))
+        assertEquals(2, merged.getInt("current_sory_type"))
+        assertEquals("keep", merged.getString("other"))
+        assertEquals(1, unrelated.size())
+    }
+
+    @Test fun failedListRegistrationDoesNotChangeTheContainingActivityInstead() {
+        MainModule.mPrefs["various_appsort"] = "2"
+        FakeXposedInterface.failHook("onActivityCreated")
+        Various.AppsDefaultSortHook(lpparam(parentClassLoader))
+        assertEquals(0, appManagerOnCreateCount())
+        assertEquals(0, onActivityCreatedCount())
+    }
+
+    private class OtherPage : AppsManagerFragment() {
+        override fun onActivityCreated(savedInstanceState: Bundle?) {}
+    }
+
+    private class AmbiguousActivity : AppManagerMainActivity() {
+        @JvmField val first = AppsManagerFragment()
+        @JvmField val second = OtherPage()
+    }
+
+    @Test fun legacyDiscoveryLeavesAmbiguousPagesAndTheirStateAlone() {
+        MainModule.mPrefs["various_appsort"] = "2"
+        Various.AppsDefaultSortHook(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
+        val create = requireNotNull(FakeXposedInterface.findHook(APP_MANAGER_MAIN, "onCreate"))
+        val chain = FakeChain(create.executable, AmbiguousActivity(), listOf(null), null, null)
+        create.hook.intercept(chain)
+        assertEquals(1, chain.proceedCount)
+        assertNull(chain.proceedArgs)
+        assertEquals(0, onActivityCreatedCount())
+        create.intercept(AppManagerMainActivityWithFragment(), null)
+        assertEquals(1, onActivityCreatedCount())
+    }
+
+    @Test
     fun appsortOnly_installsAppsDefaultSortOnce() {
         MainModule.mPrefs["various_appsort"] = "2"
-        SecurityCenterInstaller.install(lpparam(parentClassLoader))
+        SecurityCenterInstaller.install(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
         assertEquals(1, appManagerOnCreateCount())
         assertEquals(0, onActivityCreatedCount())
     }
@@ -119,7 +203,7 @@ class SecurityCenterB2BCorrectiveTest {
     @Test
     fun skipOnly_stillInstallsAppsDefaultSort() {
         MainModule.mPrefs["various_skip"] = "2"
-        SecurityCenterInstaller.install(lpparam(parentClassLoader))
+        SecurityCenterInstaller.install(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
         assertEquals(1, appManagerOnCreateCount())
     }
 
@@ -127,20 +211,20 @@ class SecurityCenterB2BCorrectiveTest {
     fun appsortAndSkip_stillInstallsAppsDefaultSortOnce() {
         MainModule.mPrefs["various_appsort"] = "3"
         MainModule.mPrefs["various_skip"] = "2"
-        SecurityCenterInstaller.install(lpparam(parentClassLoader))
+        SecurityCenterInstaller.install(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
         assertEquals(1, appManagerOnCreateCount())
     }
 
     @Test
     fun packageReadyWithoutFragmentField_doesNotInstallOnActivityCreated() {
-        Various.AppsDefaultSortHook(lpparam(parentClassLoader))
+        Various.AppsDefaultSortHook(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
         assertEquals(1, appManagerOnCreateCount())
         assertEquals(0, onActivityCreatedCount())
     }
 
     @Test
     fun firstOnCreateWithoutFragment_doesNotPermanentSucceed_thenSubclassInstallsOnce() {
-        Various.AppsDefaultSortHook(lpparam(parentClassLoader))
+        Various.AppsDefaultSortHook(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
         val onCreate = requireNotNull(FakeXposedInterface.findHook(APP_MANAGER_MAIN, "onCreate"))
 
         onCreate.intercept(AppManagerMainActivity(), Bundle())
@@ -188,7 +272,7 @@ class SecurityCenterB2BCorrectiveTest {
     }
 
     private fun runOnActivityCreatedCatch(failure: Throwable) {
-        Various.AppsDefaultSortHook(lpparam(parentClassLoader))
+        Various.AppsDefaultSortHook(lpparam(hidingClassLoader(MANAGE_FRAGMENT)))
         val onCreate = requireNotNull(FakeXposedInterface.findHook(APP_MANAGER_MAIN, "onCreate"))
         onCreate.intercept(AppManagerMainActivityWithFragment(), Bundle())
         val nested = FakeXposedInterface.recordedHooks.find {
@@ -271,6 +355,7 @@ class SecurityCenterB2BCorrectiveTest {
             "com.miui.permcenter.privacymanager.InterceptBaseFragment"
         private const val BATTERY_FRAGMENT = "com.miui.powercenter.BatteryFragment"
         private const val PRIVACY_APPS = "com.miui.privacyapps.ui.PrivacyAppsActivity"
+        private const val MANAGE_FRAGMENT = "com.miui.appmanager.fragment.ManageFragment"
         private const val APP_MANAGER_MAIN = "com.miui.appmanager.AppManagerMainActivity"
         private const val APPS_MANAGER_FRAGMENT = "com.miui.appmanager.AppsManagerFragment"
     }

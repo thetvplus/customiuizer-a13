@@ -6,13 +6,14 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.Instrumentation
 import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.hardware.display.DisplayManager
+import android.content.res.Resources
 import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.net.wifi.WifiManager
@@ -25,7 +26,9 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
+import android.os.VibratorManager
 import android.provider.Settings
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.MiuiMultiWindowUtils
 import android.view.Display
@@ -57,6 +60,12 @@ import tv.withaibuild.customiuizer.mods.utils.XposedHelpers.findMethodExact
 import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.System.currentTimeMillis
 import java.lang.reflect.Modifier
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 object GlobalActions {
     internal const val MODULE_PERMISSION = HookUtils.modulePkg + ".permission.MODULE_ACTION"
@@ -121,6 +130,12 @@ object GlobalActions {
             28 -> commonSendAction(context, "PinningWindow")
             else -> false
         }
+    }
+
+    internal fun toggleName(resources: Resources, value: Int): String? {
+        val index = resources.getIntArray(R.array.global_toggles_val).indexOf(value)
+        if (index < 0) return null
+        return resources.getStringArray(R.array.global_toggles).getOrNull(index)
     }
 
     @JvmStatic
@@ -237,6 +252,7 @@ object GlobalActions {
         @SuppressLint("WrongConstant")
         override fun onReceive(context: Context, intent: Intent) {
             try {
+                if (!ModuleHelper.isCurrentModuleReceiver(UI_ACTIONS, this)) return
                 val action = intent.action ?: return
 
                 when (action) {
@@ -422,22 +438,12 @@ object GlobalActions {
                         XposedHelpers.log(t)
                     }
 
-                    ACTION_PREFIX + "ToggleGPS" -> {
-                        val controller = controller(context.classLoader, "LocationController") ?: return
-                        val enabled = XposedHelpers.callMethod(controller, "isLocationEnabled") as? Boolean ?: return
-                        XposedHelpers.callMethod(controller, "setLocationEnabled", !enabled)
-                    }
-
-                    ACTION_PREFIX + "ToggleHotspot" -> {
-                        val mHotspotController = controller(context.classLoader, "HotspotController") ?: return
-                        val mHotspotSupported = XposedHelpers.callMethod(mHotspotController, "isHotspotSupported") as? Boolean ?: false
-                        if (!mHotspotSupported) return
-                        val mHotspotEnabled = XposedHelpers.callMethod(mHotspotController, "isHotspotEnabled") as? Boolean ?: false
-                        if (mHotspotEnabled)
-                            showToggle(context, R.string.toggle_hotspot_off)
-                        else
-                            showToggle(context, R.string.toggle_hotspot_on)
-                        XposedHelpers.callMethod(mHotspotController, "setHotspotEnabled", !mHotspotEnabled)
+                    ACTION_PREFIX + "ToggleGPS", ACTION_PREFIX + "ToggleHotspot" -> {
+                        val label = ModuleHelper.guarded("GlobalActions.$action", R.string.toggle_unavailable) {
+                            if (action == ACTION_PREFIX + "ToggleGPS") requestLocation(context)
+                            else requestHotspot(context)
+                        }
+                        showToggle(context, label)
                     }
 
                     ACTION_PREFIX + "ToggleFlashlight" ->
@@ -450,6 +456,26 @@ object GlobalActions {
         }
     }
 
+    private fun requestLocation(context: Context): Int {
+        val unavailable = R.string.toggle_unavailable
+        val location = controller(context.classLoader, "LocationController") ?: return unavailable
+        val enabled = XposedHelpers.callMethod(location, "isLocationEnabled") as? Boolean ?: return unavailable
+        if (XposedHelpers.callMethod(location, "setLocationEnabled", !enabled) != true) return unavailable
+        return if (enabled) R.string.toggle_gps_off else R.string.toggle_gps_on
+    }
+
+    private fun requestHotspot(context: Context): Int {
+        val unavailable = R.string.toggle_unavailable
+        val hotspot = controller(context.classLoader, "HotspotController") ?: return unavailable
+        // MIUI can still be waiting for tethering while the last reported state is off.
+        if (XposedHelpers.callMethod(hotspot, "isHotspotReady") != true ||
+            XposedHelpers.callMethod(hotspot, "isHotspotTransient") != false ||
+            XposedHelpers.callMethod(hotspot, "isHotspotSupported") != true) return unavailable
+        val enabled = XposedHelpers.callMethod(hotspot, "isHotspotEnabled") as? Boolean ?: return unavailable
+        XposedHelpers.callMethod(hotspot, "setHotspotEnabled", !enabled)
+        return if (enabled) R.string.toggle_hotspot_off else R.string.toggle_hotspot_on
+    }
+
     private fun controller(loader: ClassLoader, name: String): Any? {
         val type = findClassIfExists("com.android.systemui.statusbar.policy.$name", loader) ?: return null
         return callStaticMethod(findClass("com.android.systemui.Dependency", loader), "get", type)
@@ -460,12 +486,231 @@ object GlobalActions {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
-    private class GlobalReceiver : BroadcastReceiver() {
+    private const val SYSTEM_ACTIONS = "system.globalActions"
+    private const val TOGGLE_MOBILE_DATA = ACTION_PREFIX + "ToggleMobileData"
+    private const val DATA_SIM_CHANGED = "android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED"
+    private const val PREVIEW = "system.previewActivity"
+    private const val UI_ACTIONS = "systemui.globalActions"
+
+    // Binder calls must not stall system_server's main thread or other system services.
+    // A receiver can have at most one request per toggle. The worker exits when idle.
+    private val toggleWorker by lazy {
+        ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, ArrayBlockingQueue(8), { task ->
+            Thread(task, "Customiuizer-Toggles")
+        }).apply { allowCoreThreadTimeOut(true) }
+    }
+
+    // A new identity on each change also invalidates queued gestures after A -> B -> A.
+    private class DataSim(val id: Int)
+
+    // Android 13 publishes the default data SIM as a sticky broadcast. This receiver
+    // can only supply a hint. It cannot dispatch commands or authorize a write.
+    private class DefaultDataSubscription : BroadcastReceiver() {
+        @Volatile var current: DataSim? = null
+            private set
+
+        override fun onReceive(context: Context, intent: Intent) =
+            ModuleHelper.guarded("GlobalActions.dataSubscription") {
+                if (intent.action != DATA_SIM_CHANGED) return@guarded
+                // Invalidate the previous SIM even if an extra cannot be unpacked.
+                val id = ModuleHelper.guarded(SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                }
+                if (current?.id != id) current = if (SubscriptionManager.isUsableSubscriptionId(id)) DataSim(id) else null
+            }
+    }
+
+    private class GlobalReceiver(private val data: DefaultDataSubscription? = null) : BroadcastReceiver() {
+        private val pendingToggles by lazy { ConcurrentHashMap.newKeySet<String>() }
+
+        private fun currentUser() = callStaticMethod(ActivityManager::class.java, "getCurrentUser") as Int
+
+        private fun isCurrent(user: Int) =
+            ModuleHelper.isCurrentModuleReceiver(SYSTEM_ACTIONS, this) && currentUser() == user
+
+        private fun dispatchToggle(context: Context, action: String) {
+            // system_server's resolver belongs to user 0. Bind queued work to the user at dispatch.
+            val user = ModuleHelper.guarded("GlobalActions.currentUser", -1) { currentUser() }
+            if (user < 0) return showToggle(context, R.string.toggle_unavailable)
+            if (!pendingToggles.add(action)) return
+            val pending = goAsync()
+            fun finish() {
+                pendingToggles.remove(action)
+                pending?.finish()
+            }
+            var queued = false
+            try {
+                // Capture before queuing, but only contact the phone service on the worker.
+                val sim = if (action == TOGGLE_MOBILE_DATA) {
+                    data?.current ?: return showToggle(context, R.string.toggle_unavailable)
+                } else null
+                toggleWorker.execute {
+                    ModuleHelper.guarded("GlobalActions.toggle") {
+                        try {
+                            if (!isCurrent(user)) return@guarded
+                            val message = ModuleHelper.guarded("GlobalActions.$action", R.string.toggle_unavailable) {
+                                requestToggle(context, action, user, sim)
+                            }
+                            if (message != 0) mMainHandler.post {
+                                ModuleHelper.guarded("GlobalActions.toggleFeedback") {
+                                    if (isCurrent(user)) showToggle(context, message)
+                                }
+                            }
+                        } finally {
+                            finish()
+                        }
+                    }
+                }
+                queued = true
+            } catch (_: RejectedExecutionException) {
+                showToggle(context, R.string.toggle_unavailable)
+            } finally {
+                if (!queued) finish()
+            }
+        }
+
+        private fun toggleSound(context: Context, user: Int): Int {
+            val audio = context.getSystemService(AudioManager::class.java) ?: return R.string.toggle_unavailable
+            val mode = when (audio.ringerMode) {
+                AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_SILENT
+                AudioManager.RINGER_MODE_SILENT -> {
+                    val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+                    if (vibrator?.hasVibrator() == false) AudioManager.RINGER_MODE_NORMAL
+                    else AudioManager.RINGER_MODE_VIBRATE
+                }
+                AudioManager.RINGER_MODE_VIBRATE -> AudioManager.RINGER_MODE_NORMAL
+                else -> return R.string.toggle_unavailable
+            }
+            if (!isCurrent(user)) return R.string.toggle_unavailable
+            audio.ringerMode = mode
+            if (audio.ringerMode != mode) return R.string.toggle_unavailable
+            return when (mode) {
+                AudioManager.RINGER_MODE_SILENT -> R.string.toggle_sound_silent
+                AudioManager.RINGER_MODE_VIBRATE -> R.string.toggle_sound_vibrate
+                else -> R.string.toggle_sound_normal
+            }
+        }
+
+        private fun toggleRotation(user: Int): Int {
+            val wm = callStaticMethod(findClass("android.view.WindowManagerGlobal", null), "getWindowManagerService")
+                ?: return R.string.toggle_unavailable
+            val frozen = XposedHelpers.callMethod(wm, "isRotationFrozen") as Boolean
+            if (!isCurrent(user)) return R.string.toggle_unavailable
+            if (frozen) XposedHelpers.callMethod(wm, "thawRotation")
+            else XposedHelpers.callMethod(wm, "freezeRotation", -1) // Let the default display choose its current angle.
+            val locked = XposedHelpers.callMethod(wm, "isRotationFrozen") as Boolean
+            if (locked == frozen) return R.string.toggle_unavailable
+            return if (locked) R.string.toggle_autorotate_off else R.string.toggle_autorotate_on
+        }
+
+        private fun inversionEffectManager(): Any? {
+            fun conflicts(key: String) = ModuleHelper.proxySystemProperties("getInt", key, 0, null) == 1
+            if (!conflicts("ro.df.effect.conflict") && !conflicts("ro.vendor.df.effect.conflict")) return null
+            return callStaticMethod(findClass("miui.hardware.display.DisplayFeatureManager", null), "getInstance")
+        }
+
+        private fun toggleDisplaySetting(context: Context, user: Int, inversion: Boolean): Int {
+            val resolver = context.contentResolver
+            val settings = if (inversion) Settings.Secure::class.java else Settings.System::class.java
+            val key = if (inversion) "accessibility_display_inversion_enabled" else Settings.System.SCREEN_BRIGHTNESS_MODE
+            fun read(default: Int) = callStaticMethod(settings, "getIntForUser", resolver, key, default, user) as Int
+            val next = when (read(0)) {
+                0 -> 1
+                1 -> 0
+                else -> return R.string.toggle_unavailable
+            }
+            val effect = if (inversion) inversionEffectManager() else null
+            if (!isCurrent(user)) return R.string.toggle_unavailable
+            // MIUI requires effect 15 before enabling. Release it only when inversion is confirmed off.
+            if (effect != null && next == 1) XposedHelpers.callMethod(effect, "setScreenEffect", 15, 1)
+            val accepted = ModuleHelper.guarded("GlobalActions.$key", false) {
+                callStaticMethod(settings, "putIntForUser", resolver, key, next, user) == true
+            }
+            if (!accepted && effect == null) return R.string.toggle_unavailable
+            val actual = read(-1)
+            if (effect != null && actual == 0 && isCurrent(user)) {
+                XposedHelpers.callMethod(effect, "setScreenEffect", 15, 0)
+            }
+            if (!accepted || actual != next) return R.string.toggle_unavailable
+            if (inversion) return 0 // Successful inversion has no toast.
+            return if (next == 1) R.string.toggle_autobright_on else R.string.toggle_autobright_off
+        }
+
+        // For asynchronous radios a positive reply only acknowledges the request.
+        @SuppressLint("MissingPermission")
+        @Suppress("DEPRECATION")
+        private fun requestToggle(context: Context, action: String, user: Int, sim: DataSim?): Int {
+            val unavailable = R.string.toggle_unavailable
+            return when (action) {
+                ACTION_PREFIX + "ToggleSoundProfile" -> toggleSound(context, user)
+                ACTION_PREFIX + "ToggleAutoRotation" -> toggleRotation(user)
+                ACTION_PREFIX + "ToggleAutoBrightness" -> toggleDisplaySetting(context, user, inversion = false)
+                ACTION_PREFIX + "ToggleColorInversion" -> toggleDisplaySetting(context, user, inversion = true)
+                ACTION_PREFIX + "ToggleWiFi" -> {
+                    val wifi = context.getSystemService(WifiManager::class.java) ?: return unavailable
+                    val enable = when (wifi.wifiState) {
+                        WifiManager.WIFI_STATE_DISABLED -> true
+                        WifiManager.WIFI_STATE_ENABLED -> false
+                        else -> return unavailable
+                    }
+                    if (!isCurrent(user) || !wifi.setWifiEnabled(enable)) return unavailable
+                    if (enable) R.string.toggle_wifi_on else R.string.toggle_wifi_off
+                }
+                ACTION_PREFIX + "ToggleBluetooth" -> {
+                    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return unavailable
+                    val enable = when (adapter.state) {
+                        BluetoothAdapter.STATE_OFF -> true
+                        BluetoothAdapter.STATE_ON -> false
+                        else -> return unavailable
+                    }
+                    if (!isCurrent(user)) return unavailable
+                    val accepted = if (enable) adapter.enable() else adapter.disable()
+                    if (!accepted) return unavailable
+                    if (enable) R.string.toggle_bt_on else R.string.toggle_bt_off
+                }
+                ACTION_PREFIX + "ToggleNFC" -> {
+                    val adapter = NfcAdapter.getDefaultAdapter(context) ?: return unavailable
+                    val enable = when (XposedHelpers.callMethod(adapter, "getAdapterState")) {
+                        NfcAdapter.STATE_OFF -> true
+                        NfcAdapter.STATE_ON -> false
+                        else -> return unavailable
+                    }
+                    if (!isCurrent(user)) return unavailable
+                    if (XposedHelpers.callMethod(adapter, if (enable) "enable" else "disable") != true) return unavailable
+                    if (enable) R.string.toggle_nfc_on else R.string.toggle_nfc_off
+                }
+                TOGGLE_MOBILE_DATA -> {
+                    sim ?: return unavailable
+                    fun stillDefault() = SubscriptionManager.getDefaultDataSubscriptionId() == sim.id &&
+                        isCurrent(user) && data?.current === sim
+                    if (!stillDefault()) return unavailable
+                    val phone = context.getSystemService(TelephonyManager::class.java)
+                        ?.createForSubscriptionId(sim.id) ?: return unavailable
+                    val reason = TelephonyManager.DATA_ENABLED_REASON_USER
+                    val enable = !phone.isDataEnabledForReason(reason)
+                    if (!stillDefault()) return unavailable
+                    phone.setDataEnabledForReason(reason, enable)
+                    if (enable) R.string.toggle_mobiledata_on else R.string.toggle_mobiledata_off
+                }
+                else -> unavailable
+            }
+        }
+
         @Suppress("ConstantConditions")
         @SuppressLint("MissingPermission", "WrongConstant", "NewApi")
         override fun onReceive(context: Context, intent: Intent) {
             try {
                 val action = intent.action ?: return
+                val key = if (action == PREVIEW_ACTIVITY) PREVIEW else SYSTEM_ACTIONS
+                if (!ModuleHelper.isCurrentModuleReceiver(key, this)) return
+                when (action) {
+                    ACTION_PREFIX + "ToggleWiFi", ACTION_PREFIX + "ToggleBluetooth",
+                    ACTION_PREFIX + "ToggleNFC", TOGGLE_MOBILE_DATA,
+                    ACTION_PREFIX + "ToggleSoundProfile", ACTION_PREFIX + "ToggleAutoRotation",
+                    ACTION_PREFIX + "ToggleAutoBrightness", ACTION_PREFIX + "ToggleColorInversion" ->
+                        return dispatchToggle(context, action)
+                }
+
                 // Actions
                 if (action == ACTION_PREFIX + "WakeUp") {
                     XposedHelpers.callMethod(context.getSystemService(Context.POWER_SERVICE), "wakeUp", SystemClock.uptimeMillis())
@@ -569,105 +814,6 @@ object GlobalActions {
                         Intent("com.android.server.InputMethodManagerService.SHOW_INPUT_METHOD_PICKER").setPackage("android")
                     )
                 }
-
-                if (action == ACTION_PREFIX + "ToggleColorInversion") {
-                    val opt = Settings.Secure.getInt(context.contentResolver, "accessibility_display_inversion_enabled", 0)
-                    val conflictProp = ModuleHelper.proxySystemProperties("getInt", "ro.df.effect.conflict", 0, null) as? Int ?: 0
-                    val conflictProp2 = ModuleHelper.proxySystemProperties("getInt", "ro.vendor.df.effect.conflict", 0, null) as? Int ?: 0
-                    val hasConflict = conflictProp == 1 || conflictProp2 == 1
-                    val dfMgr = if (hasConflict) callStaticMethod(findClass("miui.hardware.display.DisplayFeatureManager", null), "getInstance") else null
-                    if (dfMgr != null && opt == 0) XposedHelpers.callMethod(dfMgr, "setScreenEffect", 15, 1)
-                    Settings.Secure.putInt(context.contentResolver, "accessibility_display_inversion_enabled", if (opt == 0) 1 else 0)
-                    if (dfMgr != null && opt != 0) XposedHelpers.callMethod(dfMgr, "setScreenEffect", 15, 0)
-                }
-
-                // Toggles
-                if (action == ACTION_PREFIX + "ToggleWiFi") {
-                    val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
-                    val enable = !wifiManager.isWifiEnabled
-                    @Suppress("deprecation")
-                    if (wifiManager.setWifiEnabled(enable)) {
-                        showToggle(context, if (enable) R.string.toggle_wifi_on else R.string.toggle_wifi_off)
-                    }
-                }
-                if (action == ACTION_PREFIX + "ToggleBluetooth") {
-                    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
-                    val enable = !adapter.isEnabled
-                    val accepted = if (enable) adapter.enable() else adapter.disable()
-                    if (accepted) showToggle(context, if (enable) R.string.toggle_bt_on else R.string.toggle_bt_off)
-                }
-                if (action == ACTION_PREFIX + "ToggleNFC") {
-                    val clsNfcAdapter = XposedHelpers.findClass("android.nfc.NfcAdapter", null)
-                    val mNfcAdapter = XposedHelpers.callStaticMethod(clsNfcAdapter, "getNfcAdapter", context)
-                    if (mNfcAdapter == null) return
-
-                    val enableNFC = clsNfcAdapter.getDeclaredMethod("enable")
-                    val disableNFC = clsNfcAdapter.getDeclaredMethod("disable")
-                    enableNFC.isAccessible = true
-                    disableNFC.isAccessible = true
-
-                    if ((mNfcAdapter as? NfcAdapter)?.isEnabled == true) {
-                        disableNFC.invoke(mNfcAdapter)
-                        showToggle(context, R.string.toggle_nfc_off)
-                    } else {
-                        enableNFC.invoke(mNfcAdapter)
-                        showToggle(context, R.string.toggle_nfc_on)
-                    }
-                }
-                if (action == ACTION_PREFIX + "ToggleSoundProfile") {
-                    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-                    val currentMode = am.ringerMode
-                    when (currentMode) {
-                        0 -> {
-                            am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
-                            showToggle(context, R.string.toggle_sound_vibrate)
-                        }
-                        1 -> {
-                            am.ringerMode = AudioManager.RINGER_MODE_NORMAL
-                            showToggle(context, R.string.toggle_sound_normal)
-                        }
-                        2 -> {
-                            am.ringerMode = AudioManager.RINGER_MODE_SILENT
-                            showToggle(context, R.string.toggle_sound_silent)
-                        }
-                    }
-                }
-                if (action == ACTION_PREFIX + "ToggleAutoBrightness") {
-                    if (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == 0) {
-                        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 1)
-                        showToggle(context, R.string.toggle_autobright_on)
-                    } else {
-                        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0)
-                        showToggle(context, R.string.toggle_autobright_off)
-                    }
-                }
-                if (action == ACTION_PREFIX + "ToggleAutoRotation") {
-                    if (Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 0) {
-                        Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1)
-                        showToggle(context, R.string.toggle_autorotate_on)
-                    } else {
-                        val rotation = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
-                        Settings.System.putInt(context.contentResolver, Settings.System.USER_ROTATION, rotation)
-                        Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
-                        showToggle(context, R.string.toggle_autorotate_off)
-                    }
-                }
-                if (action == ACTION_PREFIX + "ToggleMobileData") {
-                    val telManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager ?: return
-                    val setMTE = TelephonyManager::class.java.getDeclaredMethod("setDataEnabled", Boolean::class.javaPrimitiveType)
-                    @Suppress("ALL")
-                    val getMTE = TelephonyManager::class.java.getDeclaredMethod("getDataEnabled")
-                    setMTE.isAccessible = true
-                    getMTE.isAccessible = true
-
-                    if (getMTE.invoke(telManager) as? Boolean == true) {
-                        setMTE.invoke(telManager, false)
-                        showToggle(context, R.string.toggle_mobiledata_off)
-                    } else {
-                        setMTE.invoke(telManager, true)
-                        showToggle(context, R.string.toggle_mobiledata_on)
-                    }
-                }
             } catch (t: Throwable) {
                 RuntimeFatality.throwIfFatal(t)
                 XposedHelpers.log(t)
@@ -737,36 +883,47 @@ object GlobalActions {
     @JvmStatic
     fun setupForegroundMonitor(lpparam: PackageReadyParam) {
         ModuleHelper.hookAllConstructors("com.android.systemui.statusbar.policy.NetworkSpeedController", lpparam.classLoader, object : MethodHook() {
+            private val installed = AtomicBoolean()
+
             override fun after(param: AfterHookCallback) {
-                val mContext = param.getArg(0) as? Context ?: return
-                val mBgHandler = XposedHelpers.getObjectField(param.thisObject, "mBgHandler") as? Handler ?: return
-                ModuleHelper.hookAllMethods("com.miui.systemui.util.MiuiActivityUtil", lpparam.classLoader, "updateTopActivity", object : MethodHook() {
-                    private var pkgName = ""
-                    override fun after(param: AfterHookCallback) {
-                        val mTopActivity = XposedHelpers.getObjectField(param.thisObject, "mTopActivity") as? ComponentName ?: return
-                        val newPkg = mTopActivity.packageName
-                        if (newPkg != pkgName) {
-                            pkgName = newPkg
-                            Settings.Global.putString(mContext.contentResolver, HookUtils.modulePkg + ".foreground.package", pkgName)
-                        }
-                    }
-                })
-                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) > 0) {
-                    ModuleHelper.hookAllMethods("com.android.systemui.statusbar.StatusBarStateControllerImpl", lpparam.classLoader, "setSystemBarAttributes", object : MethodHook() {
-                        private var fullScreen = false
+                if (param.throwable != null || param.isSkipped || installed.get()) return
+                val context = param.getArg(0) as? Context ?: return
+                val handler = XposedHelpers.getObjectField(param.thisObject, "mBgHandler") as? Handler ?: return
+                val resolver = context.contentResolver
+                if (!installed.compareAndSet(false, true)) return
+                val loader = lpparam.classLoader
+                val activity = XposedHelpers.findClassIfExists("com.miui.systemui.util.MiuiActivityUtil", loader)
+                val top = activity?.let { XposedHelpers.findFieldIfExists(it, "mTopActivity") }
+                if (top != null) {
+                    ModuleHelper.hookAllMethods(activity, "updateTopActivity", object : MethodHook() {
+                        private var pkgName = ""
                         override fun after(param: AfterHookCallback) {
-                            val isFullScreen = XposedHelpers.getBooleanField(param.thisObject, "mIsFullscreen")
-                            if (fullScreen != isFullScreen) {
-                                mBgHandler.post {
-                                    ModuleHelper.guarded("GlobalActions.foregroundFullscreenWriter") {
-                                        Settings.Global.putInt(mContext.contentResolver, HookUtils.modulePkg + ".foreground.fullscreen", if (fullScreen) 1 else 0)
-                                    }
-                                }
-                            }
-                            fullScreen = isFullScreen
+                            if (param.throwable != null || param.isSkipped) return
+                            val pkg = (top.get(param.thisObject) as? ComponentName)?.packageName ?: return
+                            if (pkg != pkgName && Settings.Global.putString(resolver, HookUtils.modulePkg + ".foreground.package", pkg))
+                                pkgName = pkg
                         }
                     })
                 }
+                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) <= 0) return
+                val bar = XposedHelpers.findClassIfExists("com.android.systemui.statusbar.StatusBarStateControllerImpl", loader) ?: return
+                val fullscreen = XposedHelpers.findFieldIfExists(bar, "mIsFullscreen") ?: return
+                if (fullscreen.type != Boolean::class.javaPrimitiveType) return
+                ModuleHelper.hookAllMethods(bar, "setSystemBarAttributes", object : MethodHook() {
+                    // A previous SystemUI process can leave the persisted value set to true.
+                    private var lastQueued: Boolean? = null
+                    override fun after(param: AfterHookCallback) {
+                        if (param.throwable != null || param.isSkipped) return
+                        val fullScreen = fullscreen.getBoolean(param.thisObject)
+                        if (lastQueued == fullScreen) return
+                        val posted = handler.post {
+                            ModuleHelper.guarded("GlobalActions.foregroundFullscreenWriter") {
+                                Settings.Global.putInt(resolver, HookUtils.modulePkg + ".foreground.fullscreen", if (fullScreen) 1 else 0)
+                            }
+                        }
+                        if (posted) lastQueued = fullScreen
+                    }
+                })
             }
         })
     }
@@ -830,14 +987,20 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "ToggleSoundProfile")
                 intentFilter.addAction(ACTION_PREFIX + "ToggleAutoBrightness")
                 intentFilter.addAction(ACTION_PREFIX + "ToggleAutoRotation")
-                intentFilter.addAction(ACTION_PREFIX + "ToggleMobileData")
+                intentFilter.addAction(TOGGLE_MOBILE_DATA)
 
-                ModuleHelper.registerModuleReceiver(
-                    mGlobalContext, "system.globalActions", GlobalReceiver(), intentFilter,
+                val data = DefaultDataSubscription()
+                if (ModuleHelper.registerModuleReceiver(
+                    mGlobalContext, SYSTEM_ACTIONS, GlobalReceiver(data), intentFilter,
                     Context.RECEIVER_EXPORTED, STATUS_BAR_PERMISSION
-                )
+                )) {
+                    ModuleHelper.registerModuleReceiver(
+                        mGlobalContext, "system.defaultDataSubscription", data, IntentFilter(DATA_SIM_CHANGED),
+                        Context.RECEIVER_EXPORTED
+                    )
+                }
                 ModuleHelper.registerModuleReceiver(
-                    mGlobalContext, "system.previewActivity", GlobalReceiver(), IntentFilter(PREVIEW_ACTIVITY),
+                    mGlobalContext, PREVIEW, GlobalReceiver(), IntentFilter(PREVIEW_ACTIVITY),
                     Context.RECEIVER_EXPORTED, MODULE_PERMISSION
                 )
             }
@@ -914,7 +1077,7 @@ object GlobalActions {
                 intentFilter.addAction(ACTION_PREFIX + "ScrollToTop")
 
                 ModuleHelper.registerModuleReceiver(
-                    context, "systemui.globalActions", StatusBarReceiver(statusBar), intentFilter,
+                    context, UI_ACTIONS, StatusBarReceiver(statusBar), intentFilter,
                     Context.RECEIVER_EXPORTED, STATUS_BAR_PERMISSION
                 )
             }

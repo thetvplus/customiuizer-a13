@@ -3,6 +3,7 @@ package tv.withaibuild.customiuizer.mods
 import android.content.ContentResolver
 import android.content.Context
 import android.content.res.Resources
+import android.media.AudioManager
 import android.os.Bundle
 import android.util.SparseIntArray
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -27,28 +28,38 @@ object SystemAudioAndVolumeHooks {
 
     @JvmStatic
     fun NotificationVolumeServiceHook(lpparam: SystemServerStartingParam) {
-        ModuleHelper.findAndHookMethod("com.android.server.audio.AudioService", lpparam.classLoader, "updateStreamVolumeAlias", Boolean::class.javaPrimitiveType, String::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mStreamVolumeAlias = XposedHelpers.getObjectField(param.thisObject, "mStreamVolumeAlias") as? IntArray ?: return
-                mStreamVolumeAlias[1] = 1
-                mStreamVolumeAlias[5] = 5
-                XposedHelpers.setObjectField(param.thisObject, "mStreamVolumeAlias", mStreamVolumeAlias)
-            }
-        })
+        val service = XposedHelpers.findClass("com.android.server.audio.AudioService", lpparam.classLoader)
+        val aliases = XposedHelpers.findField(service, "mStreamVolumeAlias")
+        require(aliases.type == IntArray::class.java)
+        ModuleHelper.findAndHookMethod(service, "updateStreamVolumeAlias", Boolean::class.javaPrimitiveType,
+            String::class.java, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped) return
+                    val table = aliases.get(param.thisObject) as? IntArray ?: return
+                    if (table.size <= AudioManager.STREAM_NOTIFICATION) return
+                    // HyperOS compares the array itself with STREAM_VOLUME_ALIAS_VOICE.
+                    table[AudioManager.STREAM_SYSTEM] = AudioManager.STREAM_SYSTEM
+                    table[AudioManager.STREAM_NOTIFICATION] = AudioManager.STREAM_NOTIFICATION
+                }
+            })
 
         installNotificationVolumeReadSettingsHook(lpparam)
 
-        ModuleHelper.findAndHookMethodSilently("com.android.server.audio.AudioService", lpparam.classLoader, "shouldZenMuteStream", Int::class.javaPrimitiveType, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val mStreamType = param.getArg(0) as? Int ?: return
-                if (mStreamType == 5 && param.result != true) {
-                    val mNm = XposedHelpers.getObjectField(param.thisObject, "mNm")
-                    val mZenMode = XposedHelpers.callMethod(mNm, "getZenMode") as? Int ?: return
-                    if (mZenMode == 1) param.result = true
+        val manager = XposedHelpers.findFieldIfExists(service, "mNm") ?: return
+        val zenMode = XposedHelpers.findMethodExactIfExists(manager.type, "getZenMode") ?: return
+        if (zenMode.returnType != Integer.TYPE) return
+        ModuleHelper.findAndHookMethodSilently(service.name, lpparam.classLoader, "shouldZenMuteStream",
+            Int::class.javaPrimitiveType, object : MethodHook() {
+                override fun after(param: AfterHookCallback) {
+                    if (param.throwable != null || param.isSkipped || param.result != false) return
+                    if (param.getArg(0) != AudioManager.STREAM_NOTIFICATION) return
+                    val notifications = manager.get(param.thisObject) ?: return
+                    if (zenMode.invoke(notifications) == ZEN_MODE_IMPORTANT_INTERRUPTIONS) param.result = true
                 }
-            }
-        })
+            })
     }
+
+    private const val ZEN_MODE_IMPORTANT_INTERRUPTIONS = 1
 
     @JvmStatic
     fun NotificationVolumeSettingsHook(lpparam: PackageReadyParam) {

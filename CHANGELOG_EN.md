@@ -2,6 +2,54 @@
 
 [简体中文](CHANGELOG.md) | English
 
+## r2701.1 — 2027-01-01
+
+`versionCode 148`. For MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.
+
+### Networks
+
+- Added Automatic VPN under System → Other. When the primary user opens a selected app, the module can start a VPN client that supports background connections or connect a saved IKEv2 profile. Restart the device after first enabling the feature. Apps launch immediately, so their first requests may go out before the VPN connects.
+- Connect manually once to authorize your VPN app. Automatic VPN only requests the app’s background VPN service. The module leaves Clash and other client screens closed even if the service cannot start.
+- Include or exclude mobile data, all Wi-Fi, specific network names or individual access points. Automatic VPN requests precise location access only when you ask it to read the current Wi-Fi name. You can also enter the name manually. Automatic connections wait if the system cannot provide the network details a rule needs.
+- With automatic disconnection enabled, leaving an allowed network closes the connection started by this feature immediately. Removing all trigger apps from Recents uses the configured delay. If checking the connection or disconnecting fails, Automatic VPN retries up to three times. It verifies the original session before each disconnect attempt.
+- If you open the client manually, change networks, disable Automatic VPN or switch targets while waiting for a connection, the module leaves any later connection from that client alone. Existing, always-on and lockdown VPN connections are preserved.
+- Mobile data gestures now check the default data SIM in the background. The request is canceled if the SIM cannot be verified or changes while the request is queued.
+- Adding the current Wi-Fi network and refreshing the trusted Wi-Fi list now run in the background. Late results no longer overwrite a VPN rule you are editing manually.
+- Trusted Wi-Fi uses the access point address (BSSID) to distinguish networks with the same name. With Location off, you can still select the current access point if the system identifies it. Nearby scans require Location.
+
+### Calls and sound
+
+- The incoming call screen and heads-up answer options now recognize POCO Launcher. Fixed stale fullscreen state after SystemUI restarts.
+- Separate notification volume now leaves the volume mapping unchanged after a failed system update and preserves errors from Do Not Disturb checks.
+
+### Gestures, display and floating windows
+
+- Auto-brightness and color inversion gestures now apply to the current user. Locking rotation keeps the current angle. Wireless toggle feedback follows the system response.
+- Brightness and volume percentages show the current value as soon as the slider appears. Disabling the notification shade slider leaves the standalone brightness dialog available.
+- Turning off accessibility restores the custom screenshot preview duration. Restoring an old backup skips unsupported Gallery screenshot folders.
+- Recents filtering now works when the top activity is missing. Floating window settings match exact package names and save only applied sizes. Automatic fullscreen and split screen transitions preserve those settings.
+- Fixed milliseconds appearing as seconds in Japanese. The Arabic speed threshold now uses the same unit for default and custom values.
+
+### Status bar, notifications and lock screen
+
+- Fixed battery details and device temperature displacing other icons on the right of a single-row status bar. Refreshing readings now respects the system’s hidden icon settings.
+- Fixed missing units in the two-line speed display and the option to hide B/s on HyperOS 1. Upload and download rates reset when switching networks. The speed display keeps its style after system font size changes.
+- Fixed Wi-Fi 7 appearing as 8 in the status bar when the Wi-Fi standard is shown.
+- Swapping the mobile signal and Wi-Fi icons preserves the system’s icon list. On devices without a left icon area, choosing the left side keeps the original placement and still allows dual-row signals. On MIUI 14, moving the signal icons leaves VPN and Ethernet in place.
+- The trusted Bluetooth list now loads paired devices in the background without waiting for SystemUI. A ● marks paired devices in the available list. The lock screen checks pairing and connection status only for selected devices.
+- You can remove saved trusted Wi-Fi networks and Bluetooth devices without granting location or nearby devices access. Names for the same address share one entry and are removed together. Revoking access clears the list of available devices.
+- Fixed clock styling and spanning both status bar rows on HyperOS 1. First-row margins now scale with screen density. Hiding system icons preserves the clock and notification visibility settings.
+- Fixed duplicate or delayed temperature and battery readings after the status bar is recreated. Readings now refresh when you change “Hide unit” or “Show when charging only”.
+- The status bar now omits unavailable temperature, current and power readings. Fixed stalled updates with “Show when charging only” and missed updates when the screen wakes.
+- Fixed the missing alarm when notifications appear on MIUI 14's vertical and large top-left lock screen clocks. Added support for standard HyperOS 1 lock screen clocks. Dual clocks show the alarm under the local date only.
+- Fixed text colors on collapsed notifications on some HyperOS 1 devices. Custom layouts keep their original styling. Compact notifications avoid redundant button layout updates when rebound.
+
+### Security
+
+- The installed apps list keeps your sort order when the screen is recreated. App info avoids duplicate entries and checks the package and user before launching an app.
+- Fixed a problem with opening the sidebar by gesture on some international ROMs.
+- App state control keeps native actions such as Uninstall and respects system protections for MIUI and POCO Launcher. Confirming a disable request checks the user, app UID and current state again.
+
 ## r2612 — 2026-12-27
 
 `versionCode 147`. For MIUI 14 on Android 13. HyperOS 1 on Android 13 remains experimental.

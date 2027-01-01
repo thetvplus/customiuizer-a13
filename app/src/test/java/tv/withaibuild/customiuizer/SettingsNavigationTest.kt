@@ -4,11 +4,18 @@ import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import android.graphics.Insets
+import android.location.LocationManager
+import android.net.wifi.SupplicantState
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
@@ -28,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
 import tv.withaibuild.customiuizer.prefs.ListPreferenceEx
 import tv.withaibuild.customiuizer.settings.searchIndex
 import tv.withaibuild.customiuizer.subs.ActivitySelector
@@ -44,8 +52,11 @@ import tv.withaibuild.customiuizer.utils.AppHelper
 import tv.withaibuild.customiuizer.utils.AppLocaleController
 import tv.withaibuild.customiuizer.utils.BackupFormatV2
 import tv.withaibuild.customiuizer.utils.Helpers
+import tv.withaibuild.customiuizer.utils.VpnAutoSwitchSettings
 import tv.withaibuild.customiuizer.utils.matching
 import tv.withaibuild.customiuizer.utils.searchTerms
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w411dp-h891dp")
@@ -210,12 +221,413 @@ class SettingsNavigationTest {
         }
     }
 
+    @Test fun vpnConfigurationShowsTheTriggerLimitInEveryAppLanguage() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        for (tag in AppLocaleController.buildLocaleDisplayData(app).second) {
+            if (tag == "auto") continue
+            val config = android.content.res.Configuration(app.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(tag))
+            val localized = app.createConfigurationContext(config)
+            val limit = VpnAutoSwitchSettings.MAX_APPS
+            val message = localized.getString(R.string.system_vpnauto_configure, limit)
+            val number = String.format(localized.resources.configuration.locales[0], "%d", limit)
+            assertTrue("$tag - $message", message.contains(number))
+        }
+    }
+
+    @Test @Config(qualifiers = "ar-ldrtl-w411dp-h891dp")
+    fun arabicVpnSearchAllowsManualWifiEntryWithoutLocation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(activity.application).denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            assertEquals(View.LAYOUT_DIRECTION_RTL, activity.resources.configuration.layoutDirection)
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("VPN BSSID")
+            val title = activity.getString(R.string.system_vpnauto_add_wifi)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(key + "add").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("منزل 5G")
+            compose.onNodeWithTag("vpn.bssid").performTextInput("AA:BB:CC:DD:EE:FF")
+            compose.onNodeWithTag("vpn.bssid").performImeAction()
+            compose.runOnIdle {
+                val saved = AppHelper.getSharedPrefs(activity).getStringSet(key + "exclude_networks", null)
+                assertEquals(setOf("aa:bb:cc:dd:ee:ff|منزل 5G"), saved)
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+        }
+    }
+
+    @Test fun vpnNetworkTypesAreEditableWithoutRequestingLocation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_system_vpnauto_"
+            shadowOf(activity.application).denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            fun click(tag: String) {
+                compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            compose.onNodeWithTag("pref_key_system").performClick()
+            click("pref_key_system_cat_other")
+            click(key + "cat")
+            click(key + "network_mode")
+            compose.onNodeWithText(activity.getString(R.string.system_vpnauto_network_include)).performClick()
+            click(key + "exclude_mobile")
+            click(key + "exclude_wifi")
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "add"))
+            compose.onNodeWithTag(key + "add").assertIsNotEnabled()
+            click(key + "exclude_wifi")
+            compose.runOnIdle {
+                assertEquals("include", prefs.getString(key + "network_mode", null))
+                assertTrue(prefs.getBoolean(key + "exclude_mobile", false))
+                assertFalse(prefs.getBoolean(key + "exclude_wifi", true))
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "current"))
+            compose.onNodeWithTag(key + "current")
+                .assertTextContains(activity.getString(R.string.system_vpnauto_current_summary))
+                .performClick()
+            compose.runOnIdle {
+                val request = requireNotNull(shadowOf(activity).lastRequestedPermission)
+                assertEquals(setOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION), request.requestedPermissions.toSet())
+            }
+        }
+    }
+
+    @Test fun vpnProfileRefreshDropsStaleChoicesButKeepsTheSavedTarget() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = VpnAutoSwitchSettings.STORAGE
+            prefs.edit().putBoolean(key + "enabled", true).putString(key + "kind", "system")
+                .putString(key + "profile", "saved-id").apply()
+            fun profiles(keys: ArrayList<String>, names: ArrayList<String>) = Bundle().apply {
+                putString("status", "READY")
+                putSerializable("keys", keys)
+                putSerializable("names", names)
+            }
+            val available = profiles(arrayListOf("saved-id", "other-id"), arrayListOf("Saved profile", "Other profile"))
+            var reply: Bundle? = available
+            var delayReply = false
+            var staleDisabled = false
+            var pending: BroadcastReceiver.PendingResult? = null
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (!intent.getBooleanExtra("profiles", false)) return
+                    if (staleDisabled) {
+                        staleDisabled = false
+                        setResult(-1, null, Bundle().apply { putString("status", "DISABLED") })
+                        return
+                    }
+                    reply?.let { setResult(-1, null, it) }
+                    if (delayReply) pending = goAsync()
+                }
+            }
+            val app = activity.application
+            app.registerReceiver(receiver, IntentFilter(VpnAutoSwitchSettings.OPTIONS), Context.RECEIVER_NOT_EXPORTED)
+            try {
+                compose.runOnIdle {
+                    val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+                    val page = SettingsPages.details.single { it.entry == key + "cat" }
+                    home.openSubFragment(page.create(), null, Helpers.SettingsType.Preference,
+                        Helpers.ActionBarType.HomeUp, R.string.system_vpnauto_title, page.xml)
+                }
+                val profile = compose.onNodeWithTag(key + "profile")
+                val status = compose.onNodeWithTag(key + "status")
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                reply = Bundle().apply { putString("status", "CONFIGURE") }
+                status.performClick()
+                status.assertTextContains(activity.getString(R.string.system_vpnauto_configure, VpnAutoSwitchSettings.MAX_APPS))
+                reply = null
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))
+                compose.onNodeWithText("Saved profile").assertDoesNotExist()
+                compose.onNodeWithText("saved-id").assertDoesNotExist()
+                reply = Bundle().apply { putString("status", "UNAVAILABLE") }
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))
+                reply = profiles(arrayListOf("saved-id"), arrayListOf())
+                status.performClick()
+                profile.assertIsNotEnabled()
+                val excess = (0..VpnAutoSwitchSettings.MAX_PROFILES).mapTo(ArrayList()) { "profile-$it" }
+                reply = profiles(excess, excess)
+                status.performClick()
+                profile.assertIsNotEnabled()
+                reply = profiles(arrayListOf(), arrayListOf())
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_no_profiles))
+                reply = available
+                status.performClick()
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                delayReply = true
+                status.performClick()
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_loading))
+                shadowOf(app.mainLooper).idleFor(java.time.Duration.ofSeconds(5))
+                profile.assertIsNotEnabled().assertTextContains(activity.getString(R.string.system_vpnauto_unavailable))
+                requireNotNull(pending).finish()
+                delayReply = false
+                profile.assertIsNotEnabled()
+                status.performClick()
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                val enabled = compose.onNodeWithTag(key + "enabled")
+                enabled.performClick()
+                profile.assertIsNotEnabled()
+                staleDisabled = true
+                enabled.performClick()
+                compose.waitForIdle()
+                shadowOf(app.mainLooper).idleFor(java.time.Duration.ofSeconds(1))
+                profile.assertIsEnabled().assertTextContains("Saved profile")
+                assertEquals("saved-id", prefs.getString(key + "profile", null))
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            } finally {
+                app.unregisterReceiver(receiver)
+            }
+        }
+    }
+
+    @Test fun vpnProfileSearchKeepsTheChosenSourceUntilTheUserSwitches() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = VpnAutoSwitchSettings.STORAGE
+            prefs.edit().putString(key + "kind", "app").putString(key + "client", "com.vpn").apply()
+            val title = activity.getString(R.string.system_vpnauto_profile)
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("VPN profile")
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(key + "profile").assertDoesNotExist()
+            compose.onNodeWithTag(key + "client").assertIsDisplayed()
+            assertEquals("app", prefs.getString(key + "kind", null))
+            compose.onNodeWithTag(key + "kind").assertIsDisplayed().performClick()
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag(key + "profile").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithTag(key + "client").assertDoesNotExist()
+            controller.recreate()
+            compose.onNodeWithTag(key + "profile").assertIsDisplayed().assertIsNotEnabled()
+            assertEquals("system", prefs.getString(key + "kind", null))
+            assertEquals("com.vpn", prefs.getString(key + "client", null))
+            compose.runOnIdle { controller.get().onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithTag("pref_key_system").assertIsDisplayed()
+        }
+    }
+
+    @Test fun vpnWifiSearchPreservesDraftAndOnlySavesOnConfirmation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_system_vpnauto_exclude_networks"
+            shadowOf(activity.application).denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+            compose.onNodeWithTag("search.expand").performClick()
+            compose.onNodeWithTag("home.search").performTextInput("VPN BSSID")
+            val title = activity.getString(R.string.system_vpnauto_add_wifi)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(title).performClick()
+            compose.onNodeWithTag("pref_key_system_vpnauto_add").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("Home|Router")
+            compose.onNodeWithTag("vpn.bssid").performTextInput("02:00:00:00:00:00")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            compose.runOnIdle {
+                assertTrue(prefs.getStringSet(key, emptySet()).isNullOrEmpty())
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+            controller.recreate()
+            compose.onNodeWithTag("vpn.ssid").assertTextContains("Home|Router")
+            compose.onNodeWithTag("vpn.bssid").performTextReplacement("AA:BB:CC:DD:EE:FF")
+            compose.onNodeWithTag("vpn.bssid").performImeAction()
+            compose.runOnIdle { assertEquals(setOf("aa:bb:cc:dd:ee:ff|Home|Router"), prefs.getStringSet(key, null)) }
+            compose.onNodeWithTag("settings.list").performScrollToNode(hasText("Home|Router"))
+            compose.onNodeWithText("Home|Router").performClick()
+            compose.onNodeWithTag("vpn.bssid").performTextClearance()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle { assertEquals(setOf("|Home|Router"), prefs.getStringSet(key, null)) }
+            compose.onNodeWithText("Home|Router").performClick()
+            compose.onNodeWithText(activity.getString(R.string.system_vpnauto_delete)).performClick()
+            compose.runOnIdle {
+                assertTrue(prefs.getStringSet(key, emptySet()).isNullOrEmpty())
+                controller.get().onBackPressedDispatcher.onBackPressed()
+            }
+            compose.onNodeWithTag("pref_key_system").assertIsDisplayed()
+        }
+    }
+
+    private fun setConnectedWifi(activity: Activity, address: String, name: String = "HomeMesh") {
+        val app = activity.application
+        shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        val manager = app.getSystemService(WifiManager::class.java)
+        @Suppress("DEPRECATION")
+        manager.setWifiEnabled(true)
+        val info = WifiInfo.Builder().setSsid(name.toByteArray()).setBssid(address).build()
+        shadowOf(info).setSupplicantState(SupplicantState.COMPLETED)
+        shadowOf(manager).setConnectionInfo(info)
+    }
+
+    private fun openVpn(activity: MainActivity) {
+        val key = VpnAutoSwitchSettings.STORAGE
+        compose.runOnIdle {
+            val home = activity.supportFragmentManager.findFragmentById(R.id.fragment_container) as MainFragment
+            val page = SettingsPages.details.single { it.entry == key + "cat" }
+            home.openSubFragment(page.create(), null, Helpers.SettingsType.Preference,
+                Helpers.ActionBarType.HomeUp, R.string.system_vpnauto_title, page.xml)
+        }
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "current"))
+    }
+
+    private fun awaitWifiEditor() = compose.waitUntil(5_000) {
+        compose.onAllNodesWithTag("vpn.ssid").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun delayedCurrentWifiCannotReplaceAManualVpnDraft() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            val service = Shadow.extract<ObservedWifiManager>(app.getSystemService(WifiManager::class.java))
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val finished = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+                finished.countDown()
+            }
+            openVpn(activity)
+            try {
+                compose.onNodeWithTag(key + "current").performClick()
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                compose.onNodeWithTag(key + "current").performClick()
+                compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag(key + "add"))
+                compose.onNodeWithTag(key + "add").performClick()
+                compose.onNodeWithTag("vpn.ssid").performTextInput("Office")
+            } finally {
+                release.countDown()
+            }
+            assertTrue(finished.await(3, TimeUnit.SECONDS))
+            compose.onNodeWithTag("vpn.ssid").assertTextContains("Office")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle {
+                assertEquals(setOf("|Office"), AppHelper.getSharedPrefs(app).getStringSet(key + "exclude_networks", null))
+                assertEquals(1, service.connections)
+                assertEquals(0, service.results)
+                assertEquals(0, service.scans)
+            }
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun currentWifiFallsBackToManualInputAfterRevocationDuringLookup() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            val service = Shadow.extract<ObservedWifiManager>(app.getSystemService(WifiManager::class.java))
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            openVpn(activity)
+            try {
+                compose.onNodeWithTag(key + "current").performClick()
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                shadowOf(app).denyPermissions(ACCESS_FINE_LOCATION)
+            } finally {
+                release.countDown()
+            }
+            awaitWifiEditor()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("Cafe")
+            compose.onNodeWithTag("vpn.bssid").performImeAction()
+            compose.runOnIdle {
+                assertEquals(setOf("|Cafe"), AppHelper.getSharedPrefs(app).getStringSet(key + "exclude_networks", null))
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+        }
+    }
+
+    @Test
+    @Config(shadows = [ObservedWifiManager::class])
+    fun leavingVpnSettingsCancelsTheLookupAndServiceFailureAllowsManualInput() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val app = activity.application
+            val key = VpnAutoSwitchSettings.STORAGE
+            shadowOf(app).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            val service = Shadow.extract<ObservedWifiManager>(app.getSystemService(WifiManager::class.java))
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            service.onConnection = {
+                entered.countDown()
+                if (!service.onMain) release.await(5, TimeUnit.SECONDS)
+            }
+            openVpn(activity)
+            try {
+                compose.onNodeWithTag(key + "current").performClick()
+                assertTrue(entered.await(3, TimeUnit.SECONDS))
+                assertFalse(service.onMain)
+                controller.pause()
+                service.onConnection = { throw IllegalStateException("Wi-Fi unavailable") }
+            } finally {
+                release.countDown()
+            }
+            controller.resume().visible()
+            compose.onNodeWithTag(key + "current").performClick()
+            awaitWifiEditor()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            assertEquals(2, service.connections)
+            assertFalse(AppHelper.getSharedPrefs(app).contains(key + "exclude_networks"))
+        }
+    }
+
+    @Test fun addCurrentWifiWithLocationOffDefaultsToTheWholeMesh() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val key = "pref_key_system_vpnauto_"
+            shadowOf(activity.application).grantPermissions(ACCESS_FINE_LOCATION)
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            openVpn(activity)
+            compose.onNodeWithTag(key + "current").performClick()
+            awaitWifiEditor()
+            compose.onNodeWithTag("vpn.ssid").assertTextContains("HomeMesh")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle {
+                assertEquals(setOf("|HomeMesh"), prefs.getStringSet(key + "exclude_networks", null))
+                assertFalse(activity.getSystemService(LocationManager::class.java).isLocationEnabled)
+                setConnectedWifi(activity, "02:00:00:00:00:00", WifiManager.UNKNOWN_SSID)
+            }
+            compose.onNodeWithTag(key + "current").performClick()
+            awaitWifiEditor()
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).assertIsNotEnabled()
+            compose.onNodeWithTag("vpn.ssid").performTextInput("Office")
+            compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+            compose.runOnIdle {
+                assertEquals(setOf("|HomeMesh", "|Office"), prefs.getStringSet(key + "exclude_networks", null))
+                assertFalse(activity.getSystemService(LocationManager::class.java).isLocationEnabled)
+            }
+        }
+    }
+
     @Test fun trustedWifiOpensAfterLocationPermissionIsGranted() {
         Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             val prefs = AppHelper.getSharedPrefs(activity)
             val key = "pref_key_system_noscreenlock"
-            prefs.edit().putBoolean("${key}_act", true).putString(key, "3").apply()
+            setConnectedWifi(activity, "aa:bb:cc:dd:ee:ff")
+            prefs.edit().putBoolean(key + "_act", true).putString(key, "3").apply()
             val application = shadowOf(activity.application)
             application.denyPermissions(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
             compose.runOnIdle {
@@ -235,6 +647,19 @@ class SettingsNavigationTest {
             compose.runOnIdle {
                 assertTrue(activity.supportFragmentManager.findFragmentById(R.id.fragment_container) is WiFiList)
             }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.available:aa:bb:cc:dd:ee:ff").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("network.available:aa:bb:cc:dd:ee:ff").assertIsDisplayed()
+            compose.onNodeWithTag("network.refresh").performClick()
+            compose.onNodeWithTag("network.loading").assertDoesNotExist()
+            setConnectedWifi(activity, "02:00:00:00:00:00")
+            compose.onNodeWithTag("network.refresh").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("network.available:aa:bb:cc:dd:ee:ff").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("network.available:aa:bb:cc:dd:ee:ff").assertDoesNotExist()
+            compose.onNodeWithTag("network.available:02:00:00:00:00:00").assertDoesNotExist()
         }
     }
 
@@ -298,6 +723,37 @@ class SettingsNavigationTest {
             assertEquals("auto", AppLocaleController.getUserLocale(prefs))
             assertEquals("", prefs.getString(AppLocaleController.APPLIED_LOCALE_PREF_KEY, null))
             assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, activity.packageManager.getComponentEnabledSetting(alias))
+        }
+    }
+
+    @Test fun toggleEditorRestoresHotspotDraftAndKeepsLocationUntilConfirmation() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val prefs = AppHelper.getSharedPrefs(activity)
+            val previous = AppHelper.appPrefs
+            val key = "pref_key_system_lockscreenshortcuts_right"
+            val hotspot = activity.getString(R.string.system_statusbaricons_hotspot_title)
+            AppHelper.appPrefs = prefs
+            try {
+                fun current() = controller.get().supportFragmentManager.findFragmentById(R.id.fragment_container)
+                prefs.edit().putInt("${key}_action", 10).putInt("${key}_toggle", 3).apply()
+                compose.runOnIdle {
+                    val args = Bundle().apply { putString("key", key) }
+                    (current() as MainFragment).openSubFragment(MultiAction(), args, Helpers.SettingsType.Edit,
+                        Helpers.ActionBarType.Edit, R.string.launcher_gestures_action)
+                }
+                compose.onNodeWithText(activity.getString(R.string.system_secureqs_location_title)).performClick()
+                compose.onNodeWithText(hotspot).performScrollTo().performClick()
+                compose.waitForIdle()
+                controller.recreate()
+                compose.onNodeWithText(hotspot).assertIsDisplayed()
+                assertEquals(3, prefs.getInt("${key}_toggle", -1))
+                compose.runOnIdle { (current() as MultiAction).confirmEdit() }
+                assertEquals(10, prefs.getInt("${key}_toggle", -1))
+                assertEquals(hotspot, AppHelper.getActionNameLocal(controller.get(), key)?.second)
+            } finally {
+                AppHelper.appPrefs = previous
+            }
         }
     }
 
@@ -476,6 +932,8 @@ class SettingsNavigationTest {
             for (query in terms) assertEquals(query, target, index.matching(searchTerms(query)).single().key)
         }
         check("zh-CN", "pref_key_system_volume_ios_style", "中央音量框", "侧边音量条")
+        check("zh-CN", "pref_key_system_vpnauto_network_mode", "仅限所选网络", "排除所选网络")
+        check("zh-CN", "pref_key_system_vpnauto_add", "VPN BSSID")
         check("zh-CN", "pref_key_launcher_mods", "启动器", "POCO")
         check("zh-CN", "pref_key_system_recents_ios18_deck_size_auto", "Deck 自动")
         check("ar", "pref_key_system_volume_ios_style", "لوحة الصَّوت في الوسط", "iOS ١٢", "iOS۱۸")
@@ -485,7 +943,9 @@ class SettingsNavigationTest {
         Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             val index = searchIndex(activity::getString)
-            assertEquals(4, index.matching(searchTerms(Helpers.NEW_MODS_SEARCH_QUERY)).size)
+            val newItems = index.matching(searchTerms(Helpers.NEW_MODS_SEARCH_QUERY))
+            assertEquals(5, newItems.size)
+            assertTrue(newItems.any { it.key == "pref_key_system_vpnauto_cat" })
             val duo = index.matching(searchTerms("Duo headset Bluetooth"))
             assertEquals(listOf("pref_key_system_statusbar_duo_btbattery"), duo.map { it.key })
             val keyboards = index.matching(searchTerms("Gboard")).map { it.key }

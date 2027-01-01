@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
+import shutil
 import sqlite3
 import struct
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 import zlib
 from contextlib import nullcontext
@@ -45,7 +48,8 @@ QUERIES = (
     "definition_sources", "bootstrap_contract", "telephony_contract", "telephony_callers",
     "notification_click_contract", "notification_channel_contract", "maintenance_targets", "screenshot_candidates",
     "duo_statusbar_contract", "alarm_statusbar_contract", "systemui_interactions", "ios_volume_style_contract",
-    "launcher_appearance_contract", "ui_rendering_contract",
+    "launcher_appearance_contract", "ui_rendering_contract", "vpn_automation_contract",
+    "radio_actions", "system_toggles",
 )
 
 # Full descriptors keep overloads, reference-only IDs and lookalike names distinct.
@@ -172,16 +176,72 @@ def lookup(descriptor: str, kind: str) -> str:
             f"JOIN dex_files d ON t.file_id = d.file_id WHERE t.{column} = '{value}' ORDER BY 1, 2, 3;")
 
 
-def run_queries(command: list[str], queries: list[str]) -> int:
-    args = command + ["--sql=" + sql for sql in queries]
+def dexsql_executable():
+    explicit = os.getenv("DEXSQL_EXE") or shutil.which("dexsql")
+    if explicit:
+        return explicit
+    config = Path(os.getenv("CODEX_HOME", Path.home() / ".codex")) / "config.toml"
+    if config.is_file():
+        servers = tomllib.loads(config.read_text(encoding="utf-8-sig")).get("mcp_servers", {})
+        command = servers.get("dexsql", {}).get("command")
+        if command and Path(command).is_absolute() and Path(command).is_file():
+            return command
+    return "dexsql"
+
+
+def batches(items, execute):
+    """Split only if Windows rejected the command before the process started."""
     try:
-        return subprocess.run(args, check=False).returncode
+        result = execute(items)
     except OSError as error:
-        # CreateProcess can reject the combined SQL before DexSQL starts.
-        if getattr(error, "winerror", None) != 206 or len(queries) < 2:
+        if getattr(error, "winerror", None) != 206 or len(items) < 2:
             raise
-        middle = len(queries) // 2
-        return run_queries(command, queries[:middle]) or run_queries(command, queries[middle:])
+        middle = len(items) // 2
+        yield from batches(items[:middle], execute)
+        yield from batches(items[middle:], execute)
+    else:
+        yield items, result
+
+
+def run_queries(command: list[str], queries: list[str]) -> int:
+    def execute(group):
+        return subprocess.run(command + ["--sql=" + sql for sql in group], check=False).returncode
+
+    for _, code in batches(queries, execute):
+        if code:
+            return code
+    return 0
+
+
+def decode_methods(exe: str, source: str, methods: list[str]) -> int:
+    # A reference in an earlier DEX can hide the actual declaration from a bare decode.
+    def declarations(group):
+        names = ",".join("'" + name.replace("'", "''") + "'" for name in group)
+        sql = f"SELECT file_id, method_descriptor FROM class_methods WHERE method_descriptor IN ({names})"
+        return subprocess.run([exe, "query", "--input", source, "--mode", "json", "--sql=" + sql],
+                              stdout=subprocess.PIPE, check=False)
+
+    owners = {}
+    for group, result in batches(methods, declarations):
+        if result.returncode:
+            return result.returncode
+        for line in result.stdout.splitlines():
+            row = json.loads(line)
+            if not isinstance(row, dict) or type(row.get("file_id")) is not int or row["file_id"] < 0:
+                raise ValueError("Invalid DexSQL declaration")
+            name = row.get("method_descriptor")
+            if name not in group or name in owners:
+                raise ValueError(f"Unexpected or ambiguous declaration: {name}. Select one --dex entry.")
+            owners[name] = row["file_id"]
+        for name in group:
+            if name not in owners:
+                raise ValueError(f"No declaration in selected input: {name}")
+    for name in methods:
+        command = [exe, "decode", "--input", source, "--file-id", str(owners[name]), "--method", name]
+        code = subprocess.run(command, check=False).returncode
+        if code:
+            return code
+    return 0
 
 
 def main(argv=None) -> int:
@@ -193,6 +253,8 @@ def main(argv=None) -> int:
                         help="class and members, or a single declared method or field")
     parser.add_argument("--callers", action="append", default=[], metavar="METHOD", help="direct invocations")
     parser.add_argument("--accesses", action="append", default=[], metavar="FIELD", help="field reads and writes")
+    parser.add_argument("--decode", action="append", default=[], metavar="METHOD",
+                        help="decode a declared method in its defining DEX (one host only)")
     parser.add_argument("--dex", metavar="ENTRY", help="verify and query only one classes*.dex in one host")
     parser.add_argument("--clues", action="store_true", help="Allow a reported DEX SHA-1 mismatch as a clue only")
     parser.add_argument("--limit", type=int, help="optional row limit per statement")
@@ -202,6 +264,9 @@ def main(argv=None) -> int:
     try:
         if args.dex is not None and (len(args.scope) != 1 or not DEX_NAME.fullmatch(args.dex)):
             raise ValueError("--dex requires one host and a name such as classes.dex or classes2.dex")
+        methods = list(dict.fromkeys(args.decode))
+        if methods and (len(set(args.scope)) != 1 or not all(re.fullmatch(METHOD, m) for m in methods)):
+            raise ValueError("--decode requires one host and full method descriptors")
         queries = []
         for name in dict.fromkeys(args.query):
             queries.extend(statements((SQL / f"{name}.sql").read_text(encoding="utf-8")))
@@ -209,7 +274,7 @@ def main(argv=None) -> int:
             queries.extend(lookup(value, kind) for value in dict.fromkeys(getattr(args, kind)))
 
         print(identity(args.rom), flush=True)
-        command = [os.getenv("DEXSQL_EXE") or "dexsql", "query"]
+        command = ["query", "--mode", "table"]
         with (tempfile.TemporaryDirectory(prefix="a13-dex-") if args.dex else nullcontext()) as temp:
             for scope in dict.fromkeys(args.scope):
                 path = locate(args.rom, scope)
@@ -228,11 +293,16 @@ def main(argv=None) -> int:
                     else:
                         print("verified", *entries, flush=True)
                 command.extend(("--input", str(path)))
-            if not queries:
+            if not queries and not methods:
                 return 0
+            exe = dexsql_executable()
             if args.limit:
                 command.extend(("--limit", str(args.limit)))
-            return run_queries(command, queries)
+            if queries:
+                code = run_queries([exe, *command], queries)
+                if code:
+                    return code
+            return decode_methods(exe, str(path), methods) if methods else 0
     except (OSError, ValueError, zipfile.BadZipFile, zlib.error) as error:
         print(f"Unverified input or query: {error}", file=sys.stderr)
         return 1

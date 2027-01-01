@@ -7,6 +7,12 @@ WHERE m.method_descriptor IN (
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->initDialog()V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->showH(I)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->showVolumeDialogH(I)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->dismissH(I)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->dismissDialog(I)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->destroy()V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->onStateChangedH(Lcom/android/systemui/plugins/VolumeDialogController$State;)V',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->getImpliedLevel(Landroid/widget/SeekBar;I)I',
+ 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeSeekBarChangeListener;->onProgressChanged(Landroid/widget/SeekBar;IZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->computeTimeoutH()I',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnH(Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateTempColumnH(ZZ)V',
@@ -30,14 +36,17 @@ SELECT d.source_path, d.entry_name, f.field_descriptor
 FROM class_fields f JOIN dex_files d USING (file_id)
 WHERE (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;'
        AND f.field_name IN ('mColumns', 'mIsHeadset', 'mExpanded', 'mShowing', 'mTempColumn', 'mDialogView', 'mShadowView',
-                            'mWindow', 'mHovering', 'mAccessibilityMgr', 'mIsSafetyShowing', 'mSafetyWarning'))
+                            'mActiveStream', 'mState', 'mWindow', 'mHovering', 'mAccessibilityMgr', 'mIsSafetyShowing', 'mSafetyWarning'))
    OR f.field_descriptor = 'Lcom/android/systemui/miui/volume/Util;->sIsNotificationSingle:Z'
    OR (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeColumn;'
-       AND f.field_name IN ('slider', 'view', 'icon', 'cachedIconRes', 'progressView', 'progressViewBg', 'ss'))
+       AND f.field_name IN ('slider', 'view', 'icon', 'cachedIconRes', 'progressView', 'progressViewBg', 'ss',
+                            'stream', 'tracking', 'anim', 'animTargetProgress'))
+   OR (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl$VolumeSeekBarChangeListener;'
+       AND f.field_name IN ('this$0', 'mColumn'))
    OR (f.class_descriptor = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogView;'
        AND f.field_name = 'mExpandButton')
    OR (f.class_descriptor = 'Lcom/android/systemui/plugins/VolumeDialogController$StreamState;'
-       AND f.field_name IN ('routedToBluetooth', 'dynamic'))
+       AND f.field_name IN ('routedToBluetooth', 'dynamic', 'levelMin', 'levelMax', 'level'))
 ORDER BY d.file_id, f.field_descriptor;
 
 SELECT DISTINCT d.source_path, d.entry_name, c.method, c.callee
@@ -54,6 +63,9 @@ WHERE c.callee IN (
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateTempColumnH(ZZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateExpandedH(ZZZ)V',
  'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateColumnsSizeH(Landroid/view/View;)V')
+   OR (c.method_class = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;'
+       AND c.method_name IN ('dismissH', 'showVolumeDialogH', 'onStateChangedH')
+       AND c.callee_name IN ('dismissDialog', 'getActiveColumn', 'updateVolumeColumnH'))
    OR (c.method = 'Lcom/android/systemui/miui/volume/MiuiVolumeDialogImpl;->updateDialogWindowH(Z)V'
        AND c.callee_name IN ('setDimAmount', 'clearFlags', 'addFlags', 'startBlurAnim'))
    OR (c.method IN (

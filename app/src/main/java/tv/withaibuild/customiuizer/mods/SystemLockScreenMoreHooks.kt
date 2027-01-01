@@ -1,8 +1,8 @@
 package tv.withaibuild.customiuizer.mods
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,6 +23,8 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.HookUtils
+import tv.withaibuild.customiuizer.utils.WifiIdentity
+import tv.withaibuild.customiuizer.utils.connectedInfo
 
 object SystemLockScreenMoreHooks {
 
@@ -159,40 +161,40 @@ object SystemLockScreenMoreHooks {
     }
 
     private fun isTrusted(mContext: Context, classLoader: ClassLoader): Boolean {
-        return isTrustedWiFi(mContext) || isTrustedBt(classLoader)
+        return isTrustedWiFi(mContext) || isTrustedBt(mContext, classLoader)
     }
 
     private fun isTrustedWiFi(mContext: Context): Boolean {
-        val wifiManager = mContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
-        if (!wifiManager.isWifiEnabled) return false
         val trustedNetworks = MainModule.mPrefs.getStringSet("system_noscreenlock_wifi")
-        return HookUtils.containsStringPair(trustedNetworks, wifiManager.connectionInfo?.bssid)
+        if (trustedNetworks.isEmpty()) return false
+        val wifi = mContext.getSystemService(WifiManager::class.java)
+        val address = WifiIdentity.normalizedBssid(wifi.connectedInfo()?.bssid) ?: return false
+        return HookUtils.containsStringPair(trustedNetworks, address)
     }
 
     @SuppressLint("MissingPermission")
-    private fun isTrustedBt(classLoader: ClassLoader): Boolean {
-        try {
-            val mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter() ?: return false
-            if (!mBluetoothAdapter.isEnabled) return false
-            val trustedDevices = MainModule.mPrefs.getStringSet("system_noscreenlock_bt")
-            val mController = XposedHelpers.callStaticMethod(
+    private fun isTrustedBt(context: Context, classLoader: ClassLoader): Boolean {
+        val selected = MainModule.mPrefs.getStringSet("system_noscreenlock_bt")
+        if (selected.isEmpty()) return false
+        return ModuleHelper.guarded("Check trusted Bluetooth connection", false) {
+            if (context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != true) return@guarded false
+            val controller = XposedHelpers.callStaticMethod(
                 XposedHelpers.findClass("com.android.systemui.Dependency", classLoader),
                 "get",
                 XposedHelpers.findClass("com.android.systemui.statusbar.policy.BluetoothController", classLoader)
-            )
-            val cachedDevices = XposedHelpers.callMethod(mController, "getDevices") as? Collection<*> ?: return false
-            for (device in cachedDevices) {
-                val mDevice = XposedHelpers.getObjectField(device, "mDevice") as? BluetoothDevice ?: continue
-                if (mDevice.bondState == BluetoothDevice.BOND_BONDED &&
-                    XposedHelpers.callMethod(device, "isConnected") as? Boolean == true &&
-                    HookUtils.containsStringPair(trustedDevices, mDevice.address)
-                ) return true
+            ) ?: return@guarded false
+            val devices = XposedHelpers.callMethod(controller, "getDevices") as? Collection<*> ?: return@guarded false
+            for (cached in devices) {
+                if (cached == null) continue
+                val device = XposedHelpers.getObjectField(cached, "mDevice") as? BluetoothDevice ?: continue
+                // The cache includes unrelated and disconnected devices. Only the selected
+                // addresses need a live bond and profile check, even when a group is active.
+                if (!HookUtils.containsStringPair(selected, device.address)) continue
+                if (device.bondState == BluetoothDevice.BOND_BONDED &&
+                    XposedHelpers.callMethod(cached, "isConnected") == true) return@guarded true
             }
-        } catch (t: Throwable) {
-            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-            XposedHelpers.log(t)
+            false
         }
-        return false
     }
 
     private fun isUnlocked(mContext: Context, classLoader: ClassLoader): Boolean {
@@ -219,6 +221,7 @@ object SystemLockScreenMoreHooks {
     fun NoScreenLockHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.systemui.keyguard.KeyguardViewMediator", lpparam.classLoader, "handleKeyguardDone", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 if (isUnlockedInnerCall) {
                     isUnlockedInnerCall = false
                     return
@@ -229,28 +232,29 @@ object SystemLockScreenMoreHooks {
 
         ModuleHelper.findAndHookMethod("com.android.keyguard.KeyguardUpdateMonitor", lpparam.classLoader, "onFingerprintAuthenticated", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 isUnlockedWithFingerprint = true
             }
         })
 
         ModuleHelper.hookAllConstructors("com.android.systemui.keyguard.KeyguardSecurityContainerController", lpparam.classLoader, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val controller = param.thisObject
                 val mContext = XposedHelpers.callMethod(controller, "getContext") as? Context ?: return
+                val key = "systemui.strongAuthReceiver"
                 val strongAuthReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
-                        try {
+                        ModuleHelper.guarded("Lock screen authentication callback") {
+                            if (!ModuleHelper.isCurrentModuleReceiver(key, this)) return@guarded
                             val mCallback = XposedHelpers.getObjectField(controller, "mKeyguardSecurityCallback")
                             XposedHelpers.callMethod(mCallback, "reportUnlockAttempt", 0, true, 0, 0)
-                        } catch (t: Throwable) {
-                            if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                            XposedHelpers.log(t)
                         }
                     }
                 }
                 ModuleHelper.registerModuleReceiver(
                     mContext,
-                    "systemui.strongAuthReceiver",
+                    key,
                     strongAuthReceiver,
                     IntentFilter(GlobalActions.ACTION_PREFIX + "UnlockStrongAuth"),
                     Context.RECEIVER_NOT_EXPORTED
@@ -278,19 +282,27 @@ object SystemLockScreenMoreHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.keyguard.KeyguardViewMediator", lpparam.classLoader, "setupLocked", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 val mediator = param.thisObject
                 val mContext = XposedHelpers.getObjectField(mediator, "mContext") as? Context ?: return
-                val filter = IntentFilter()
-                filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
-                filter.addAction(GlobalActions.ACTION_PREFIX + "UnlockSetForced")
-                filter.addAction(GlobalActions.ACTION_PREFIX + "UnlockBTConnection")
-                val smartLockReceiver = object : BroadcastReceiver() {
+                val forceAction = GlobalActions.ACTION_PREFIX + "UnlockSetForced"
+                val bluetoothAction = GlobalActions.ACTION_PREFIX + "UnlockBTConnection"
+                val localKey = "systemui.smartLockReceiver"
+                val automationKey = "systemui.smartLockAutomation"
+                fun receiver(key: String) = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
                         ModuleHelper.guarded("SystemLockScreenMoreHooks.smartLockReceiver") {
+                            if (!ModuleHelper.isCurrentModuleReceiver(key, this)) return@guarded
                             val action = intent.action ?: return@guarded
 
-                            if (action == GlobalActions.ACTION_PREFIX + "UnlockSetForced")
-                                forcedOption = intent.getIntExtra("system_noscreenlock_force", -1)
+                            if (key == automationKey) {
+                                if (action != forceAction) return@guarded
+                                val option = intent.getIntExtra("system_noscreenlock_force", Int.MIN_VALUE)
+                                if (option !in -1..1) return@guarded
+                                forcedOption = option
+                            } else if (action != WifiManager.NETWORK_STATE_CHANGED_ACTION && action != bluetoothAction) {
+                                return@guarded
+                            }
 
                             val isShowing = XposedHelpers.callMethod(mediator, "isShowing") as? Boolean ?: false
                             if (!isShowing) return@guarded
@@ -305,8 +317,8 @@ object SystemLockScreenMoreHooks {
                                     if (netInfo?.state != NetworkInfo.State.CONNECTED && netInfo?.state != NetworkInfo.State.DISCONNECTED)
                                         return@guarded
                                     if (netInfo.isConnected) isTrusted = isTrustedWiFi(mContext)
-                                } else if (action == GlobalActions.ACTION_PREFIX + "UnlockBTConnection") {
-                                    isTrusted = isTrustedBt(lpparam.classLoader)
+                                } else if (action == bluetoothAction) {
+                                    isTrusted = isTrustedBt(mContext, lpparam.classLoader)
                                 }
                             }
 
@@ -321,32 +333,34 @@ object SystemLockScreenMoreHooks {
                                 val unlockIntent = Intent(GlobalActions.ACTION_PREFIX + "UnlockStrongAuth")
                                 unlockIntent.setPackage("com.android.systemui")
                                 mContext.sendBroadcast(unlockIntent)
-                            } else try {
+                            } else {
                                 val mLockUserManager = XposedHelpers.callStaticMethod(
                                     XposedHelpers.findClass("com.android.systemui.Dependency", lpparam.classLoader),
                                     "get",
                                     XposedHelpers.findClassIfExists("com.android.systemui.statusbar.NotificationLockscreenUserManager", lpparam.classLoader)
                                 )
                                 XposedHelpers.callMethod(mLockUserManager, "updatePublicMode")
-                            } catch (t: Throwable) {
-                                if (t is OutOfMemoryError || t is ThreadDeath || t is VirtualMachineError) throw t
-                                XposedHelpers.log(t)
                             }
                         }
                     }
                 }
                 ModuleHelper.registerModuleReceiver(
-                    mContext,
-                    "systemui.smartLockReceiver",
-                    smartLockReceiver,
-                    filter,
-                    Context.RECEIVER_EXPORTED
+                    mContext, localKey, receiver(localKey),
+                    IntentFilter(bluetoothAction).apply { addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION) },
+                    Context.RECEIVER_NOT_EXPORTED
+                )
+                // The settings process is a different UID. Keep its signature permission
+                // separate from the SystemUI and system-server notifications.
+                ModuleHelper.registerModuleReceiver(
+                    mContext, automationKey, receiver(automationKey), IntentFilter(forceAction),
+                    Context.RECEIVER_EXPORTED, GlobalActions.MODULE_PERMISSION
                 )
             }
         })
 
         ModuleHelper.findAndHookMethod("com.android.keyguard.KeyguardSecurityModel", lpparam.classLoader, "getSecurityMode", Int::class.javaPrimitiveType, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
+                if (param.throwable != null || param.isSkipped) return
                 if (forcedOption == 0) return
                 val skip = MainModule.mPrefs.getBoolean("system_noscreenlock_skip")
                 if (skip) return
@@ -406,13 +420,16 @@ object SystemLockScreenMoreHooks {
                 if (param.throwable != null || param.isSkipped) return
                 val controller = param.thisObject ?: return
                 val mContext = param.getArg(0) as? Context ?: return
+                val key = "systemui.fetchCachedDevicesReceiver"
                 val fetchCachedDevicesReceiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {
-                        ModuleHelper.guarded {
+                        ModuleHelper.guarded("Read cached Bluetooth devices") {
+                            if (!ModuleHelper.isCurrentModuleReceiver(key, this)) return@guarded
                             val deviceList = ArrayList<BluetoothDevice>()
                             val updateIntent = Intent(GlobalActions.EVENT_PREFIX + "CACHEDDEVICESUPDATE")
-                            val cachedDevices = XposedHelpers.callMethod(controller, "getDevices") as? Collection<*> ?: return@guarded
-                            for (device in cachedDevices) {
+                            val cachedDevices = XposedHelpers.callMethod(controller, "getDevices") as? Collection<*>
+                            for (device in cachedDevices.orEmpty()) {
+                                if (device == null) continue
                                 val mDevice = XposedHelpers.getObjectField(device, "mDevice") as? BluetoothDevice
                                 if (mDevice != null) deviceList.add(mDevice)
                             }
@@ -424,7 +441,7 @@ object SystemLockScreenMoreHooks {
                 }
                 ModuleHelper.registerModuleReceiver(
                     mContext,
-                    "systemui.fetchCachedDevicesReceiver",
+                    key,
                     fetchCachedDevicesReceiver,
                     IntentFilter(GlobalActions.ACTION_PREFIX + "FetchCachedDevices"),
                     Context.RECEIVER_EXPORTED, GlobalActions.MODULE_PERMISSION
@@ -434,9 +451,12 @@ object SystemLockScreenMoreHooks {
 
         ModuleHelper.findAndHookMethod("com.android.systemui.statusbar.policy.BluetoothControllerImpl", lpparam.classLoader, "updateConnected", object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
+                if (param.throwable != null || param.isSkipped) return
+                val prefs = MainModule.mPrefs
+                if (prefs.getStringAsInt("system_noscreenlock", 1) != 3 ||
+                    prefs.getStringSet("system_noscreenlock_bt").isEmpty()) return
                 val context = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                context.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "UnlockBTConnection"))
+                context.sendBroadcast(Intent(GlobalActions.ACTION_PREFIX + "UnlockBTConnection").setPackage("com.android.systemui"))
             }
         })
     }

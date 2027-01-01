@@ -8,10 +8,10 @@ class LauncherSystemHooksTest {
 
     @Test
     fun floatingWindowBlocklistMatchesOnlyExactPackages() {
-        assertTrue(LauncherSystemHooks.isFloatingWindowBlockedPackage("com.miui.securitycenter"))
-        assertTrue(LauncherSystemHooks.isFloatingWindowBlockedPackage("com.miui.home"))
-        assertTrue(LauncherSystemHooks.isFloatingWindowBlockedPackage("com.android.camera"))
-        assertFalse(LauncherSystemHooks.isFloatingWindowBlockedPackage("com.android.camera.extra"))
-        assertFalse(LauncherSystemHooks.isFloatingWindowBlockedPackage("com.example.app"))
+        assertTrue(StickyWindowSettings.isBlocked("com.miui.securitycenter"))
+        assertTrue(StickyWindowSettings.isBlocked("com.miui.home"))
+        assertTrue(StickyWindowSettings.isBlocked("com.android.camera"))
+        assertFalse(StickyWindowSettings.isBlocked("com.android.camera.extra"))
+        assertFalse(StickyWindowSettings.isBlocked("com.example.app"))
     }
 }

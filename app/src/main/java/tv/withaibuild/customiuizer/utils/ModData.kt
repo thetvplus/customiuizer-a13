@@ -26,7 +26,8 @@ internal fun List<ModData>.matching(terms: List<String>): List<ModData> {
     if (terms.singleOrNull() == Helpers.NEW_MODS_SEARCH_QUERY) return filter {
         when (it.key) {
             "pref_key_system_statusbar_duo", "pref_key_system_volume_ios",
-            "pref_key_system_recents_ios18_deck", "pref_key_launcher_dock_background" -> true
+            "pref_key_system_recents_ios18_deck", "pref_key_launcher_dock_background",
+            "pref_key_system_vpnauto_cat" -> true
             else -> false
         }
     }

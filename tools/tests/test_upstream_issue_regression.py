@@ -177,27 +177,20 @@ class UpstreamIssueRegressionTests(unittest.TestCase):
             any(k in index_def for k in ("coerceIn", "coerceAtMost", "minOf", "Math.min")),
             f"BatteryIndicator add index is not clamped: {index_def}",
         )
-    def test_monitor_device_info_add_index_is_clamped(self):
-        """#660 crash pattern: `mGroup.addView(iconView, i)` with the raw `i` from
-        `addHolder` must be clamped."""
+    def test_monitor_device_info_right_icon_insertion_belongs_to_systemui(self):
+        """#660: a holder index must never be used to insert a module view by hand."""
         text = read("tv/withaibuild/customiuizer/mods/SystemUIStatusBarHooks.kt")
-        body = function_body(text, "MonitorDeviceInfoHook")
-        # Find the `addHolder` `before` callback.
-        add_holder_match = re.search(
-            r'hookAllMethods\("com\.android\.systemui\.statusbar\.phone\.StatusBarIconController\\\$IconManager".*?,\s*"addHolder".*?\{.*?\n\s*\}\n\s*\}\)\s*\}',
-            body,
-            re.S,
-        )
-        if not add_holder_match:
-            self.fail("MonitorDeviceInfoHook addHolder hook not found")
-        block = add_holder_match.group(0)
-        m = re.search(r"mGroup\.addView\(iconView,\s*(.+?)\)", block)
-        self.assertIsNotNone(m, "mGroup.addView(iconView, i) not found")
-        index_expr = m.group(1)
-        self.assertTrue(
-            any(k in index_expr for k in ("coerceIn", "coerceAtMost", "minOf", "Math.min")),
-            f"MonitorDeviceInfo add index is not clamped: {index_expr}",
-        )
+        install = function_body(text, "MonitorDeviceInfoHook")
+        right = function_body(text, "installRightReadings")
+        self.assertIn("installRightReadings(", install)
+        self.assertIn('"setNetworkSpeedIcon"', right)
+        self.assertIn('"applyNetworkSpeedState"', right)
+        self.assertNotIn('"addHolder"', text)
+        self.assertNotIn('"mType"', right)
+        self.assertNotRegex(right, r"\baddView\s*\(")
+        # The left path still adds a child directly. Its bounds check is tested below.
+        self.assertEqual(re.findall(r"(\w+)\.addView\s*\(", install), ["leftIconsContainer"])
+
     def test_monitor_device_info_left_icon_add_index_is_clamped(self):
         text = read("tv/withaibuild/customiuizer/mods/SystemUIStatusBarHooks.kt")
         body = function_body(text, "MonitorDeviceInfoHook")

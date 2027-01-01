@@ -1,0 +1,100 @@
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:app="http://schemas.android.com/apk/res-auto">
+
+	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+		android:key="pref_key_system_vpnauto_enabled"
+		android:title="@string/enable_mod"
+		android:summary="@string/system_vpnauto_enable_summary"
+		android:defaultValue="false" />
+	<tv.withaibuild.customiuizer.prefs.PreferenceEx
+		android:key="pref_key_system_vpnauto_status"
+		android:title="@string/system_vpnauto_status"
+		android:summary="@string/system_vpnauto_disabled" />
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/system_vpnauto_target">
+		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
+			android:key="pref_key_system_vpnauto_kind"
+			android:title="@string/system_vpnauto_source"
+			android:entries="@array/system_vpnauto_kinds"
+			android:entryValues="@array/system_vpnauto_kind_values"
+			android:defaultValue="app" />
+		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
+			android:key="pref_key_system_vpnauto_client"
+			android:title="@string/system_vpnauto_client"
+			android:summary="@string/system_vpnauto_client_summary" />
+		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
+			android:key="pref_key_system_vpnauto_profile"
+			android:title="@string/system_vpnauto_profile"
+			android:summary="@string/system_vpnauto_unavailable" />
+	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/system_vpnauto_rules">
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="pref_key_system_vpnauto_apps"
+			android:title="@string/system_vpnauto_apps"
+			android:summary="@string/system_vpnauto_apps_summary" />
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_vpnauto_close"
+			android:title="@string/system_vpnauto_close"
+			android:summary="@string/system_vpnauto_close_summary"
+			android:defaultValue="true" />
+		<tv.withaibuild.customiuizer.prefs.SeekBarPreference
+			android:key="pref_key_system_vpnauto_delay"
+			android:title="@string/system_vpnauto_delay"
+			android:summary="@string/system_vpnauto_delay_summary"
+			android:dependency="pref_key_system_vpnauto_close"
+			android:defaultValue="3"
+			app:minValue="0"
+			app:maxValue="30"
+			app:stepValue="1"
+			app:format="@string/format_d_s" />
+	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:title="@string/system_vpnauto_networks">
+		<tv.withaibuild.customiuizer.prefs.ListPreferenceEx
+			android:key="pref_key_system_vpnauto_network_mode"
+			android:title="@string/system_vpnauto_network_mode"
+			android:summary="@string/system_vpnauto_networks_summary"
+			android:entries="@array/system_vpnauto_network_modes"
+			android:entryValues="@array/system_vpnauto_network_mode_values"
+			android:defaultValue="exclude"
+			app:searchKeywords="@string/system_vpnauto_networks" />
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_vpnauto_exclude_mobile"
+			android:title="@string/system_vpnauto_mobile"
+			android:defaultValue="false" />
+		<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
+			android:key="pref_key_system_vpnauto_exclude_wifi"
+			android:title="@string/system_vpnauto_all_wifi"
+			android:defaultValue="false"
+			android:disableDependentsState="true" />
+		<androidx.preference.MultiSelectListPreference
+			android:key="pref_key_system_vpnauto_exclude_networks"
+			android:title="@string/system_vpnauto_wifi_list"
+			app:isPreferenceVisible="false" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="pref_key_system_vpnauto_current"
+			android:title="@string/system_vpnauto_current"
+			android:summary="@string/system_vpnauto_current_summary"
+			android:dependency="pref_key_system_vpnauto_exclude_wifi" />
+		<tv.withaibuild.customiuizer.prefs.PreferenceEx
+			android:key="pref_key_system_vpnauto_add"
+			android:title="@string/system_vpnauto_add_wifi"
+			android:summary="@string/system_vpnauto_wifi_summary"
+			android:dependency="pref_key_system_vpnauto_exclude_wifi"
+			app:searchKeywords="@string/system_vpnauto_bssid" />
+	</tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx>
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceCategoryEx
+		android:key="pref_key_system_vpnauto_wifi_list"
+		android:title="@string/system_vpnauto_wifi_list"
+		android:dependency="pref_key_system_vpnauto_exclude_wifi" />
+
+	<tv.withaibuild.customiuizer.prefs.PreferenceEx
+		android:title="@string/system_vpnauto_protection"
+		android:summary="@string/system_vpnauto_protection_summary"
+		android:selectable="false" />
+</PreferenceScreen>

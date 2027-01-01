@@ -3,6 +3,7 @@ package tv.withaibuild.customiuizer.mods
 import android.animation.ObjectAnimator
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.res.Resources
 import android.os.Bundle
 import android.os.Handler
 import android.view.MotionEvent
@@ -196,26 +197,53 @@ object SystemDisplayAndWindowHooks {
         ModuleHelper.findAndHookMethodSilently(ccCls, "showWirelessRapidChargeAnimation", hook)
     }
 
-    private var mMaximumBacklight = 0f
-    private var mMinimumBacklight = 0f
-    private var backlightMaxLevel = 0
+    internal class BrightnessClamp : MethodHook() {
+        private class Range(val level: Int, val min: Float, val max: Float) {
+            fun linear(percent: Int) = HookUtils.convertGammaToLinearFloat(percent / 100f * level, level, min, max)
+        }
 
-    private fun constrainValue(value: Float): Float {
-        var v = value
-        if (v < 0) v = 0f
-        if (v > 1) v = 1f
+        @Volatile private var range: Range? = null
 
-        val limitmin = MainModule.mPrefs.getBoolean("system_autobrightness_limitmin")
-        val limitmax = MainModule.mPrefs.getBoolean("system_autobrightness_limitmax")
-        val minPct = MainModule.mPrefs.getInt("system_autobrightness_min", 25)
-        val maxPct = MainModule.mPrefs.getInt("system_autobrightness_max", 75)
+        fun loadRange(res: Resources): Boolean {
+            val next = try {
+                readRange(res)
+            } catch (_: Resources.NotFoundException) {
+                null
+            }
+            range = next
+            return next != null
+        }
 
-        val min = HookUtils.convertGammaToLinearFloat(minPct / 100f * backlightMaxLevel, backlightMaxLevel, mMinimumBacklight, mMaximumBacklight)
-        val max = HookUtils.convertGammaToLinearFloat(maxPct / 100f * backlightMaxLevel, backlightMaxLevel, mMinimumBacklight, mMaximumBacklight)
+        private fun readRange(res: Resources): Range? {
+            fun integer(name: String, pkg: String): Int? {
+                val id = res.getIdentifier(name, "integer", pkg)
+                return if (id == 0) null else res.getInteger(id)
+            }
+            val bits = integer("config_backlightBit", "android.miui") ?: return null
+            if (bits !in 2..30) return null
+            val level = (1 shl bits) - 1
+            val min = integer("config_screenBrightnessSettingMinimum", "android") ?: return null
+            val max = integer("config_screenBrightnessSettingMaximum", "android") ?: return null
+            if (min < 1 || min >= max || max > level) return null
+            val span = (level - 1).toFloat()
+            return Range(level, (min - 1) / span, (max - 1) / span)
+        }
 
-        if (limitmin && v < min) v = min
-        if (limitmax && v > max) v = max
-        return v
+        override fun after(param: AfterHookCallback) {
+            val bounds = range ?: return
+            if (param.throwable != null || param.isSkipped) return
+            val result = param.result as? Float ?: return
+            if (!result.isFinite() || result < 0) return
+            val prefs = MainModule.mPrefs
+            var value = result.coerceAtMost(1f)
+            if (prefs.getBoolean("system_autobrightness_limitmin")) {
+                value = value.coerceAtLeast(bounds.linear(prefs.getInt("system_autobrightness_min", 25)))
+            }
+            if (prefs.getBoolean("system_autobrightness_limitmax")) {
+                value = value.coerceAtMost(bounds.linear(prefs.getInt("system_autobrightness_max", 75)))
+            }
+            param.result = value
+        }
     }
 
     enum class AutoBrightnessVariant {
@@ -244,14 +272,7 @@ object SystemDisplayAndWindowHooks {
         lpparam: SystemServerStartingParam,
         variant: AutoBrightnessVariant = AutoBrightnessVariant.AUTOMATIC_BRIGHTNESS_CONTROLLER
     ) {
-        val clampHook = object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                val result = param.result as? Float ?: return
-                if (result >= 0) {
-                    param.result = constrainValue(result)
-                }
-            }
-        }
+        val clampHook = BrightnessClamp()
         val installer = autoBrightnessInstallerForTest
         when (variant) {
             AutoBrightnessVariant.AUTOMATIC_BRIGHTNESS_CONTROLLER ->
@@ -263,14 +284,12 @@ object SystemDisplayAndWindowHooks {
 
     private fun installAutomaticBrightness(
         lpparam: SystemServerStartingParam,
-        clampHook: MethodHook,
+        clampHook: BrightnessClamp,
         seam: AutoBrightnessInstaller?
     ) {
         if (seam != null) {
             seam.loadBacklightRange()
-        } else {
-            loadBacklightRange()
-        }
+        } else if (!clampHook.loadRange(Resources.getSystem())) return
         val constructorHook = object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 XposedHelpers.setLongField(param.thisObject, "mBrighteningLightDebounceConfig", 1000L)
@@ -289,12 +308,12 @@ object SystemDisplayAndWindowHooks {
 
     private fun installDisplayPowerController(
         lpparam: SystemServerStartingParam,
-        clampHook: MethodHook,
+        clampHook: BrightnessClamp,
         seam: AutoBrightnessInstaller?
     ) {
         val constructorHook = object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                loadBacklightRange()
+                clampHook.loadRange(Resources.getSystem())
             }
         }
         val dpc = "com.android.server.display.DisplayPowerController"
@@ -305,16 +324,6 @@ object SystemDisplayAndWindowHooks {
             ModuleHelper.findAndHookMethod(dpc, lpparam.classLoader, "clampScreenBrightness", Float::class.javaPrimitiveType, clampHook)
             ModuleHelper.hookAllConstructors(dpc, lpparam.classLoader, constructorHook)
         }
-    }
-
-    private fun loadBacklightRange() {
-        val res = android.content.res.Resources.getSystem()
-        val minBrightnessLevel = res.getInteger(res.getIdentifier("config_screenBrightnessSettingMinimum", "integer", "android"))
-        val maxBrightnessLevel = res.getInteger(res.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android"))
-        val backlightBit = res.getInteger(res.getIdentifier("config_backlightBit", "integer", "android.miui"))
-        backlightMaxLevel = (1 shl backlightBit) - 1
-        mMinimumBacklight = (minBrightnessLevel - 1) * 1.0f / (backlightMaxLevel - 1)
-        mMaximumBacklight = (maxBrightnessLevel - 1) * 1.0f / (backlightMaxLevel - 1)
     }
 
     @JvmStatic

@@ -34,6 +34,17 @@ class RomCatalogTest(unittest.TestCase):
         body = (bytes(20) if stale else hashlib.sha1(payload, usedforsecurity=False).digest()) + payload
         return b"dex\n039\0" + zlib.adler32(body).to_bytes(4, "little") + body
 
+    def test_codex_executable_is_used_when_not_on_path(self):
+        config = self.root / "config.toml"
+        binary = self.root / "dexsql.exe"
+        binary.touch()
+        config.write_text(f'[mcp_servers.dexsql]\ncommand = "{binary.as_posix()}"\n', encoding="utf-8")
+        env = dict(catalog.os.environ, CODEX_HOME=str(self.root), DEXSQL_EXE="")
+        with patch.object(catalog.os, "environ", env), patch.object(shutil, "which", return_value=None):
+            self.assertEqual(Path(catalog.dexsql_executable()), binary)
+            catalog.os.environ["DEXSQL_EXE"] = "override"
+            self.assertEqual(catalog.dexsql_executable(), "override")
+
     def test_one_session_keeps_descriptor_delimiters_and_all_queries(self):
         with zipfile.ZipFile(self.path, "w") as archive:
             archive.writestr("classes.dex", self.dex(b"example"))
@@ -61,6 +72,50 @@ class RomCatalogTest(unittest.TestCase):
         sql = ["--sql=" + q for q in queries]
         self.assertEqual([base + sql, base + sql[:2], base + sql[2:], base + sql[2:3]],
                          [call.args[0] for call in run.call_args_list])
+
+    def test_decode_uses_the_declaring_file_even_when_a_reference_precedes_it(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"reference"))
+            archive.writestr("classes2.dex", self.dex(b"definition"))
+        name = "Lpkg/Clock;->updateTime()V"
+        target = {"file_id": 1, "method_descriptor": name}
+        args = [str(self.root), "services", "--decode", name, "--decode", name]
+        found = catalog.subprocess.CompletedProcess([], 0, json.dumps(target).encode())
+        with patch.object(catalog.subprocess, "run", side_effect=[found, catalog.subprocess.CompletedProcess([], 0)]) as run, \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(0, catalog.main(args))
+        lookup, decode = [call.args[0] for call in run.call_args_list]
+        self.assertIn("FROM class_methods", lookup[-1])
+        self.assertEqual(lookup[-1].count(name), 1)
+        self.assertEqual(decode[1:], ["decode", "--input", str(self.path), "--file-id", "1", "--method", name])
+        for rows in ([], [target, dict(target, file_id=0)]):
+            data = "\n".join(map(json.dumps, rows)).encode()
+            with self.subTest(rows=rows), patch.object(catalog.subprocess, "run",
+                    return_value=catalog.subprocess.CompletedProcess([], 0, data)) as run, \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(1, catalog.main(args))
+                run.assert_called_once()
+
+    def test_decode_rejects_unverified_code_and_ambiguous_input(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"corrupt", stale=True))
+            archive.writestr("classes2.dex", self.dex(b"ok"))
+        name = "Lpkg/C;->f()I"
+        with patch.object(catalog.subprocess, "run") as run, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            for args in (["services", "--decode", name], ["services", "settings", "--decode", name],
+                         ["services", "--dex", "classes2.dex", "--decode", "f"]):
+                self.assertEqual(1, catalog.main([str(self.root), *args]))
+            run.assert_not_called()
+        data = json.dumps({"method_descriptor": name, "file_id": 0}).encode()
+        with patch.object(catalog.subprocess, "run", side_effect=[
+                catalog.subprocess.CompletedProcess([], 0, data), catalog.subprocess.CompletedProcess([], 9)]) as run, \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(9, catalog.main([str(self.root), "services", "--dex", "classes2.dex", "--decode", name]))
+        first, second = [call.args[0] for call in run.call_args_list]
+        selected = Path(second[second.index("--input") + 1])
+        self.assertEqual(first[first.index("--input") + 1], str(selected))
+        self.assertEqual(selected.name, "classes2.dex")
+        self.assertFalse(selected.exists())
 
     def test_wrong_sdk_and_damaged_secondary_dex_stop_before_query(self):
         with zipfile.ZipFile(self.path, "w") as archive:
@@ -192,8 +247,12 @@ class RomCatalogTest(unittest.TestCase):
 
         def reply(exe, command, *args):
             self.assertNotIn("--trusted-input", args)
+            if command == "query-cache":
+                self.assertEqual(args[args.index("--input") + 1], self.path)
+                self.assertEqual(args[args.index("--mode") + 1], "table")
+                self.assertEqual(args[args.index("--cache-file") + 1].name, "cache.dxa3")
             if command == "prepare-cache":
-                (Path(args[-1]) / "cache.dxc2").write_bytes(b"cache")
+                (Path(args[-1]) / "cache.dxa3").write_bytes(b"cache")
             elif "entry_name FROM dex_files" in args[-1]:
                 return "| entry_name |\n| classes.dex |"
             else:
@@ -217,9 +276,139 @@ class RomCatalogTest(unittest.TestCase):
         self.path.write_bytes(b"new archive")
         self.index(*args, "--rom", "zeus", error="Host changed")
 
+    @patch.object(rom_index, "engine", return_value=("dexsql", "v2"))
+    @patch.object(rom_index, "run")
+    def test_direct_query_requires_verified_entries_and_unchanged_source(self, run, _engine):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"body"))
+        run.side_effect = ["", "| entry_name |", "", "| entry_name |\n| classes.dex |", "| dex_row |\n| V41:V42 |"]
+        self.index("update", error="Unexpected DexSQL entries")
+        result = self.index("update")
+        self.assertEqual((result["built"], result["direct"], result["caches"]), (0, 1, 0))
+        self.index("update")
+        args = ["search", "class", "Type", "--component", "services"]
+        self.assertEqual(self.index(*args)["queries"][0]["results"][0]["rows"], [["A", "B"]])
+        self.assertEqual(run.call_args.args[1:6], ("query", "--input", self.path, "--mode", "table"))
+        self.assertEqual(self.index(*args)["answer_hits"], 1)
+        self.path.write_bytes(b"changed")
+        self.index(*args, error="Host changed")
+
+    @patch.object(rom_index, "engine", return_value=("dexsql", "v2"))
+    @patch.object(rom_index, "run")
+    def test_index_splits_long_commands_and_never_caches_a_partial_answer(self, run, _engine):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"body"))
+        too_long = OSError()
+        too_long.winerror = 206
+        run.side_effect = ["", "| entry_name |\n| classes.dex |"]
+        self.index("update")
+        args = ["compare", "class", "TypeA", "TypeB", "--component", "services", "--limit", "1"]
+        first, second = "| dex_row |\n| V41:V42 |", "| dex_row |\n| V43:V44 |"
+        run.side_effect = [too_long, first, ValueError("batch failed")]
+        self.index(*args, error="batch failed")
+        self.assertEqual(self.index("status")["answers"], 0)
+        run.side_effect = [too_long, first, second]
+        result = self.index(*args)
+        self.assertEqual(result["dexsql_calls"], 2)
+        self.assertEqual([q["results"][0]["rows"] for q in result["queries"]], [[["A", "B"]], [["C", "D"]]])
+        self.assertEqual(self.index(*args)["answer_hits"], 2)
+
     def test_incomplete_dexsql_batch_is_not_an_empty_result(self):
         with self.assertRaisesRegex(ValueError, "Expected 2"):
             rom_index.tables("| dex_row |", 2)
+
+    def vpn_automation_db(self):
+        sql = (catalog.SQL / "vpn_automation_contract.sql").read_text(encoding="utf-8")
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE dex_files(file_id,entry_name);
+            INSERT INTO dex_files VALUES (1,'classes2.dex');
+            CREATE TABLE class_methods(file_id,class_descriptor,method_name,method_descriptor);
+            CREATE TABLE class_fields(class_descriptor,field_name,field_descriptor);
+            CREATE TABLE method_calls(method_class,method_name,method,callee_class,callee_name,callee);
+        """)
+        return db, list(catalog.statements(sql))
+
+    def test_vpn_automation_matches_both_sdk33_connectivity_owners(self):
+        db, queries = self.vpn_automation_db()
+        owners = ("Lcom/android/server/ConnectivityService;",
+                  "Landroid/net/connectivity/com/android/server/ConnectivityService;",
+                  "Lexample/ConnectivityService;")
+        name = "callCallbackForRequest"
+        callee = "createWithLocationInfoSanitizedIfNecessaryWhenParceled"
+        for owner in owners:
+            db.execute("INSERT INTO class_methods VALUES (1,?,?,?)", (owner, name, owner + name))
+            db.execute("INSERT INTO method_calls VALUES (?,?,?,?,?,?)",
+                       (owner, name, owner + name, owner, callee, owner + callee))
+        methods, fields, calls = [db.execute(query).fetchall() for query in queries]
+        self.assertCountEqual([("classes2.dex", owner + name) for owner in owners[:2]], methods)
+        self.assertEqual([], fields)
+        self.assertCountEqual([(owner + name, owner + callee) for owner in owners[:2]], calls)
+
+    def test_wifi_state_reads_and_worker_waits_have_distinct_owners(self):
+        db, queries = self.vpn_automation_db()
+        service = "Lcom/android/server/wifi/WifiServiceImpl;"
+        runner = "Lcom/android/server/wifi/WifiThreadRunner;"
+        block = "Lcom/android/server/wifi/WifiThreadRunner$BlockingRunnable;"
+        warden = "Lcom/android/server/wifi/ActiveModeWarden;"
+        reads = (
+            (service, "getWifiEnabledState", warden, "getWifiState()I"),
+            (warden, "getWifiState", "Ljava/util/concurrent/atomic/AtomicInteger;", "get()I"),
+            (service, "getConnectionInfo", runner, "call"),
+            (service, "getScanResults", runner, "call"),
+            (service, "startScan", runner, "call"),
+            (runner, "call", runner, "runWithScissors"),
+            (runner, "runWithScissors", block, "postAndWait"),
+            (block, "postAndWait", "Ljava/lang/Object;", "wait(J)V"),
+        )
+        unrelated = (
+            ("Lexample/WifiServiceImpl;", "startScan", runner, "call"),
+            (service, "doSomethingElse", runner, "call"),
+            (runner, "post", "Landroid/os/Handler;", "post"),
+        )
+        for owner, method, target, name in reads + unrelated:
+            db.execute("INSERT INTO class_methods VALUES (1,?,?,?)", (owner, method, owner + method))
+            db.execute("INSERT INTO method_calls VALUES (?,?,?,?,?,?)",
+                       (owner, method, owner + method, target, name.split("(")[0], target + "->" + name))
+        methods, fields, calls = [db.execute(query).fetchall() for query in queries]
+        self.assertCountEqual([("classes2.dex", owner + method) for owner, method, _, _ in reads], methods)
+        self.assertEqual([], fields)
+        self.assertCountEqual([(o + m, target + "->" + n) for o, m, target, n in reads], calls)
+
+    def test_toggle_queries_share_one_verified_input_and_keep_service_owners(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("classes.dex", self.dex(b"example"))
+        with patch.object(catalog, "run_queries", return_value=0) as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(0, catalog.main([str(self.root), "services", "--query", "radio_actions",
+                                              "--query", "system_toggles", "--query", "radio_actions"]))
+        run.assert_called_once()
+        command, queries = run.call_args.args
+        self.assertEqual(1, command.count("--input"))
+        radio = list(catalog.statements((catalog.SQL / "radio_actions.sql").read_text(encoding="utf-8")))
+        self.assertEqual(radio, queries[:len(radio)])
+        methods, calls, fields = queries[len(radio):]
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE dex_files(file_id,entry_name);
+            INSERT INTO dex_files VALUES (1,'classes.dex');
+            CREATE TABLE class_methods(file_id,class_descriptor,method_name,method_descriptor);
+            CREATE TABLE method_calls(method_class,method_name,method,callee_name,callee);
+            CREATE TABLE method_field_accesses(method_class,method_name,method,field_name,field,using_type);
+        """)
+        rotation = "Lcom/android/server/wm/DisplayRotation;"
+        for owner in (rotation, "Lexample/DisplayRotation;"):
+            name = owner + "->freezeRotation(I)V"
+            db.execute("INSERT INTO class_methods VALUES (1,?,'freezeRotation',?)", (owner, name))
+            db.execute("INSERT INTO method_calls VALUES (?,'freezeRotation',?,'setUserRotation',?)",
+                       (owner, name, owner + "->setUserRotation(II)V"))
+            db.execute("INSERT INTO method_field_accesses VALUES (?,'freezeRotation',?,'mRotation',?,'read')",
+                       (owner, name, owner + "->mRotation:I"))
+        method = rotation + "->freezeRotation(I)V"
+        self.assertEqual([("classes.dex", method)], db.execute(methods).fetchall())
+        self.assertEqual([(method, rotation + "->setUserRotation(II)V")], db.execute(calls).fetchall())
+        self.assertEqual([(method, "read", rotation + "->mRotation:I")], db.execute(fields).fetchall())
 
     def test_bundled_queries_are_complete(self):
         for name in catalog.QUERIES:

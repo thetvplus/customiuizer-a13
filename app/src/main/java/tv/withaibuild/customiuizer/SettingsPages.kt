@@ -41,6 +41,7 @@ internal object SettingsPages {
         Page(R.xml.prefs_system_alarmonlock, "pref_key_system_lsalarm_cat", ::SubFragment),
         Page(R.xml.prefs_system_secureqs, "pref_key_system_secureqs_cat", ::SubFragment),
         Page(R.xml.prefs_system_screenshot, "pref_key_system_screenshot_cat", ::System_ScreenshotConfig),
+        Page(R.xml.prefs_system_vpnauto, "pref_key_system_vpnauto_cat", ::System_VpnAutoSwitch),
         Page(R.xml.prefs_system_airplanemode, "pref_key_system_airplanemodeconfig", ::System_AirplaneModeConfig),
         Page(R.xml.prefs_various_calluibright, "pref_key_various_calluibright_cat", ::Various_CallUIBright),
         Page(R.xml.prefs_various_hiddenfeatures, "pref_key_various_hiddenfeatures_cat", ::Various_HiddenFeatures),

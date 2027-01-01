@@ -9,6 +9,12 @@ open class Bundle {
 
     constructor()
     constructor(capacity: Int)
+    constructor(source: Bundle) {
+        ints.putAll(source.ints)
+        strings.putAll(source.strings)
+        longs.putAll(source.longs)
+        objects.putAll(source.objects)
+    }
 
     open fun putInt(key: String, value: Int) {
         ints[key] = value

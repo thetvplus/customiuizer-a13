@@ -1,9 +1,13 @@
 package com.android.systemui.miui.volume
 
+import android.animation.ObjectAnimator
 import android.content.Context
+import android.view.View
 import android.view.Window
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.accessibility.AccessibilityManager
+import android.widget.SeekBar
+import com.android.systemui.plugins.VolumeDialogController
 
 object Util {
     @JvmField var sIsNotificationSingle = false
@@ -24,6 +28,33 @@ class MiuiVolumeDialogImpl(@JvmField var mAccessibilityMgr: AccessibilityManager
     @JvmField var mExpanded = false
     @JvmField var mWindow: Window? = null
     @JvmField var mShowing = false
+    var mDialogView: View? = null
+    var mActiveStream = 3
+    val mColumns = mutableListOf<VolumeColumn>()
+
+    class VolumeColumn(val stream: Int, val slider: SeekBar, var ss: VolumeDialogController.StreamState?) {
+        var tracking = false
+        var anim: ObjectAnimator? = null
+        var animTargetProgress = 0
+    }
+
+    inner class VolumeSeekBarChangeListener(val mColumn: VolumeColumn) {
+        fun onProgressChanged(slider: SeekBar, progress: Int, fromUser: Boolean) = Unit
+    }
+
+    var mState: VolumeDialogController.State? = null
+
+    private fun onStateChangedH(state: VolumeDialogController.State) {
+        mState = state
+        mActiveStream = state.activeStream
+    }
+
+    private fun dismissH(reason: Int) {
+        mShowing = false
+    }
+
+    fun destroy() = Unit
+
     var lastBlur = -1f
     var animations = 0
     var updates = 0

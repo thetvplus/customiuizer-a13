@@ -24,8 +24,8 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
 import android.os.Message
+import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
@@ -51,10 +51,10 @@ import android.widget.Toast
 import androidx.core.content.edit
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
-import miui.process.ForegroundInfo
 import miui.process.ProcessManager
 import tv.withaibuild.customiuizer.MainModule
 import tv.withaibuild.customiuizer.R
+import tv.withaibuild.customiuizer.mods.catalog.ProcessTarget
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.BeforeHookCallback
@@ -66,13 +66,13 @@ import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.text.SimpleDateFormat
 import java.util.ArrayList
 import java.util.Arrays
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.atomic.AtomicBoolean
 
 @SuppressLint("StaticFieldLeak")
 object Various {
@@ -81,12 +81,58 @@ object Various {
         "com.lbe.security.miui", "com.miui.securitycenter", "com.miui.packageinstaller"
     )
 
+    private fun protectedApp(pkg: String) = pkg in MIUI_CORE_APPS || ProcessTarget.Launcher.matches(pkg)
+
+    private const val APP_INFO_ROW = "customiuizer.appInfoRow"
+
+    private class AppInfoPage(
+        val fragment: Any, val screen: Any, val activity: Activity, val pkg: String, val app: ApplicationInfo, val version: Long
+    )
+
+    // Additional fields must not retain the host through its preference hierarchy.
+    private class AppInfoRow(val key: String, val title: String, page: AppInfoPage) {
+        private val fragment = WeakReference(page.fragment)
+        private val screen = WeakReference(page.screen)
+        private val activity = WeakReference(page.activity)
+        private val pkg = page.pkg
+        private val uid = page.app.uid
+
+        fun belongsTo(page: AppInfoPage) = fragment.get() === page.fragment && screen.get() === page.screen &&
+            activity.get() === page.activity && pkg == page.pkg && uid == page.app.uid
+    }
+
+    private class AppInfoAccess(fragment: Class<*>, private val host: Class<*>) {
+        private val info = fragment.declaredFields.single {
+            it.type == PackageInfo::class.java && !Modifier.isStatic(it.modifiers)
+        }.apply { isAccessible = true }
+        private val getActivity = fragment.getMethod("getActivity")
+        private val arguments = fragment.getMethod("getArguments")
+        private val screen = fragment.getMethod("getPreferenceScreen")
+        val find = fragment.getMethod("findPreference", CharSequence::class.java)
+        val add = XposedHelpers.findMethodsByExactParameters(
+            fragment, Void.TYPE, String::class.java, String::class.java, String::class.java
+        ).single { !Modifier.isStatic(it.modifiers) }
+
+        fun current(fragment: Any): AppInfoPage? {
+            val activity = getActivity.invoke(fragment) as? Activity ?: return null
+            if (!host.isInstance(activity) || activity.isFinishing || activity.isDestroyed) return null
+            val args = arguments.invoke(fragment) as? Bundle ?: return null
+            val target = info.get(fragment) as? PackageInfo ?: return null
+            val pkg = args.getString("am_app_pkgname") ?: return null
+            val app = target.applicationInfo ?: return null
+            if (pkg.isBlank() || pkg != target.packageName || pkg != app.packageName ||
+                app.uid < 0 || app.uid != args.getInt("am_app_uid", -1)) return null
+            return AppInfoPage(fragment, screen.invoke(fragment) ?: return null, activity, pkg, app, target.longVersionCode)
+        }
+    }
+
     @JvmStatic
     fun AppInfoHook(lpparam: PackageReadyParam) {
         val loader = lpparam.classLoader
         val fragmentClass = XposedHelpers.findClassIfExists(
             "com.miui.appmanager.fragment.AMAppInformationFragment", loader
         ) ?: return
+        val activityClass = XposedHelpers.findClassIfExists("com.miui.appmanager.AMAppInfomationActivity", loader) ?: return
         val preferenceClass = XposedHelpers.findClassIfExists("androidx.preference.Preference", loader) ?: return
         val create = XposedHelpers.findMethodExactIfExists(
             fragmentClass, "onCreatePreferences", Bundle::class.java, String::class.java
@@ -94,109 +140,79 @@ object Various {
         val click = XposedHelpers.findMethodExactIfExists(
             fragmentClass, "onPreferenceTreeClick", preferenceClass
         )?.takeIf { it.returnType == Boolean::class.javaPrimitiveType } ?: return
-        val (packageField, addPreference, getActivity) = try {
-            val packageField = XposedHelpers.findFirstFieldByExactType(fragmentClass, PackageInfo::class.java)
-            val addPreference = XposedHelpers.findMethodsByExactParameters(
-                fragmentClass, Void.TYPE, String::class.java, String::class.java, String::class.java
-            ).singleOrNull() ?: return
-            val getActivity = fragmentClass.getMethod("getActivity")
-            if (!Activity::class.java.isAssignableFrom(getActivity.returnType)) return
-            Triple(packageField, addPreference, getActivity)
+        val access = try {
+            AppInfoAccess(fragmentClass, activityClass)
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             return
         }
-        val clickHandle = ModuleHelper.hookMethod(click, appInfoPreferenceClickHook(packageField, getActivity)) ?: return
+        val clickHandle = ModuleHelper.hookMethod(click, appInfoPreferenceClickHook(access)) ?: return
         val createHandle = ModuleHelper.hookMethod(create, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
                 if (param.throwable != null) return
                 val fragment = param.thisObject ?: return
-                val info = packageField.get(fragment) as? PackageInfo ?: return
-                val activity = getActivity.invoke(fragment) as? Activity ?: return
-                val resources = ModuleHelper.getModuleRes(activity)
-                fun row(key: String, title: Int, value: String?) {
-                    addPreference.invoke(fragment, key, resources.getString(title), value)
+                val page = access.current(fragment) ?: return
+                val resources = ModuleHelper.getModuleRes(page.activity)
+                fun row(key: String, title: Int, value: String, clickable: Boolean = false) {
+                    if (access.find.invoke(fragment, key) != null) return
+                    val label = resources.getString(title)
+                    access.add.invoke(fragment, key, label, value)
+                    if (!clickable) return
+                    val preference = access.find.invoke(fragment, key) ?: return
+                    XposedHelpers.setAdditionalInstanceField(preference, APP_INFO_ROW, AppInfoRow(key, label, page))
                 }
-                val app = info.applicationInfo
-                row("apk_versioncode", R.string.appdetails_apk_version_code, info.versionCode.toString())
-                row("apk_filename", R.string.appdetails_apk_file, app?.sourceDir)
-                row("data_path", R.string.appdetails_data_path, app?.dataDir)
-                row("app_uid", R.string.appdetails_app_uid, app?.uid?.toString())
-                row("target_sdk", R.string.appdetails_sdk, app?.targetSdkVersion?.toString())
-                row("open_in_store", R.string.appdetails_playstore, "")
-                row("launch_app", R.string.appdetails_launch, "")
+                row("apk_versioncode", R.string.appdetails_apk_version_code, page.version.toString())
+                row("apk_filename", R.string.appdetails_apk_file, page.app.sourceDir.orEmpty(), clickable = true)
+                row("data_path", R.string.appdetails_data_path, page.app.dataDir.orEmpty(), clickable = true)
+                row("app_uid", R.string.appdetails_app_uid, page.app.uid.toString())
+                row("target_sdk", R.string.appdetails_sdk, page.app.targetSdkVersion.toString())
+                row("open_in_store", R.string.appdetails_playstore, "", clickable = true)
+                row("launch_app", R.string.appdetails_launch, "", clickable = true)
             }
         })
         if (createHandle == null) clickHandle.unhook()
     }
 
-    private fun appInfoPreferenceClickHook(packageField: Field, getActivity: Method) = object : MethodHook() {
+    private fun appInfoPreferenceClickHook(access: AppInfoAccess) = object : MethodHook() {
         override fun before(param: BeforeHookCallback) {
-            val frag = param.thisObject ?: return
+            val fragment = param.thisObject ?: return
             val preference = param.getArg(0) ?: return
-            val key = XposedHelpers.callMethod(preference, "getKey") as? String ?: return
-            if (key != "apk_filename" && key != "data_path" && key != "open_in_store" && key != "launch_app") return
-            val act = getActivity.invoke(frag) as? Activity ?: return
-            val packageInfo = packageField.get(frag) as? PackageInfo ?: return
-            when (key) {
-                "apk_filename" -> {
-                    val title = XposedHelpers.callMethod(preference, "getTitle") as? CharSequence
-                    (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-                        ClipData.newPlainText(title, packageInfo.applicationInfo?.sourceDir)
-                    )
-                    Toast.makeText(act, act.resources.getIdentifier("app_manager_copy_pkg_to_clip", "string", act.packageName), Toast.LENGTH_SHORT).show()
-                    param.returnAndSkip(true)
-                }
-                "data_path" -> {
-                    val title = XposedHelpers.callMethod(preference, "getTitle") as? CharSequence
-                    (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(
-                        ClipData.newPlainText(title, packageInfo.applicationInfo?.dataDir)
-                    )
-                    Toast.makeText(act, act.resources.getIdentifier("app_manager_copy_pkg_to_clip", "string", act.packageName), Toast.LENGTH_SHORT).show()
-                    param.returnAndSkip(true)
+            val row = XposedHelpers.getAdditionalInstanceField(preference, APP_INFO_ROW) as? AppInfoRow ?: return
+            val page = access.current(fragment) ?: return
+            if (!row.belongsTo(page) || access.find.invoke(fragment, row.key) !== preference) return
+            // Only module-created actions carry a binding. A failed launch must not dispatch a second click.
+            param.returnAndSkip(true)
+            val act = page.activity
+            when (row.key) {
+                "apk_filename", "data_path" -> {
+                    val path = if (row.key == "apk_filename") page.app.sourceDir else page.app.dataDir
+                    if (path.isNullOrEmpty()) return
+                    val clipboard = act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+                    clipboard.setPrimaryClip(ClipData.newPlainText(row.title, path))
+                    val copied = act.resources.getIdentifier("app_manager_copy_pkg_to_clip", "string", act.packageName)
+                    if (copied != 0) Toast.makeText(act, copied, Toast.LENGTH_SHORT).show()
                 }
                 "open_in_store" -> {
-                    try {
-                        val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + packageInfo.packageName))
-                        launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        act.startActivity(launchIntent)
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + packageInfo.packageName))
-                        launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        act.startActivity(launchIntent)
+                    fun open(uri: String) {
+                        act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri + page.pkg))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
                     }
-                    param.returnAndSkip(true)
+                    try {
+                        open("market://details?id=")
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        open("https://play.google.com/store/apps/details?id=")
+                    }
                 }
                 "launch_app" -> {
-                    var launchIntent = act.packageManager.getLaunchIntentForPackage(packageInfo.packageName)
-                    if (launchIntent == null) {
-                        try {
-                            Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.appdetails_nolaunch), Toast.LENGTH_SHORT).show()
-                        } catch (t: Throwable) {
-                            RuntimeFatality.throwIfFatal(t)
-                            XposedHelpers.log(t)
-                        }
+                    val launch = act.packageManager.getLaunchIntentForPackage(page.pkg)
+                    if (launch == null) {
+                        Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.appdetails_nolaunch), Toast.LENGTH_SHORT).show()
                     } else {
-                        var user = 0
-                        try {
-                            val uid = act.intent.getIntExtra("am_app_uid", -1)
-                            user = XposedHelpers.callStaticMethod(UserHandle::class.java, "getUserId", uid) as? Int ?: 0
-                        } catch (t: Throwable) {
-                            RuntimeFatality.throwIfFatal(t)
-                            XposedHelpers.log(t)
-                        }
-
-                        launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        if (user != 0) try {
-                            XposedHelpers.callMethod(act, "startActivityAsUser", launchIntent, XposedHelpers.newInstance(UserHandle::class.java, user))
-                        } catch (t: Throwable) {
-                            RuntimeFatality.throwIfFatal(t)
-                            XposedHelpers.log(t)
-                        } else {
-                            act.startActivity(launchIntent)
-                        }
+                        val user = UserHandle.getUserHandleForUid(page.app.uid)
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        if (user == Process.myUserHandle()) act.startActivity(launch)
+                        else XposedHelpers.callMethod(act, "startActivityAsUser", launch, user)
                     }
-                    param.returnAndSkip(true)
                 }
             }
         }
@@ -204,77 +220,73 @@ object Various {
 
     @JvmStatic
     fun checkBundle(context: Context?, bundle: Bundle?): Bundle? {
-        if (context == null) {
-            XposedHelpers.log("AppsDefaultSortHook", "Context is null!")
-            return null
+        if (context == null) return null
+        val option = MainModule.mPrefs.getStringAsInt("various_appsort", 1)
+        if (option !in 2..4 || bundle?.containsKey("current_sory_type") == true ||
+            bundle?.containsKey("current_sort_type") == true) return bundle
+        // Initial order only. A recreated list owns its saved choice and the caller owns the Bundle.
+        return (bundle?.let(::Bundle) ?: Bundle()).apply {
+            putInt("current_sory_type", option - 1)
+            putInt("current_sort_type", option - 1)
         }
-        var newBundle = bundle ?: Bundle()
-        var order = MainModule.mPrefs.getStringAsInt("various_appsort", 1)
-        order -= 1
-        newBundle.putInt("current_sory_type", order)
-        newBundle.putInt("current_sort_type", order)
-        return newBundle
+    }
+
+    private fun applyInitialSort(param: BeforeHookCallback, context: Context?) {
+        val original = param.getArg(0) as? Bundle
+        val updated = checkBundle(context, original) ?: return
+        if (updated !== original) param.args[0] = updated
     }
 
     @JvmStatic
     fun AppsDefaultSortHook(lpparam: PackageReadyParam) {
-        val onActivityCreatedInstalled = AtomicBoolean(false)
-        val xfragCls = XposedHelpers.findClassIfExists("androidx.fragment.app.Fragment", lpparam.classLoader)
-        val fragmentCls = XposedHelpers.findClassIfExists("android.app.Fragment", lpparam.classLoader)
-        val activityCls = XposedHelpers.findClassIfExists("com.miui.appmanager.AppManagerMainActivity", lpparam.classLoader)
-        if (activityCls != null) {
-            val fragType = findDeclaredFragmentFieldType(activityCls, xfragCls, fragmentCls)
-            if (fragType != null) {
-                tryInstallSortOnActivityCreated(fragType, onActivityCreatedInstalled)
-            }
+        val loader = lpparam.classLoader
+        // ManageFragment consumes the order. AppFragment is a different page in the same activity.
+        XposedHelpers.findClassIfExists("com.miui.appmanager.fragment.ManageFragment", loader)?.let {
+            tryInstallSortOnActivityCreated(it)
+            return
         }
 
-        ModuleHelper.findAndHookMethod("com.miui.appmanager.AppManagerMainActivity", lpparam.classLoader, "onCreate", Bundle::class.java, object : MethodHook() {
+        val activity = XposedHelpers.findClassIfExists("com.miui.appmanager.AppManagerMainActivity", loader) ?: return
+        val androidX = XposedHelpers.findClassIfExists("androidx.fragment.app.Fragment", loader)
+        val platform = XposedHelpers.findClassIfExists("android.app.Fragment", loader)
+        fun fragments(host: Class<*>) = host.declaredFields.filter { field ->
+            !Modifier.isStatic(field.modifiers) &&
+                (androidX?.isAssignableFrom(field.type) == true || platform?.isAssignableFrom(field.type) == true)
+        }
+        fun installList(fields: List<Field>): Boolean {
+            val type = fields.singleOrNull()?.type ?: return false
+            if (type == androidX || type == platform || type.name == "com.miui.appmanager.fragment.AppFragment") return false
+            return tryInstallSortOnActivityCreated(type)
+        }
+        val declared = fragments(activity)
+        if (declared.isNotEmpty()) {
+            installList(declared)
+            return
+        }
+
+        // Older hosts may declare the list only on a runtime subclass, or use the activity itself.
+        ModuleHelper.findAndHookMethod(activity, "onCreate", Bundle::class.java, object : MethodHook() {
+            private var installed = false
             override fun before(param: BeforeHookCallback) {
-                param.args[0] = checkBundle(param.thisObject as? Context, param.getArg(0) as? Bundle)
-                if (onActivityCreatedInstalled.get()) return
-                val runtimeClass = param.thisObject?.javaClass ?: return
-                val fragType = findDeclaredFragmentFieldType(runtimeClass, xfragCls, fragmentCls)
-                if (fragType == null) return
-                tryInstallSortOnActivityCreated(fragType, onActivityCreatedInstalled)
+                if (installed) return
+                val host = param.thisObject as? Activity ?: return
+                val fields = if (host.javaClass == activity) declared else fragments(host.javaClass)
+                if (fields.isEmpty()) applyInitialSort(param, host)
+                else installed = installList(fields)
             }
         })
     }
 
-    private fun findDeclaredFragmentFieldType(
-        hostClass: Class<*>,
-        xfragCls: Class<*>?,
-        fragmentCls: Class<*>?
-    ): Class<*>? {
-        for (field in hostClass.declaredFields) {
-            if ((fragmentCls != null && fragmentCls.isAssignableFrom(field.type)) ||
-                (xfragCls != null && xfragCls.isAssignableFrom(field.type))
-            ) {
-                return field.type
-            }
-        }
-        return null
-    }
-
-    private fun tryInstallSortOnActivityCreated(fragmentClass: Class<*>, installed: AtomicBoolean): Boolean {
-        if (installed.get()) return true
+    private fun tryInstallSortOnActivityCreated(fragmentClass: Class<*>): Boolean {
         return try {
-            val unhooks = XposedHelpers.hookAllMethods(fragmentClass, "onActivityCreated", object : MethodHook() {
+            val created = XposedHelpers.findMethodExactIfExists(fragmentClass, "onActivityCreated", Bundle::class.java)
+                ?.takeIf { it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) } ?: return false
+            val getContext = fragmentClass.getMethod("getContext")
+            ModuleHelper.hookMethod(created, object : MethodHook() {
                 override fun before(param: BeforeHookCallback) {
-                    try {
-                        param.args[0] = checkBundle(
-                            XposedHelpers.callMethod(param.thisObject, "getContext") as? Context,
-                            param.getArg(0) as? Bundle
-                        )
-                    } catch (t: Throwable) {
-                        RuntimeFatality.throwIfFatal(t)
-                        XposedHelpers.log("AppsDefaultSortHook", t.message)
-                    }
+                    applyInitialSort(param, getContext.invoke(param.thisObject) as? Context)
                 }
-            })
-            val ok = unhooks.isNotEmpty()
-            if (ok) installed.set(true)
-            ok
+            }) != null
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log("AppsDefaultSortHook", t.message)
@@ -282,22 +294,65 @@ object Various {
         }
     }
 
-    private fun setAppState(act: Activity, pkgName: String, item: MenuItem, enable: Boolean) {
-        try {
-            val pm = act.packageManager
-            pm.setApplicationEnabledSetting(pkgName, if (enable) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0)
-            val state = pm.getApplicationEnabledSetting(pkgName)
-            val isEnabledOrDefault = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            if ((enable && isEnabledOrDefault) || (!enable && !isEnabledOrDefault)) {
-                item.setTitle(act.resources.getIdentifier(if (enable) "app_manager_disable_text" else "app_manager_enable_text", "string", "com.miui.securitycenter"))
-                Toast.makeText(act, act.resources.getIdentifier(if (enable) "app_manager_enabled" else "app_manager_disabled", "string", "com.miui.securitycenter"), Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.disable_app_fail), Toast.LENGTH_LONG).show()
+    private const val APP_STATE_ID = 666
+    private const val APP_STATE_ITEM = "customiuizer.appStateItem"
+
+    private data class AppStateTarget(
+        val pkg: String, val uid: Int, val enabled: Boolean, val system: Boolean
+    )
+
+    private class AppStateAccess(activity: Class<*>) {
+        private val user = XposedHelpers.callStaticMethod(UserHandle::class.java, "myUserId") as Int
+        private val packageField: Field
+        private val appField: Field
+
+        init {
+            val fields = activity.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+            packageField = fields.single { it.type == PackageInfo::class.java }.apply { isAccessible = true }
+            appField = fields.single { it.type == ApplicationInfo::class.java }.apply { isAccessible = true }
+        }
+
+        fun current(activity: Activity): AppStateTarget? {
+            if (activity.isFinishing || activity.isDestroyed) return null
+            val intent = activity.intent ?: return null
+            if (intent.getIntExtra("miui.intent.extra.USER_ID", user) != user) return null
+            val pkg = intent.getStringExtra("package_name") ?: return null
+            if (pkg.isBlank() || protectedApp(pkg)) return null
+            val info = packageField.get(activity) as? PackageInfo ?: return null
+            val app = info.applicationInfo ?: return null
+            val page = appField.get(activity) as? ApplicationInfo ?: return null
+            if (info.packageName != pkg || app.packageName != pkg || page.packageName != pkg ||
+                app.uid < 0 || page.uid != app.uid || UserHandle.getUserHandleForUid(app.uid) != Process.myUserHandle()) return null
+
+            // The page can outlive an uninstall, user switch or an external state change.
+            val live = try {
+                activity.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+            } catch (_: PackageManager.NameNotFoundException) {
+                return null
             }
-            Handler(Looper.getMainLooper()).postDelayed(Runnable { ModuleHelper.guarded { act.invalidateOptionsMenu() } }, 500)
-        } catch (t: Throwable) {
-            RuntimeFatality.throwIfFatal(t)
-            XposedHelpers.log(t)
+            if (live.packageName != pkg || live.uid != app.uid) return null
+            val system = live.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            return AppStateTarget(pkg, live.uid, live.enabled, system)
+        }
+    }
+
+    private fun setAppState(act: Activity, target: AppStateTarget) {
+        val enable = !target.enabled
+        val pm = act.packageManager
+        val changed = ModuleHelper.guarded(false) {
+            val state = if (enable) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            pm.setApplicationEnabledSetting(target.pkg, state, 0)
+            val actual = pm.getApplicationInfo(target.pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
+            actual.packageName == target.pkg && actual.uid == target.uid && actual.enabled == enable
+        }
+        if (act.isFinishing || act.isDestroyed) return
+        act.invalidateOptionsMenu()
+        if (changed) {
+            val name = if (enable) "app_manager_enabled" else "app_manager_disabled"
+            val message = act.resources.getIdentifier(name, "string", act.packageName)
+            if (message != 0) Toast.makeText(act, message, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(act, ModuleHelper.getModuleRes(act).getString(R.string.disable_app_fail), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -309,7 +364,7 @@ object Various {
             if (param.throwable != null) return
             val pkgName = param.getArg(0) as? String ?: return
             val canBeDisabled = param.result as? Boolean ?: return
-            if (!canBeDisabled && !MIUI_CORE_APPS.contains(pkgName)) {
+            if (!canBeDisabled && pkgName.isNotBlank() && !protectedApp(pkgName)) {
                 param.result = true
             }
         }
@@ -323,82 +378,59 @@ object Various {
     @JvmStatic
     fun AppsDisableHook(lpparam: PackageReadyParam) {
         val activityClass = XposedHelpers.findClassIfExists("com.miui.appmanager.ApplicationsDetailsActivity", lpparam.classLoader) ?: return
-        val hostUser = XposedHelpers.callStaticMethod(UserHandle::class.java, "myUserId") as? Int ?: return
-        val packageField = try {
-            XposedHelpers.findFirstFieldByExactType(activityClass, PackageInfo::class.java)
-        } catch (_: NoSuchFieldError) {
-            null
-        }
-
-        fun targetApp(activity: Activity): ApplicationInfo? {
-            val intent = activity.intent
-            // The toggle uses this process's PackageManager.
-            if (intent.getIntExtra("miui.intent.extra.USER_ID", hostUser) != hostUser) return null
-            val packageName = ((packageField?.get(activity) as? PackageInfo)?.packageName
-                ?: intent.getStringExtra("package_name"))?.takeIf { it.isNotEmpty() } ?: return null
-            return try {
-                activity.packageManager.getApplicationInfo(packageName, 0)
-            } catch (_: PackageManager.NameNotFoundException) {
-                return null
-            }
-        }
-
-        if (ModuleHelper.findAndHookMethod(activityClass, "onOptionsItemSelected", MenuItem::class.java, object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
-                val item = param.getArg(0) as? MenuItem ?: return
-                if (item.itemId != 666) return
-
-                val act = param.thisObject as? Activity ?: return
-                val appInfo = targetApp(act) ?: return
-                val modRes = ModuleHelper.getModuleRes(act)
-                if (MIUI_CORE_APPS.contains(appInfo.packageName)) {
-                    Toast.makeText(act, modRes.getString(R.string.disable_app_settings), Toast.LENGTH_SHORT).show()
-                    return
-                }
-
-                val pm = act.packageManager
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                val state = pm.getApplicationEnabledSetting(appInfo.packageName)
-                val isEnabledOrDefault = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-                if (isEnabledOrDefault) {
-                    if (isSystem) {
-                        val title = modRes.getString(R.string.disable_app_title)
-                        val text = modRes.getString(R.string.disable_app_text)
-                        AlertDialog.Builder(act).setTitle(title).setMessage(text).setPositiveButton(android.R.string.ok) { _, _ ->
-                            setAppState(act, appInfo.packageName, item, false)
-                        }.setNegativeButton(android.R.string.cancel, null).show()
-                    } else {
-                        setAppState(act, appInfo.packageName, item, false)
-                    }
-                } else {
-                    setAppState(act, appInfo.packageName, item, true)
-                }
-                param.result = true
-            }
-        }) == null) return
-
+        val access = ModuleHelper.guarded<AppStateAccess?>(null) { AppStateAccess(activityClass) } ?: return
         ModuleHelper.findAndHookMethod(activityClass, "onCreateOptionsMenu", Menu::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
                 val act = param.thisObject as? Activity ?: return
+                val previous = XposedHelpers.removeAdditionalInstanceField(act, APP_STATE_ITEM) as? WeakReference<*>
+                if (param.throwable != null || param.result != true) return
                 val menu = param.getArg(0) as? Menu ?: return
-                val appInfo = targetApp(act) ?: return
-                val titleRes = act.resources.getIdentifier(
-                    if (appInfo.enabled) "app_manager_disable_text" else "app_manager_enable_text",
-                    "string", act.packageName
+                val existing = menu.findItem(APP_STATE_ID)
+                if (existing != null && existing !== previous?.get()) return
+                val target = access.current(act)
+                val title = if (target == null) 0 else act.resources.getIdentifier(
+                    if (target.enabled) "app_manager_disable_text" else "app_manager_enable_text", "string", act.packageName
                 )
-                if (titleRes == 0) return
-
-                val dis = menu.add(0, 666, 1, titleRes)
-                dis.setIcon(act.resources.getIdentifier("action_button_stop", "drawable", act.packageName))
-                dis.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-                if (!appInfo.enabled || (isSystem && !isUpdatedSystem)) {
-                    val item = menu.findItem(2)
-                    item?.isVisible = false
+                // The host also uses item 2 for uninstall, rollback and clearing app data.
+                val native = menu.findItem(2)
+                if (target == null || title == 0 ||
+                    (native != null && native.isVisible && native.isEnabled && TextUtils.equals(native.title, act.getText(title)))) {
+                    if (existing != null) menu.removeItem(APP_STATE_ID)
+                    return
                 }
+                val item = existing?.setTitle(title) ?: menu.add(0, APP_STATE_ID, 1, title)
+                val icon = act.resources.getIdentifier("action_button_stop", "drawable", act.packageName)
+                if (icon != 0) item.setIcon(icon)
+                item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+
+                // Only this item's listener can request a change. Rebuilding the menu cancels pending confirmations.
+                val owner = WeakReference(item)
+                fun current(): Boolean {
+                    if (XposedHelpers.getAdditionalInstanceField(act, APP_STATE_ITEM) !== owner ||
+                        menu.findItem(APP_STATE_ID) !== item || !item.isEnabled || !item.isVisible) return false
+                    if (access.current(act) == target) return true
+                    if (!act.isFinishing && !act.isDestroyed) act.invalidateOptionsMenu()
+                    return false
+                }
+                item.setOnMenuItemClickListener {
+                    ModuleHelper.guarded {
+                        if (!current()) return@guarded
+                        if (target.system && target.enabled) {
+                            val res = ModuleHelper.getModuleRes(act)
+                            AlertDialog.Builder(act)
+                                .setTitle(res.getString(R.string.disable_app_title))
+                                .setMessage(target.pkg + "\n\n" + res.getString(R.string.disable_app_text))
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    ModuleHelper.guarded { if (current()) setAppState(act, target) }
+                                }
+                                .setNegativeButton(android.R.string.cancel, null).show()
+                        } else {
+                            setAppState(act, target)
+                        }
+                    }
+                    true
+                }
+                XposedHelpers.setAdditionalInstanceField(act, APP_STATE_ITEM, owner)
             }
         })
     }
@@ -548,10 +580,41 @@ object Various {
         dispatch(MotionEvent.ACTION_UP, 21, 160)
     }
 
+    private class SideBarSampler(
+        val helper: Class<*>,
+        val handle: Class<*>,
+        val view: Field?,
+        val start: Method?
+    )
+
+    private fun findSideBarSampler(loader: ClassLoader): SideBarSampler? {
+        val named = XposedHelpers.findClassIfExists(
+            "com.android.systemui.navigationbar.gestural.RegionSamplingHelper", loader
+        )
+        // Global builds rename the sampler. Resolve it through the handle, never a short helper name alone.
+        val handle = if (named != null) ImageView::class.java else listOf("v5.f", "x5.f")
+            .mapNotNull { XposedHelpers.findClassIfExists(it, loader) }
+            .singleOrNull { it.superclass === ImageView::class.java } ?: return null
+        val helper = named ?: handle.declaredFields.singleOrNull {
+            !Modifier.isStatic(it.modifiers) &&
+                View.OnAttachStateChangeListener::class.java.isAssignableFrom(it.type) &&
+                View.OnLayoutChangeListener::class.java.isAssignableFrom(it.type)
+        }?.type ?: return null
+        val view = helper.declaredFields.singleOrNull {
+            !Modifier.isStatic(it.modifiers) && it.type === View::class.java
+        }?.apply { isAccessible = true }
+        val start = XposedHelpers.findMethodsByExactParameters(helper, Void.TYPE, Rect::class.java)
+            .singleOrNull { !Modifier.isStatic(it.modifiers) }
+        if (named == null && (view == null || start == null)) return null
+        return SideBarSampler(helper, handle, view, start)
+    }
+
     @JvmStatic
     fun AddSideBarExpandReceiverHook(lpparam: PackageReadyParam) {
-        val helper = XposedHelpers.findClassIfExists("com.android.systemui.navigationbar.gestural.RegionSamplingHelper",
-            lpparam.classLoader) ?: return
+        val sampler = ModuleHelper.guarded<SideBarSampler?>(null) {
+            findSideBarSampler(lpparam.classLoader)
+        } ?: return
+        val helper = sampler.helper
         val keepSwipe = MainModule.mPrefs.getBoolean("various_swipe_expand_sidebar")
         val receiver = SideBarReceiver(keepSwipe)
         val detach = ModuleHelper.findAndHookMethod(helper, "onViewDetachedFromWindow", View::class.java, object : MethodHook() {
@@ -561,7 +624,11 @@ object Various {
         }) ?: return
         val attach = ModuleHelper.findAndHookMethod(helper, "onViewAttachedToWindow", View::class.java, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if (param.throwable == null) receiver.attach(param.getArg(0) as? ImageView ?: return)
+                if (param.throwable != null) return
+                val target = param.getArg(0) as? ImageView ?: return
+                if (!sampler.handle.isInstance(target)) return
+                if (sampler.view != null && sampler.view.get(param.thisObject) !== target) return
+                receiver.attach(target)
             }
         })
         if (attach == null) {
@@ -572,9 +639,8 @@ object Various {
             MainModule.getResHooks().setDensityReplacement("com.miui.securitycenter", "dimen", "sidebar_height_default", 8f)
             MainModule.getResHooks().setDensityReplacement("com.miui.securitycenter", "dimen", "sidebar_height_vertical", 8f)
         }
-        val start = XposedHelpers.findMethodsByExactParameters(helper, Void.TYPE, Rect::class.java).singleOrNull() ?: return
-        val view = helper.declaredFields.singleOrNull { it.type == View::class.java } ?: return
-        view.isAccessible = true
+        val start = sampler.start ?: return
+        val view = sampler.view ?: return
         ModuleHelper.hookMethod(start, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
                 if (receiver.owns(view.get(param.thisObject))) param.returnAndSkip(null)
@@ -767,7 +833,7 @@ object Various {
                 ?: return@mapNotNull null
             if (method.declaringClass !== type || method.returnType != Void.TYPE) return@mapNotNull null
             val field = type.declaredFields.singleOrNull {
-                !java.lang.reflect.Modifier.isStatic(it.modifiers) && WeakReference::class.java.isAssignableFrom(it.type)
+                !Modifier.isStatic(it.modifiers) && WeakReference::class.java.isAssignableFrom(it.type)
             } ?: return@mapNotNull null
             method to field
         }.singleOrNull() ?: return
@@ -891,42 +957,43 @@ object Various {
     fun AnswerCallInHeadUpHook(lpparam: PackageReadyParam) {
         ModuleHelper.findAndHookMethod("com.android.incallui.InCallPresenter", lpparam.classLoader, "answerIncomingCall", Context::class.java, String::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, object : MethodHook() {
             override fun before(param: BeforeHookCallback) {
-                val showUi = param.getArg(3) as? Boolean ?: false
-                if (showUi) {
-                    val foregroundInfo = ProcessManager.getForegroundInfo()
-                    if (foregroundInfo != null) {
-                        val topPackage = foregroundInfo.mForegroundPackageName
-                        if ("com.miui.home" != topPackage) {
-                            param.args[3] = false
-                        }
-                    }
-                }
+                if (param.getArg(3) != true || !MainModule.mPrefs.getBoolean("various_answerinheadup")) return
+                val top = ProcessManager.getForegroundInfo()?.mForegroundPackageName
+                if (!top.isNullOrBlank() && !ProcessTarget.Launcher.matches(top)) param.args[3] = false
             }
         })
     }
 
     @JvmStatic
     fun ShowCallUIHook(lpparam: PackageReadyParam) {
-        ModuleHelper.hookAllMethods("com.android.incallui.InCallPresenter", lpparam.classLoader, "startUi", object : MethodHook() {
+        val loader = lpparam.classLoader
+        val presenter = XposedHelpers.findClassIfExists("com.android.incallui.InCallPresenter", loader) ?: return
+        val state = XposedHelpers.findClassIfExists("com.android.incallui.InCallPresenter\$InCallState", loader) ?: return
+        val context = XposedHelpers.findFieldIfExists(presenter, "mContext") ?: return
+        val show = XposedHelpers.findMethodExactIfExists(presenter, "showInCall", Boolean::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType) ?: return
+        val notifier = XposedHelpers.findFieldIfExists(presenter, "mStatusBarNotifier")
+        val cancel = notifier?.let { XposedHelpers.findMethodExactIfExists(it.type, "cancelInCall") }
+        ModuleHelper.findAndHookMethod(presenter, "startUi", state, object : MethodHook() {
             override fun after(param: AfterHookCallback) {
-                if ((param.result as? Boolean != true) || param.getArg(0)?.toString() != "INCOMING") return
-                val mContext = XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context ?: return
-                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) == 3) {
-                    val topPackage = Settings.Global.getString(mContext.contentResolver, HookUtils.modulePkg + ".foreground.package")
-                    if (topPackage != null && topPackage != "com.miui.home") {
-                        return
+                if (param.throwable != null || param.isSkipped || param.result != true) return
+                if ((param.getArg(0) as? Enum<*>)?.name != "INCOMING") return
+                val owner = param.thisObject ?: return
+                when (MainModule.mPrefs.getStringAsInt("various_showcallui", 0)) {
+                    1 -> {
+                        val resolver = (context.get(owner) as? Context)?.contentResolver ?: return
+                        if (Settings.Global.getInt(resolver, HookUtils.modulePkg + ".foreground.fullscreen", -1) != 0) return
                     }
+                    2 -> Unit
+                    3 -> {
+                        val resolver = (context.get(owner) as? Context)?.contentResolver ?: return
+                        val top = Settings.Global.getString(resolver, HookUtils.modulePkg + ".foreground.package") ?: return
+                        if (!ProcessTarget.Launcher.matches(top)) return
+                    }
+                    else -> return
                 }
-
-                if (MainModule.mPrefs.getStringAsInt("various_showcallui", 0) == 1) {
-                    val fullScreen = Settings.Global.getInt(mContext.contentResolver, HookUtils.modulePkg + ".foreground.fullscreen", 0)
-                    if (fullScreen == 1) return
-                }
-
-                XposedHelpers.callMethod(param.thisObject, "showInCall", false, false)
-                val mStatusBarNotifier = XposedHelpers.getObjectField(param.thisObject, "mStatusBarNotifier")
-                if (mStatusBarNotifier != null) XposedHelpers.callMethod(mStatusBarNotifier, "cancelInCall")
-                param.result = true
+                show.invoke(owner, false, false)
+                if (cancel != null) notifier.get(owner)?.let { cancel.invoke(it) }
             }
         })
     }

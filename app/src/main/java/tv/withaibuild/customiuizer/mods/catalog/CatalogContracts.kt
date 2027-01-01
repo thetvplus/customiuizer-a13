@@ -3,6 +3,7 @@ package tv.withaibuild.customiuizer.mods.catalog
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.CombinedVibration
 import android.os.IBinder
@@ -83,6 +84,14 @@ object CatalogContracts {
                     operation = HookOperation.ALL_METHODS_BY_NAME,
                     className = "com.android.systemui.statusbar.StatusBarWifiView",
                     memberName = "applyWifiState"
+                )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "StatusBarWifiView.mWifiActivityView",
+                    operation = HookOperation.FIELD_RESOLUTION,
+                    className = "com.android.systemui.statusbar.StatusBarWifiView",
+                    memberName = "mWifiActivityView"
                 )
             )
         )
@@ -975,11 +984,34 @@ object CatalogContracts {
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(
-                    id = "MiuiFreeFormGestureController\$FreeFormReceiver.onReceive",
-                    operation = HookOperation.EXACT_METHOD,
-                    className = "com.android.server.wm.MiuiFreeFormGestureController\$FreeFormReceiver",
-                    memberName = "onReceive",
-                    parameterTypes = listOf(Context::class.java, Intent::class.java)
+                    id = "MiuiFreeFormGesturePointerEventListener.startFullScreenFromFreeFormAnimation",
+                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    className = "com.android.server.wm.MiuiFreeFormGesturePointerEventListener",
+                    memberName = "startFullScreenFromFreeFormAnimation"
+                )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "MiuiFreeFormGesturePointerEventListener.startFullScreenFromSmallAnimation",
+                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    className = "com.android.server.wm.MiuiFreeFormGesturePointerEventListener",
+                    memberName = "startFullScreenFromSmallAnimation"
+                )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "MiuiFreeFormWindowMotionHelper.startGestureAnimation",
+                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    className = "com.android.server.wm.MiuiFreeFormWindowMotionHelper",
+                    memberName = "startGestureAnimation"
+                )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "MiuiFreeFormWindowController.startContentAnimation",
+                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    className = "com.android.server.wm.MiuiFreeFormWindowController",
+                    memberName = "startContentAnimation"
                 )
             ),
             AnyOfRequirement(
@@ -1018,9 +1050,10 @@ object CatalogContracts {
             SingleTargetRequirement(
                 target = HookTargetSpec(
                     id = "ActivityTaskManagerService.resizeTask",
-                    operation = HookOperation.ALL_METHODS_BY_NAME,
+                    operation = HookOperation.EXACT_METHOD,
                     className = "com.android.server.wm.ActivityTaskManagerService",
-                    memberName = "resizeTask"
+                    memberName = "resizeTask",
+                    parameterTypes = listOf(INT, Rect::class.java, INT)
                 )
             )
         )
@@ -1108,6 +1141,24 @@ object CatalogContracts {
                     memberName = "updateStreamVolumeAlias",
                     parameterTypes = listOf(BOOLEAN, STRING)
                 )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "AudioService.mStreamVolumeAlias",
+                    operation = HookOperation.FIELD_RESOLUTION,
+                    className = "com.android.server.audio.AudioService",
+                    memberName = "mStreamVolumeAlias"
+                )
+            ),
+            SingleTargetRequirement(
+                target = HookTargetSpec(
+                    id = "AudioService.shouldZenMuteStream",
+                    operation = HookOperation.EXACT_METHOD,
+                    className = "com.android.server.audio.AudioService",
+                    memberName = "shouldZenMuteStream",
+                    parameterTypes = listOf(INT)
+                ),
+                criticality = Criticality.OPTIONAL
             ),
             SingleTargetRequirement(
                 target = HookTargetSpec(

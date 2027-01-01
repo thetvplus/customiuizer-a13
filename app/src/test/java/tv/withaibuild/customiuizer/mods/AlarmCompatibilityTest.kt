@@ -4,7 +4,18 @@ import android.app.AlarmManager.AlarmClockInfo
 import android.app.Application
 import android.provider.Settings
 import android.text.format.DateFormat
+import com.android.keyguard.clock.KeyguardClockContainer
+import com.android.keyguard.clock.MiuiKeyguardCenterVerticalClock
+import com.android.keyguard.clock.MiuiKeyguardDualClock
+import com.android.keyguard.clock.MiuiKeyguardLeftTopLargeClock
+import com.android.keyguard.clock.MiuiKeyguardSingleClock
 import com.android.systemui.statusbar.phone.MiuiPhoneStatusBarPolicy
+import com.miui.clock.MiuiBaseClock
+import com.miui.clock.MiuiCenterHorizontalClock
+import com.miui.clock.MiuiDualClock
+import com.miui.clock.MiuiLeftTopClock
+import com.miui.clock.MiuiLeftTopLargeClock
+import com.miui.clock.MiuiVerticalClock
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import org.junit.After
@@ -18,6 +29,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowBinder
 import tv.withaibuild.customiuizer.MainModule
+import tv.withaibuild.customiuizer.mods.utils.modulePackageContext
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
 import tv.withaibuild.customiuizer.utils.FakeXposedInterface
@@ -50,6 +62,7 @@ class AlarmCompatibilityTest {
     }
 
     @After fun tearDown() {
+        modulePackageContext = null
         ModuleHelper.clearModuleRegistration("systemui.alarmObserver")
         ModuleHelper.unregisterModuleReceiver("systemui.alarmReceiver")
         FakeXposedInterface.reset()
@@ -80,6 +93,85 @@ class AlarmCompatibilityTest {
         add(Calendar.HOUR_OF_DAY, hours)
         clear(Calendar.SECOND)
         clear(Calendar.MILLISECOND)
+    }
+
+    @Test fun alarmFollowsBothMiuiClockFacesAcrossTheNotificationTransition() {
+        modulePackageContext = app
+        LockScreenAlarm(loader).install()
+        val normal = MiuiKeyguardSingleClock(MiuiBaseClock(app))
+        val large = MiuiKeyguardLeftTopLargeClock(app)
+        val centered = MiuiKeyguardCenterVerticalClock(app)
+        val dual = MiuiKeyguardDualClock(app)
+        val base = FakeXposedInterface.findHook(MiuiKeyguardSingleClock::class.java.name, "updateTime")!!
+        fun tick(owner: MiuiKeyguardSingleClock) {
+            invokeRecordedRomHook(owner, "updateTime", emptyList()) {
+                // Simulate the native super call, followed by a separate notification clock update.
+                owner.mMiuiBaseClock.updateTime()
+                val inner = FakeChain(base.executable, owner, emptyList(), null, null)
+                base.hook.intercept(inner)
+                assertEquals(1, inner.proceedCount)
+                assertEquals("Date", owner.mMiuiBaseClock.mCurrentDate.text.toString())
+                owner.updateTime()
+            }
+        }
+        for (mode in listOf("12", "24")) {
+            write("time_12_24", mode)
+            val formatted = setTime(time(24).apply { set(Calendar.HOUR_OF_DAY, 17) })
+            invokeRecordedRomHook(normal, "updateTime", emptyList())
+            tick(centered)
+            tick(large)
+            invokeRecordedRomHook(dual, "updateTime", emptyList())
+            val expanded = (large.mMiuiBaseClock as MiuiLeftTopLargeClock).mCurrentDateLarge
+            val dates = listOf(normal.mMiuiBaseClock.mCurrentDate, centered.mMiuiBaseClock.mCurrentDate,
+                centered.mMiuiCenterHorizontalClock.mCurrentDate, large.mMiuiBaseClock.mCurrentDate,
+                large.mMiuiNoticationStateClock.mCurrentDate, expanded,
+                dual.mMiuiDualClock.mLocalDate)
+            for (date in dates) {
+                assertTrue(date.text.toString(), date.text.endsWith(formatted))
+                assertEquals(if (date === expanded) 3 else 1, date.text.count { it == '\n' })
+            }
+            assertEquals("Resident", dual.mMiuiDualClock.mResidentDate.text.toString())
+        }
+        setting("")
+        tick(large)
+        assertEquals("Date", large.mMiuiNoticationStateClock.mCurrentDate.text.toString())
+    }
+
+    @Test fun containerClocksOnlyDecorateTheKeyguardViewAndRespectDetachment() {
+        modulePackageContext = app
+        val withoutMiuiWrappers = object : ClassLoader(loader) {
+            override fun loadClass(name: String, resolve: Boolean): Class<*> {
+                if (name.startsWith("com.android.keyguard.clock.MiuiKeyguard")) throw ClassNotFoundException(name)
+                return super.loadClass(name, resolve)
+            }
+        }
+        LockScreenAlarm(withoutMiuiWrappers).install()
+        val expected = setTime(time(2))
+        val keyguard = KeyguardClockContainer(app)
+        val small = MiuiCenterHorizontalClock(app)
+        val vertical = MiuiVerticalClock(app)
+        val left = MiuiLeftTopClock(app)
+        val large = MiuiLeftTopLargeClock(app)
+        val dual = MiuiDualClock(app)
+        for (view in listOf(small, vertical, left, large, dual)) {
+            keyguard.addView(view)
+            invokeRecordedRomHook(view, "updateTime", emptyList())
+        }
+        for (date in listOf(small.mCurrentDate, vertical.mCurrentDate, left.mCurrentDate,
+                large.mCurrentDate, large.mCurrentDateLarge, dual.mLocalDate))
+            assertTrue(date.text.toString(), date.text.endsWith(expected))
+        assertEquals("Resident", dual.mResidentDate.text.toString())
+        keyguard.removeView(small)
+        invokeRecordedRomHook(small, "updateTime", emptyList())
+        assertEquals("Date", small.mCurrentDate.text.toString())
+        android.widget.FrameLayout(app).addView(small)
+        invokeRecordedRomHook(small, "updateTime", emptyList())
+        assertEquals("Date", small.mCurrentDate.text.toString())
+        val failure = IllegalStateException("clock")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invokeRecordedRomHook(dual, "updateTime", emptyList()) { throw failure }
+        })
+        assertEquals(1, dual.mLocalDate.text.count { it == '\n' })
     }
 
     private fun installService() {

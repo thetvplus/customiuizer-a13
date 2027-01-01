@@ -4,6 +4,7 @@ from collections import Counter
 from pathlib import Path
 import re
 import unittest
+from xml.etree import ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -131,5 +132,22 @@ class ModuleHelperContracts(unittest.TestCase):
         text = body("getActionName")
         self.ordered(text, "GlobalActions.getActionResId(action)", "9 ->", "_shortcut_name", "10 ->", "_toggle",
                      "20 ->", "name.isNullOrEmpty()", "HookUtils.getAppName(module, pref, true)")
-        for i, key in enumerate("wifi bt gps nfc sound brightness rotation torch mobiledata".split(), 1):
-            self.assertIn(f"{i} -> R.string.array_global_toggle_{key}", text)
+        self.assertIn('GlobalActions.toggleName(getModuleRes(context), prefs.getInt("${key}_toggle", 0))', text)
+
+    def test_saved_toggle_ids_still_select_the_same_settings(self):
+        arrays = ET.parse(ROOT / "app/src/main/res/values/arrays.xml")
+        values = arrays.findall("./integer-array[@name='global_toggles_val']/item")
+        labels = arrays.findall("./string-array[@name='global_toggles']/item")
+        choices = [(int(value.text), label.text) for value, label in zip(values, labels, strict=True)]
+        self.assertCountEqual(choices, [
+            (1, "@string/array_global_toggle_wifi"),
+            (2, "@string/array_global_toggle_bt"),
+            (3, "@string/system_secureqs_location_title"),
+            (4, "@string/array_global_toggle_nfc"),
+            (5, "@string/array_global_toggle_sound"),
+            (6, "@string/array_global_toggle_brightness"),
+            (7, "@string/array_global_toggle_rotation"),
+            (8, "@string/array_global_toggle_torch"),
+            (9, "@string/array_global_toggle_mobiledata"),
+            (10, "@string/system_statusbaricons_hotspot_title"),
+        ])

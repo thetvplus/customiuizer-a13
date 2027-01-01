@@ -213,6 +213,9 @@ object BackupRestore {
         }
     }
 
+    private fun restoredKey(key: String): String =
+        if (key.startsWith(VpnAutoSwitchSettings.PREFIX)) "pref_key_$key" else LEGACY_KEY_ALIASES[key] ?: key
+
     @JvmStatic
     fun validateAndNormalizeEntries(
         raw: Map<*, *>,
@@ -232,7 +235,7 @@ object BackupRestore {
                 invalidSkipped++
                 continue
             }
-            val mapped = LEGACY_KEY_ALIASES[rawKey] ?: rawKey
+            val mapped = restoredKey(rawKey)
             if (mapped != rawKey) {
                 if (raw.containsKey(mapped)) {
                     deprecatedIgnored++
@@ -323,6 +326,18 @@ object BackupRestore {
         }
         if (mismatches > 0 || (raw.isNotEmpty() && entries.isEmpty())) {
             return counts.copy(restored = 0, invalidSkipped = counts.invalidSkipped + mismatches)
+        }
+        // The legacy decoder can return nulls or mixed sets that normalization skips.
+        val prefix = VpnAutoSwitchSettings.STORAGE
+        if (counts.invalidSkipped > 0) {
+            for (rawKey in raw.keys) {
+                if (rawKey !is String) continue
+                val key = restoredKey(rawKey)
+                if (key.startsWith(prefix) && key !in entries) return counts.copy(restored = 0)
+            }
+        }
+        if (VpnAutoSwitchSettings.NetworkRules.read(entries, prefix) == null) {
+            return counts.copy(restored = 0, invalidSkipped = counts.invalidSkipped + 1)
         }
         val sanitized = AppSelectionSanitizer.sanitizeRestoredEntries(entries, installedPackages)
         return replacePreferences(prefs, sanitized.entries, counts.copy(

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MiuiMultiWindowAdapter {
+    public static final List<String> FREEFORM_BLACK_LIST = new ArrayList<>();
 
     public static ArrayList<String> getListFromCloudData(List<String> data) {
         return null;

@@ -455,6 +455,10 @@ object ModuleHelper {
         false
     }
 
+    // A queued event can outlive replacement, even if unregistration succeeded.
+    internal fun isCurrentModuleReceiver(key: String, receiver: BroadcastReceiver): Boolean =
+        moduleReceivers[key]?.receiver === receiver
+
     @JvmStatic
     fun unregisterModuleReceiver(key: String) {
         synchronized(moduleReceivers) {
@@ -594,21 +598,7 @@ object ModuleHelper {
             return when (action) {
                 8 -> HookUtils.getAppName(getModuleContext(context), prefs.getString("${key}_app", ""), true)?.toString()
                 9 -> prefs.getString("${key}_shortcut_name", "")
-                10 -> {
-                    val toggle = when (prefs.getInt("${key}_toggle", 0)) {
-                        1 -> R.string.array_global_toggle_wifi
-                        2 -> R.string.array_global_toggle_bt
-                        3 -> R.string.array_global_toggle_gps
-                        4 -> R.string.array_global_toggle_nfc
-                        5 -> R.string.array_global_toggle_sound
-                        6 -> R.string.array_global_toggle_brightness
-                        7 -> R.string.array_global_toggle_rotation
-                        8 -> R.string.array_global_toggle_torch
-                        9 -> R.string.array_global_toggle_mobiledata
-                        else -> return null
-                    }
-                    getModuleRes(context).getString(toggle)
-                }
+                10 -> GlobalActions.toggleName(getModuleRes(context), prefs.getInt("${key}_toggle", 0))
                 20 -> {
                     val module = getModuleContext(context)
                     val pref = prefs.getString("${key}_activity", "")

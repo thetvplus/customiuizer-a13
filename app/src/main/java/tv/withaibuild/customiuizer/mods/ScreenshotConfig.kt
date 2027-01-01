@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityManager
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import io.github.libxposed.api.XposedInterface.Chain
@@ -48,7 +49,14 @@ internal object ScreenshotConfig {
                 if (seconds !in 1..60) return
                 val current = delay.getInt(param.thisObject)
                 val requested = seconds * 1000
-                if (current == requested || (current == 12_000 && requested < current)) return
+                if (current == requested) return
+                if (current == 12_000 && requested < current) {
+                    // MIUI reuses the last static delay after accessibility is turned off.
+                    // HyperOS initializes its own delay for each preview.
+                    if (!miui) return
+                    val context = param.getArg(0) as? Context ?: return
+                    if (context.getSystemService(AccessibilityManager::class.java)?.isEnabled != false) return
+                }
                 delay.setInt(param.thisObject, requested)
             }
         }) != null

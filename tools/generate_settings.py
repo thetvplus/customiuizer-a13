@@ -123,7 +123,8 @@ def generate(root: Path) -> str:
     lines.extend(["    sortWith(ModData.displayOrder)", "}", ""])
     # Validate known storage types before replacing preferences, including hidden settings.
     types = {"CheckBoxPreferenceEx": "Boolean", "SeekBarPreference": "Int",
-             "ListPreferenceEx": "String", "EditTextPreferenceEx": "String"}
+             "ListPreferenceEx": "String", "EditTextPreferenceEx": "String",
+             "MultiSelectListPreference": "Set<*>"}
     persisted = {}
     for tree in trees.values():
         for node in tree.iter():

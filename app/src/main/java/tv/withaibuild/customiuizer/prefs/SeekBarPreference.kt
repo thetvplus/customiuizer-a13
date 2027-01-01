@@ -105,8 +105,9 @@ class SeekBarPreference @JvmOverloads constructor(
         val display = stored - mNegativeShift
         val text = try {
             val format = mFormat ?: return values.number(stored)
-            if (mUseDisplayDividerValue) String.format(format, display.toFloat() / mDisplayDividerValue)
-            else String.format(format, display)
+            val locale = context.resources.configuration.locales[0]
+            if (mUseDisplayDividerValue) String.format(locale, format, display.toFloat() / mDisplayDividerValue)
+            else String.format(locale, format, display)
         } catch (e: IllegalFormatException) {
             SettingsDiagnostics.failure("SeekBarPreference.formatDisplayValue", e)
             display.toString()

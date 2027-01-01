@@ -39,29 +39,59 @@ class DeviceInfoMonitorLifecycleTest {
 
     @Test
     fun failuresBackOffToBoundAndSuccessRestoresBaseDelay() {
+        val source = DeviceInfoMonitor.ReadBackoff()
+        var now = 0L
+        for (delay in listOf(4000L, 8000L, 16000L, 32000L, 60000L, 60000L)) {
+            assertTrue(source.canRead(now))
+            assertEquals(delay, source.nextDelay(now, needed = true, success = false))
+            assertFalse(source.canRead(now + 1999))
+            now += delay
+        }
+        assertEquals(DeviceInfoMonitor.BASE_DELAY_MS, source.nextDelay(now, needed = true, success = true))
+        assertTrue(source.canRead(now))
+        assertEquals(4000L, source.nextDelay(now, needed = true, success = false))
+    }
+
+    @Test
+    fun healthyBatteryAndFailedCpuHaveIndependentRetryWindows() {
+        val battery = DeviceInfoMonitor.ReadBackoff()
+        val cpu = DeviceInfoMonitor.ReadBackoff()
+        val attempts = mutableListOf<Long>()
+        for (now in 0L..16_000L step 2_000) {
+            assertTrue(battery.canRead(now))
+            if (cpu.canRead(now)) attempts += now
+            val healthyDelay = battery.nextDelay(now, needed = true, success = true)
+            val retry = cpu.nextDelay(now, needed = true, success = false)
+            assertEquals(2_000L, minOf(healthyDelay, retry))
+        }
+        assertEquals(listOf(0L, 4_000L, 12_000L), attempts)
+        assertEquals(DeviceInfoMonitor.MAX_DELAY_MS, cpu.nextDelay(18_000L, needed = false, success = false))
+        assertTrue(cpu.canRead(18_000L))
+        assertEquals(4_000L, cpu.nextDelay(18_000L, needed = true, success = false))
+        cpu.reset()
+        assertTrue(cpu.canRead(18_000L))
+    }
+
+    @Test
+    fun repeatedScreenOnDoesNotRestartTheTimer() {
         val state = DeviceInfoMonitor.LifecycleState()
         state.start(enabled = true, interactive = true)
-
-        assertEquals(4_000L, state.recordRead(success = false))
-        assertEquals(8_000L, state.recordRead(success = false))
-        repeat(10) { state.recordRead(success = false) }
-        assertEquals(DeviceInfoMonitor.MAX_DELAY_MS, state.recordRead(success = false))
-        assertEquals(DeviceInfoMonitor.BASE_DELAY_MS, state.recordRead(success = true))
-        assertEquals(0, state.consecutiveFailures)
+        assertFalse(state.onScreenOn())
+        state.onScreenOff()
+        assertTrue(state.onScreenOn())
+        assertFalse(state.onScreenOn())
     }
 
     @Test
     fun repeatedStopIsIdempotent() {
         val state = DeviceInfoMonitor.LifecycleState()
         state.start(enabled = true, interactive = true)
-        state.recordRead(success = false)
 
         state.stop()
         state.stop()
 
         assertFalse(state.running)
         assertFalse(state.screenOn)
-        assertEquals(0, state.consecutiveFailures)
     }
 
     @Test

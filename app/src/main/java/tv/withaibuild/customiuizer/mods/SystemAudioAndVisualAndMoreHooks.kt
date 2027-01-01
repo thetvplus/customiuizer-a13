@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
@@ -20,14 +19,8 @@ import android.os.Environment
 import android.os.FileObserver
 import android.os.Handler
 import android.os.PowerManager
-import android.provider.Settings
-import android.text.SpannableString
 import android.view.Gravity
 import android.widget.FrameLayout
-import android.text.format.DateFormat
-import android.text.format.DateUtils
-import android.text.style.AbsoluteSizeSpan
-import android.text.style.TypefaceSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -36,16 +29,11 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.widget.AbsListView
 import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.SeekBar.OnSeekBarChangeListener
-import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
-import androidx.recyclerview.widget.RecyclerView
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
 import tv.withaibuild.customiuizer.MainModule
-import tv.withaibuild.customiuizer.R
 import tv.withaibuild.customiuizer.utils.AudioVisualizer
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper
 import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.AfterHookCallback
@@ -55,13 +43,12 @@ import tv.withaibuild.customiuizer.mods.utils.HookerClassHelper.MethodHook
 import tv.withaibuild.customiuizer.mods.utils.ModuleHelper
 import tv.withaibuild.customiuizer.mods.utils.RuntimeFatality
 import tv.withaibuild.customiuizer.mods.utils.XposedHelpers
-import tv.withaibuild.customiuizer.utils.HookUtils
 import java.lang.ref.WeakReference
 import java.io.File
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
-import java.text.SimpleDateFormat
 import java.util.*
 
 object SystemAudioAndVisualAndMoreHooks {
@@ -268,71 +255,6 @@ object SystemAudioAndVisualAndMoreHooks {
         })
     }
 
-    private fun hookUpdateTime(thisObject: Any, isSingle: Boolean) {
-        try {
-            val mCurrentDate = ModuleHelper.getObjectFieldSilently(thisObject, if (isSingle) "mCurrentDate" else "mLocalDate") as? TextView
-            val mCurrentDateLarge = if (isSingle) ModuleHelper.getObjectFieldSilently(thisObject, "mCurrentDateLarge") as? TextView else null
-            val mContext = mCurrentDate?.context ?: mCurrentDateLarge?.context ?: return
-
-            var timestamp = ModuleHelper.getNextMIUIAlarmTime(mContext)
-            if (timestamp <= 0L && MainModule.mPrefs.getBoolean("system_lsalarm_all"))
-                timestamp = HookUtils.getNextStockAlarmTime(mContext)
-            if (timestamp <= 0L) return
-
-            val alarmStr = StringBuilder()
-            alarmStr.append("\n").append(ModuleHelper.getModuleRes(mContext).getString(R.string.system_statusbaricons_alarm_title)).append(" ")
-            val format = MainModule.mPrefs.getStringAsInt("system_lsalarm_format", 1)
-            if (format == 1 || format == 3) {
-                val dateFormat = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.getDefault(), if (DateFormat.is24HourFormat(mContext)) "EHmm" else "EHmma"), Locale.getDefault())
-                alarmStr.append(dateFormat.format(Date(timestamp)))
-            }
-            if (format == 2 || format == 3) {
-                val timeStr = StringBuilder(DateUtils.getRelativeTimeSpanString(timestamp, java.lang.System.currentTimeMillis(), 0, DateUtils.FORMAT_ABBREV_RELATIVE))
-                if (timeStr.isNotEmpty()) timeStr[0] = timeStr[0].lowercaseChar()
-                alarmStr.append(if (format == 3) " ($timeStr)" else timeStr)
-            }
-            if (mCurrentDate != null) {
-                mCurrentDate.textAlignment = View.TEXT_ALIGNMENT_INHERIT
-                mCurrentDate.setLineSpacing(0f, 1.5f)
-                mCurrentDate.append(alarmStr)
-                if (isSingle) {
-                    val pos = Settings.System.getInt(mContext.contentResolver, "selected_keyguard_clock_position", 0)
-                    if (pos != 2 && pos != 4) mCurrentDate.textAlignment = View.TEXT_ALIGNMENT_CENTER
-                }
-            }
-            if (mCurrentDateLarge != null) {
-                val resId = mCurrentDateLarge.resources.getIdentifier("miui_clock_date_text_size", "dimen", "com.android.systemui")
-                val fontSize = if (resId == 0) Math.round(mCurrentDateLarge.resources.displayMetrics.density * 14.0f) else mCurrentDateLarge.resources.getDimensionPixelSize(resId)
-                alarmStr.insert(1, "\n\n ")
-                val span = SpannableString(alarmStr)
-                span.setSpan(AbsoluteSizeSpan(fontSize, false), 0, alarmStr.length, 0)
-                span.setSpan(TypefaceSpan("sans-serif"), 0, alarmStr.length, 0)
-                mCurrentDateLarge.append(span)
-            }
-        } catch (t: Throwable) {
-            RuntimeFatality.throwIfFatal(t)
-            XposedHelpers.log(t)
-        }
-    }
-
-    @JvmStatic
-    fun LockScreenAlarmHook(lpparam: PackageReadyParam) {
-        ModuleHelper.findAndHookMethod("com.android.keyguard.clock.MiuiKeyguardSingleClock", lpparam.classLoader, "updateTime", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null || param.isSkipped) return
-                val mMiuiBaseClock = XposedHelpers.getObjectField(param.thisObject, "mMiuiBaseClock")
-                if (mMiuiBaseClock != null) hookUpdateTime(mMiuiBaseClock, true)
-            }
-        })
-        ModuleHelper.findAndHookMethod("com.android.keyguard.clock.MiuiKeyguardDualClock", lpparam.classLoader, "updateTime", object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null || param.isSkipped) return
-                val mMiuiDualClock = XposedHelpers.getObjectField(param.thisObject, "mMiuiDualClock")
-                if (mMiuiDualClock != null) hookUpdateTime(mMiuiDualClock, false)
-            }
-        })
-    }
-
     @JvmStatic
     fun ToastTimeHook(lpparam: SystemServerStartingParam) {
         val serviceClass = "com.android.server.notification.NotificationManagerService"
@@ -438,27 +360,57 @@ object SystemAudioAndVisualAndMoreHooks {
 
     @JvmStatic
     fun InactiveBrightnessSliderHook(lpparam: PackageReadyParam) {
-        val hook = object : MethodHook() {
-            override fun after(param: AfterHookCallback) {
-                if (param.throwable != null) return
-                when (MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)) {
-                    2 -> {
-                        // ToggleSeekBar re-enables itself on touch. Consume touches without invoking a click.
-                        val slider = XposedHelpers.getObjectField(param.thisObject, "mSlider") as? SeekBar ?: return
-                        slider.setOnTouchListener { _, _ -> true }
+        val mode = MainModule.mPrefs.getStringAsInt("system_inactivebrightness", 1)
+        if (mode !in 2..3) return
+        val loader = lpparam.classLoader
+        val slider = XposedHelpers.findClassIfExists(
+            "com.android.systemui.settings.brightness.BrightnessSliderView", loader
+        ) ?: return
+        val panel = XposedHelpers.findClassIfExists("com.android.systemui.qs.QSPanel", loader)
+        when (mode) {
+            2 -> {
+                // The same slider is used by the standalone dialog and the mirror. Only the shade owns this gesture.
+                val content = XposedHelpers.findClassIfExists("com.android.systemui.qs.QSContent", loader)
+                if (content == null && panel == null) return
+                val dispatch = XposedHelpers.findMethodExactIfExists(slider, "dispatchTouchEvent", MotionEvent::class.java) ?: return
+                // Exact lookups can reach ViewGroup on an unknown ROM. Never hook the inherited method.
+                if (dispatch.declaringClass !== slider || dispatch.returnType != Boolean::class.javaPrimitiveType) return
+                ModuleHelper.hookMethod(dispatch, object : MethodHook() {
+                    override fun before(param: BeforeHookCallback) {
+                        val parent = (param.thisObject as? View)?.parent ?: return
+                        if (panel?.isInstance(parent) == true || content?.isInstance(parent.parent) == true) {
+                            param.returnAndSkip(true)
+                        }
                     }
-                    3 -> {
-                        val view = param.thisObject as? View ?: return
-                        val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-                        lp.height = 0
-                        lp.topMargin = Math.round(2 * view.resources.displayMetrics.density)
-                        lp.bottomMargin = 0
-                        view.layoutParams = lp
-                    }
+                })
+            }
+            3 -> {
+                fun hideAfter(owner: Class<*>?, name: String) {
+                    if (owner == null) return
+                    val update = XposedHelpers.findMethodExactIfExists(owner, name) ?: return
+                    val getter = XposedHelpers.findMethodExactIfExists(owner, "getBrightnessView") ?: return
+                    if (update.declaringClass !== owner || update.returnType != Void.TYPE) return
+                    if (!View::class.java.isAssignableFrom(getter.returnType)) return
+                    ModuleHelper.hookMethod(update, object : MethodHook() {
+                        override fun after(param: AfterHookCallback) {
+                            if (param.throwable != null || param.isSkipped) return
+                            val view = getter.invoke(param.thisObject) as? View ?: return
+                            if (!slider.isInstance(view)) return
+                            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                            val top = Math.round(2 * view.resources.displayMetrics.density)
+                            if (lp.height == 0 && lp.topMargin == top && lp.bottomMargin == 0) return
+                            lp.height = 0
+                            lp.topMargin = top
+                            lp.bottomMargin = 0
+                            view.layoutParams = lp
+                        }
+                    })
                 }
+                // QSPanel rewrites the margins on insertion and resource changes, after inflation.
+                hideAfter(panel, "setBrightnessViewMargin")
+                hideAfter(XposedHelpers.findClassIfExists("com.android.systemui.qs.MiuiQSContainer", loader), "addQSContent")
             }
         }
-        ModuleHelper.findAndHookMethod("com.android.systemui.settings.brightness.BrightnessSliderView", lpparam.classLoader, "onFinishInflate", hook)
     }
 
     // MIUI can forward the same gesture through both intercept and touch callbacks.
@@ -543,19 +495,18 @@ object SystemAudioAndVisualAndMoreHooks {
     @JvmStatic
     fun GalleryScreenshotPathHook(lpparam: PackageReadyParam) {
         try {
-            val MIUIStorageConstants = XposedHelpers.findClassIfExists(
-                "com.miui.gallery.storage.constants.MIUIStorageConstants",
-                lpparam.classLoader
+            val directory = when (MainModule.mPrefs.getStringAsInt("system_gallery_screenshots_path", 1)) {
+                2 -> Environment.DIRECTORY_PICTURES
+                3 -> Environment.DIRECTORY_DCIM
+                else -> return
+            }
+            val constants = XposedHelpers.findClassIfExists(
+                "com.miui.gallery.storage.constants.MIUIStorageConstants", lpparam.classLoader
             ) ?: return
-            val folder = MainModule.mPrefs.getStringAsInt("system_gallery_screenshots_path", 1)
-            val ssPath = when (folder) {
-                2 -> Environment.DIRECTORY_PICTURES + File.separator + "Screenshots"
-                3 -> Environment.DIRECTORY_DCIM + File.separator + "Screenshots"
-                else -> ""
-            }
-            if (folder > 1) {
-                XposedHelpers.setStaticObjectField(MIUIStorageConstants, "DIRECTORY_SCREENSHOT_PATH", ssPath)
-            }
+            val path = directory + File.separator + "Screenshots"
+            val field = XposedHelpers.findFieldIfExists(constants, "DIRECTORY_SCREENSHOT_PATH") ?: return
+            if (field.type != String::class.java || !Modifier.isStatic(field.modifiers)) return
+            if (field.get(null) != path) field.set(null, path)
         } catch (t: Throwable) {
             RuntimeFatality.throwIfFatal(t)
             XposedHelpers.log(t)

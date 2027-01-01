@@ -50,8 +50,7 @@
 		miuizer:minValue="1"
 		miuizer:maxValue="1024"
 		miuizer:stepValue="1"
-		miuizer:format="@string/format_KBs"
-		miuizer:offtext="@string/oneKBs" />
+		miuizer:format="@string/format_KBs" />
 	<tv.withaibuild.customiuizer.prefs.CheckBoxPreferenceEx
 		android:key="pref_key_system_detailednetspeed_low"
 		android:summary="@string/system_detailednetspeed_low_summ"
